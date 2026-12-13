@@ -10,8 +10,8 @@ private def Port.buffers : Port → Tags
   | .pair l r => .pair l.buffers r.buffers
   | _ => .hole
 
-private theorem Port.observed (p : Port) (x : p.El) :
-    p.buffers.Fits (tags x) ∧ p.buffers.kept (tags x) ≤ cells x := by
+private theorem Port.observed (p : Port) (v : Valuation) (x : p.El) :
+    p.buffers.Fits v (tags x) ∧ p.buffers.kept (tags x) ≤ cells x := by
   induction p with
   | array => exact ⟨.leaf (Nat.zero_le _), Nat.le_refl _⟩
   | pair l r hl hr =>
@@ -25,24 +25,24 @@ private def Tags.covered : Tags → Bool
   | .pair l r => l.covered && r.covered
   | .tag _ t => t.covered
 
-private theorem Port.covered_cells (p : Port) (x : p.El) {t : Tags}
-    (fit : t.Fits (tags x)) (h : t.covered) : cells x = t.kept (tags x) := by
+private theorem Port.covered_cells (p : Port) {v : Valuation} (x : p.El) {t : Tags}
+    (fit : t.Fits v (tags x)) (h : t.covered) : cells x = t.kept (tags x) := by
   induction p generalizing t with
   | array =>
-    change t.Fits (.leaf (1 + x.capacity) (x.capacity - x.data.size)) at fit
+    change t.Fits v (.leaf (1 + x.capacity) (x.capacity - x.data.size)) at fit
     cases fit with
     | hole | spare _ => contradiction
     | leaf _ => rfl
   | pending =>
-    change t.Fits (.stock (held x - 1)) at fit
+    change t.Fits v (.stock (.lit (held x - 1))) at fit
     cases fit <;> contradiction
   | walk | cell =>
-    change t.Fits .hole at fit
+    change t.Fits v .hole at fit
     cases fit
     contradiction
   | void => exact Empty.elim x
   | pair l r hl hr =>
-    change t.Fits (.pair (tags x.1) (tags x.2)) at fit
+    change t.Fits v (.pair (tags x.1) (tags x.2)) at fit
     cases fit with
     | hole => contradiction
     | pair fl fr =>
@@ -51,12 +51,12 @@ private theorem Port.covered_cells (p : Port) (x : p.El) {t : Tags}
   | choice _ _ l r hl hr =>
     cases x with
     | inl a =>
-      change t.Fits (.tag false (tags a)) at fit
+      change t.Fits v (.tag false (tags a)) at fit
       cases fit with
       | hole => contradiction
       | tag f => exact hl a f h
     | inr a =>
-      change t.Fits (.tag true (tags a)) at fit
+      change t.Fits v (.tag true (tags a)) at fit
       cases fit with
       | hole => contradiction
       | tag f => exact hr a f h
@@ -66,12 +66,13 @@ def Path.noGrowth (p : Path) (a : Port) : Bool :=
 
 /-- This test proves an aggregate inequality, even across permutation,
     dropping a buffer or exchanging buffers inside a scratch block. -/
-theorem Path.Rel.noGrowth {p : Path} {a b : Port} {x : a.El} {y : b.El}
-    (rel : p.Rel (tags x) (tags y)) (ok : p.noGrowth a) : cells y ≤ cells x := by
-  obtain ⟨t, ht, fit, le⟩ := rel (a.observed x).1
+theorem Path.Rel.noGrowth {xs : Vector Word k} {p : Path} {a b : Port} {x : a.El} {y : b.El}
+    (rel : p.Rel xs (tags x) (tags y)) (ok : p.noGrowth a) : cells y ≤ cells x := by
+  obtain ⟨input, bound⟩ := a.observed (valuation xs) x
+  obtain ⟨t, ht, fit, le⟩ := rel.identity input
   have complete : t.covered := by simpa [Path.noGrowth, ht] using ok
   rw [b.covered_cells y fit complete]
-  exact Nat.le_trans le (a.observed x).2
+  exact Nat.le_trans le bound
 
 private def retained (a : Port) (p : Path) (e : Effect k) : Effect k :=
   { e with growth := if p.noGrowth a then .const 0 else e.growth }

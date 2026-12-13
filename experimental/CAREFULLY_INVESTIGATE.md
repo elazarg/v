@@ -52,6 +52,6 @@ Model retained credits with an explicit linear owner. Try spending the balance o
 
 ## Decision rule
 
-Use the [continuation experiment](../experiments/continuations/README.md) as a template. Find a pair of executions that the current summary treats alike, supply the same future requests and show exactly which decision changes. Compare against ordinary grants, held credits, explicit deadlines and per-owner guarantees first.
+Use the [continuation experiment](continuations/README.md) as a template. Find a pair of executions that the current summary treats alike, supply the same future requests and show exactly which decision changes. Compare against ordinary grants, held credits, explicit deadlines and per-owner guarantees first.
 
 If the only change is how a caller ranks already feasible plans, keep valuation in a tool or library. Consider a language feature only if a real client needs an enforceable promise that existing ownership and resource contracts cannot express. A useful negative result is that V can support a purchase without knowing what it is worth.

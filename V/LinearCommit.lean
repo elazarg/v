@@ -70,8 +70,8 @@ private theorem commit_covers (x y : Buffer) (fee : Nat) (price short : Time k)
     (commitFlow fee depth price short).Covers xs (commitReceipt x y fee out valid) := by
   have total : cells (report dst x y) =
       1 + dst.capacity + ((1 + x.capacity) + (1 + y.capacity)) := rfl
-  have kept : Path.same.Rel (tags (report dst x y)) (tags (report out.after x y)) := by
-    change Path.same.Rel (.pair (tags dst) (.pair (tags x) (tags y)))
+  have kept : Path.same.Rel xs (tags (report dst x y)) (tags (report out.after x y)) := by
+    change Path.same.Rel xs (.pair (tags dst) (.pair (tags x) (tags y)))
       (.pair (tags out.after) (.pair (tags x) (tags y)))
     simp only [tags, valid.capacity, valid.length]
     exact Path.same_rel

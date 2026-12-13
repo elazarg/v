@@ -9,6 +9,33 @@ from loan import check_array, check_summary, fixture, reject, total
 from shortlist import ROOT, invoke, require
 
 
+def check_alias_frames(cli, path):
+    # A helper call on the zero arm makes the distinction observable
+    # even with no capacity-changing instruction in the program.
+    declarations = """
+      own fn slow(array) returns array {}
+      own fn act(array, word k) returns array
+      prove { when k == 1 frames <= 1; } {
+        word alias = k;
+        if alias == 0 { call slow(); } else {}
+      }
+    """
+    body = 'array data; push data 6; let data = call act(data, 1); drop data;'
+    for expr in ('k', 'min(k, k)', 'k / 1', 'min(4294967295, k)'):
+        fixture(path, declarations.replace('alias = k;', f'alias = {expr};'), body,
+                cells=2, frames=1)
+        check_summary(cli, path, cells=2, frames=1)
+        check_array(invoke(cli, 'trace', path).splitlines(), 'drop data ', [6], 1)
+
+    capped = declarations.replace('alias = k;', 'alias = min(k, len(self) / 2);')
+    fixture(path, capped, body, cells=2, frames=2)
+    reject(cli, path, 'frames: need 2, cap 1')
+    # A one-element array actually takes the slow arm at k = 1.
+    fixture(path, capped.replace('frames <= 1', 'frames <= 2'), body, cells=2, frames=2)
+    check_summary(cli, path, cells=2, frames=2)
+    check_array(invoke(cli, 'trace', path).splitlines(), 'drop data ', [6], 1)
+
+
 def check_prices(cli, path):
     decl = """
       own fn fillFromLength(array, word limit, word marker) returns array
@@ -132,6 +159,7 @@ def main():
     cli = parser.parse_args().cli.resolve()
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / 'local.v'
+        check_alias_frames(cli, path)
         check_prices(cli, path)
         check_cleanup(cli, path)
         check_escaping_growth(cli, path)

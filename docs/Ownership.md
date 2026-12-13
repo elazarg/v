@@ -438,11 +438,42 @@ For an array result use `spare >= 3;`. For a plain pair use `spare first >= 3;`.
 
 The [proof](../V/LinearSpare.lean) applies to receipts covered by the function's flow. Once a buffer has been selected on that exit, any primitive reservation up to the stated size succeeds with no copying or growth and a grant of two plus the request size. The [flow rules](ResourceFlow.md#spare-capacity-and-retention) explain how the facts move and when they are discarded.
 
-The current checker accepts literal lower bounds. A dynamic request has lower bound zero until further reasoning establishes its size. A claim belongs to the function returning a value. Other producers of the same public exit type need not promise the same capacity. A helper accepting an arbitrary value of that type therefore cannot assume the claim. Pool admission can inspect the actual live owner.
+A claim belongs to the function returning a value. Other producers of the same public exit type need not promise the same capacity. A helper accepting an arbitrary value of that type therefore cannot assume the claim. Pool admission can inspect the actual live owner.
 
 When a function publishes any spare clauses, [calls from other owned functions](../V/LinearExport.lean) see at most the declared widths, with zero for other output positions. Without these clauses the checker retains inferred flow. This is a boundary for spare information only. Dispatch costs, exit paths and other prices still come from the linked code.
 
 The [boundary regression](../tests/spare.py) reserves three slots and cancels. On the successful exit a client tries the same request with a costly fallback. Publishing three allows the checker to rule out the fallback and certify the whole call at `capacity + 16` credits. Publishing only two makes that proof fail even though the implementation has not changed. Publishing four fails at the provider.
+
+### A guarantee that follows a parameter
+
+The [capture library](../examples/library/variable-retry.vlib) takes a reference array and a sample array. It reserves the requested space on the second owner, aborts the opaque ticket and returns the sample array first.
+
+```v
+own fn prepareCapture(array, array, word width) returns CaptureSpace
+prove {
+  grant <= capacity + width + 14, extra_cells <= 2*capacity + width, frames <= 2;
+  on Ready spare first >= width;
+} {
+  second { call begin(width); }
+  match second {
+    Ready {
+      second { call abort(); }
+      reorder (reference, samples) to (samples, reference);
+      wrap CaptureSpace.Ready;
+    }
+    Refused {
+      reorder (reference, samples) to (samples, reference);
+      wrap CaptureSpace.Full;
+    }
+  }
+}
+```
+
+On `Ready`, [the caller](../examples/library/variable-retry.v) can reserve `width` on the first array again and fill the missing samples. The checker keeps the same peak bound for the whole operation as for preparation alone. Changing the retry to use the other array loses that proof. Width zero also works. The example tries widths zero, three and one. The last request fails without disturbing the earlier samples.
+
+The [provider swap](../tests/variable_spare.py) checks this client with both opaque tickets and direct reservation. The same client verifies its grant and cell clauses with each provider. The direct version uses one fewer frame. Both implementations are linked and checked separately. This test does not prove arbitrary provider substitution.
+
+A claim can name a literal or one word parameter. The checker compares symbolic identities and constants and understands the endpoints of the word range. It does not solve general inequalities between different parameters. Local aliases retain their exact value for these comparisons. A computed local may have distinct lower and upper bounds. See [how a bound crosses a call](ResourceFlow.md#how-a-bound-crosses-a-call).
 
 ## What the clients show
 

@@ -2,7 +2,7 @@
 
 **Goal.** A library author can publish a checked resource contract once. An unfamiliar client can use it without reading the implementation, and a compiler can choose a cheaper implementation while preserving its promises. Keep routine reasoning automatic. Spend annotations on the invariants that determine whether the algorithm fits.
 
-**Current priority.** Extend per-owner spare guarantees to word parameters and cross-library substitution. Keep the existing literal cases as a baseline and test a fresh owning client after the interface stabilizes.
+**Current priority.** Test an unfamiliar owning client against a frozen interface. Compare implementations using the same public guarantees. Record any facts the client needs that the interface omits. Keep domain-specific policies in libraries and [isolated studies](../experimental/README.md).
 
 ## Delivery order
 
@@ -20,8 +20,8 @@
 | 8a. Define resumable work in a library | Complete for explicit word state | Reimplement a basic walk and the interrupted telemetry transform with the same general operations. Check a second stateful algorithm and preserve constant per-call bounds. |
 | 9. Report the funding needed by a pool | Complete for a fixed schedule | Derive peak liquid demand from the existing credit transfer rules. Show the required grant alongside work. Test one-step deficits, multiple draws, held credits and provider substitution. |
 | 10. Publish guarantees on individual owners | Complete for literal widths | A retry client uses a public lower bound on spare capacity after abort. Track the owner through reordering and consumption. Reject a guarantee attributed to its sibling. |
-| 10a. Preserve a parameter through a ticket | Next | Pass a caller-supplied width through opaque ticket acquisition, cancellation, permutation and retry. Check both zero and positive widths. Reject a guarantee for an unrelated parameter. |
-| 11. Evaluate an unseen owning client | Planned | Freeze the public guarantees and try an independently chosen resource-sensitive client with interchangeable implementations. Record every place where the implementer needs to inspect a body. |
+| 10a. Preserve a parameter through a ticket | Complete for word endpoints | Pass a caller-supplied width through opaque ticket acquisition, cancellation, permutation and retry. Check both zero and positive widths. Reject a guarantee for an unrelated parameter. |
+| 11. Evaluate an unseen owning client | Next | Freeze the public guarantees and try an independently chosen resource-sensitive client with interchangeable implementations. Record every place where the implementer needs to inspect a body. |
 
 Advance by demonstrated capability. If an experiment exposes a more basic obstruction, record the failing case and change the next milestone explicitly. Replays of known tasks remain development evidence.
 
@@ -57,9 +57,17 @@ The [settlement experiment](Ownership.md#settlement-and-the-next-request) separa
 
 [Lean](../V/LinearSpare.lean) proves that a covered output at the selected position supports every retry up to the guaranteed width with zero additional cells. The [tests](../tests/spare.py) cover permutation, fixed-length edits, filling, joins, private exits, sibling confusion and the consequences of weakening a published promise. [Explicit contracts](Ownership.md#spare-capacity-on-a-public-exit) hide stronger internal spare facts. The rest of the flow still depends on linked code.
 
-## Milestone 10a experiment
+## Milestone 10a results
 
-Start from the existing [tickets](../examples/library/tickets.vlib) and the [primitive cancellation theorem](../V/OwnerObservations.lean). The caller supplies a width. A wrapper that gets a ticket and aborts should be able to publish that same width on the appropriate exit. The caller must still prove its bound after replacing the provider with a second implementation that satisfies the same contract. A word used to price a local computation may be an upper bound. Reusing it as a guaranteed minimum can be unsound. Test that direction explicitly, including under substitution and after a local leaves scope.
+The [capture client](../examples/library/variable-retry.v) verifies a grant of `capacity + 2*width + 20` and a peak of `2*capacity + width` with both the ticket provider and a direct reservation provider. The ticket example spends 68 steps and peaks at nine cells and three frames. The [regressions](../tests/variable_spare.py) change providers, move the selected buffer, weaken the public minimum and try substituting another parameter.
+
+The [same interval rules](ResourceFlow.md#how-a-bound-crosses-a-call) distinguish an exact alias from a capped local for frame inference. A lower bound can survive a minimum when both operands support it. A general relationship between two different parameters remains open.
+
+## Generalization and the next experiment
+
+Keep the built-in walk as an exercised benchmark. The library version still needs more work and a second frame and cannot recover from a failed opening allocation. The report loan and direct prefix update share a cursor writer while charging for different numbers of inputs and different scan obligations. The [readiness](../experimental/continuations/README.md) and [economy](../experimental/economy/README.md) studies stay outside the compiler. A claim about an owner's existing spare capacity survives changes to other live allocations. A claim about all requests that fit right now does not.
+
+For milestone 11, freeze the checker and provider boundaries before a separate author selects a task. Score the first implementation against both providers before changing the language. In addition to returned data, inspect refusal, retained obligations and the resources needed by a subsequent caller. If a gap emerges, try a library implementation first and seek a second independent use before proposing syntax.
 
 ## Milestone 6 results
 

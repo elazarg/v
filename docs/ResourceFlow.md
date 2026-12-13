@@ -61,7 +61,23 @@ The same [observation tree](../V/LinearPath.lean) moves both a retention mark an
 
 A successful [reservation](../V/LinearReserve.lean) can replace a buffer. Its observation records the guaranteed width and discards the old retention mark. Cancellation preserves the width, while filling consumes it. This explains why a newly enlarged array can support a retry even when it would be unsound to certify zero growth for the original call. Fixed-length loans and indexed patches preserve both capacity and initialized length, so they carry both facts forward.
 
-For a subsequent reservation, in-place success has its own price and a zero peak. A growing success or a refusal requires insufficient spare capacity. The path transformer discards those alternatives when a known lower bound covers the largest possible request. An unknown word ranges from zero to the largest word. If path compaction loses the observation, the checker keeps the more expensive alternatives. Each published [postcondition](Ownership.md#spare-capacity-on-a-public-exit) is checked across all surviving paths to that exit.
+For a subsequent reservation, in-place success has its own price and a zero peak. A growing success or a refusal requires insufficient spare capacity. The path transformer discards those alternatives when a known lower bound covers the largest possible request. An unknown word ranges from zero to the largest word. Two uses of the same parameter can be compared without knowing the number. If path compaction loses the observation, the checker keeps the more expensive alternatives. Each published [postcondition](Ownership.md#spare-capacity-on-a-public-exit) is checked across all surviving paths to that exit.
+
+## How a bound crosses a call
+
+The [interval model](../V/LinearInterval.lean) gives each immutable argument a lower and an upper endpoint. Each endpoint is a number or a caller parameter. An exact argument such as `width` has `width` at both ends. This lets a caller compare an established minimum with the maximum needed by a subsequent action even if both refer to an unknown value.
+
+| Use of a local `n` | Endpoint needed | Reason |
+| --- | --- | --- |
+| Price work depending on `n` | Upper | The cost model is monotone. |
+| Infer an outer fact from `n > 0` or refusal | Upper | A larger request is still positive or too large under the same allowance. |
+| Infer an outer fact from `n == 0` or an accepted request | Lower | A smaller nonnegative value is also zero or also fits. |
+| Publish unused capacity after reserving and cancelling `n` | Lower | Only an amount known to have been secured can be promised. |
+| Rule out growth and refusal on a retry | Upper | The request must fit even at its maximum. |
+
+The proof of a [path](../V/LinearPath.lean) quantifies over every caller context containing the actual arguments. A call substitutes the actual operands into that context. A local binding introduces a new interval at position zero and shifts references to earlier arguments. The ordinary identity context recovers the check for one concrete argument vector. Unknown contexts are used when compacting long paths. Prices use the existing affine and quadratic forms. These richer expressions are useful for upper estimates and do not by themselves justify lower guarantees.
+
+[The frame regression](../tests/local_words.py) uses no allocation. A function calls a helper only when its local word is zero. At `k == 1`, the locals `k`, `min(k, k)` and `k / 1` all justify a single frame. With `min(k, len(self) / 2)`, a singleton array takes the zero branch and needs two frames. The checker rejects the one-frame claim.
 
 ## Closing an immutable binding
 
@@ -105,6 +121,6 @@ This is an aggregate inequality. It allows buffers to trade places and does not 
 
 ## Precision limits and checks
 
-The checker keeps up to 16 flow alternatives and up to 16 incomparable peak or grant terms per alternative. Wider flows fall back to a conservative summary. Each fact list also has a limit of 16. When the size of a composed tag transformation exceeds 64, the checker evaluates it once on an unknown input and retains that output. It can then lose an input correlation. This keeps repeatedly doubled call graphs from expanding during tag analysis. These limits affect inference, never the runtime owners or their balances.
+The checker keeps up to 16 flow alternatives and up to 16 incomparable peak or grant terms per alternative. Wider flows fall back to a conservative summary. Each fact list also has a limit of 16. When the size of a composed tag transformation exceeds 64, the checker evaluates it once on an unknown owner with the full word range for each parameter and retains that output. It can then lose an input correlation or a symbolic lower bound. This keeps repeatedly doubled call graphs from expanding during tag analysis. These limits affect inference, never the runtime owners or their balances.
 
 [Product regressions](../tests/focus.py) cover mixed sibling outcomes, a nested tag moved by a permutation, a zero argument and the one-frame versus two-frame dispatch boundary. [Flow tests](../Workloads/Flow.lean) exercise repeated composition. [Audit tests](../tests/audit.py) compare both providers and all four exits. [Forecast tests](../tests/ranked.py) check that keeping alternative growth policies separate reduces the mixed price coefficient and leaves the execution trace intact.

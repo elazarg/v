@@ -224,6 +224,6 @@ def Function.summary (f : Function) (types : List LinearType := []) : String :=
   let head := s!"own {f.decl.name}({String.intercalate ", " params}) returns {f.output.name} {flow.summary.pretty names}"
   String.intercalate "\n" (head :: publicRows types f.input "from" flow.fromTag names ++
     publicRows types f.output "on" flow.toTag names ++ f.certificates.map (proofRow names) ++
-    f.spares.map (·.pretty f.output.name))
+    f.spares.map (·.pretty f.output.name names))
 
 end V.Linear

@@ -217,7 +217,7 @@ private def compileBlock (arrays : Borrow.Table) (ts : Types) (fs : List Functio
       let value ← LocalWord.compile f.params a expr f.uninformative
       let inner := f.bind name (f.uninformative value.cap)
       let ⟨b, code⟩ ← compileBlock arrays ts fs inner a tail
-      return ⟨b, Code.bindWord value.read value.cap value.bound (expr.cost + 1) code⟩
+      return ⟨b, Code.bindRange value.read value.cap value.bound (expr.cost + 1) code value.floor value.lower⟩
     | .ifZero arg yes no =>
       let op ← Operand.compile f.params arg
       let ⟨b, l⟩ ← compileBlock arrays ts fs f a yes
@@ -333,10 +333,9 @@ private def checkSpare (ts : Types) (out : Port) (names : List String)
     let .pair a b := owner | throw "spare path requires a pair of owners"
     owner := if right then b else a
   unless owner = .array do throw "spare requires an array at the selected output component"
-  let .lit n ← Operand.compile names claim.width
-    | throw "cannot prove spare for a variable width"
+  let n ← Operand.compile names claim.width
   if (flow.toTag bs).edges.isEmpty then throw "spare requires a reachable exit"
-  SpareProof.check flow claim.exitTag bs claim.path n.val
+  SpareProof.check flow claim.exitTag bs claim.path n
 
 private def elaborate (arrays : Borrow.Table) (ts : Types) (fs : List Function) (f : OwnFn) : Except String Function := do
   unless f.params.Nodup do throw "duplicate word parameter"

@@ -23,9 +23,7 @@ def save (op : Operand k) : Body k a (.pair .cell a) :=
       let r : Receipt x (Port.pair .cell a).El space :=
         ⟨out, 3, 0, 2, 1, 0, by change held x + 3 = 1 + held x + 2 + 0; omega,
           by omega, h, 0, Nat.zero_le _⟩
-      have rel : prependUnmarked.Rel (tags x) (tags r.out) :=
-        fun fit => ⟨_, rfl, .pair .hole fit, Nat.le_of_eq (Nat.zero_add _)⟩
-      return ⟨r, _, _, List.mem_cons_self, rel,
+      return ⟨r, _, _, List.mem_cons_self, prependUnmarked_rel,
         by simp [Effect.Covers, r, saveEffect, co] <;> omega,
         by simp [Facts.Holds, saveEffect]⟩
     else throw "save requires one free cell"⟩
@@ -76,8 +74,7 @@ private def releaseOne (body : Body k a b) : Body k (.pair .cell a) b :=
       · have := r.capacity; omega
       · have := r.bounded; omega
       obtain ⟨p, e, mem, rel, bound, facts⟩ := h
-      have pre : keepSecond.Rel (tags input) (tags input.2) :=
-        fun fit => ⟨_, rfl, fit.side true, Tags.kept_side_le _ _ true fit⟩
+      have pre : keepSecond.Rel xs (tags input) (tags input.2) := keepSecond_rel
       obtain ⟨q, hq, rq⟩ := pre.seq rel
       refine ⟨q, afterTake e, List.mem_filterMap.mpr ⟨(p,e), mem, by simp [hq]⟩,
         rq, ?_, wordFacts_hold facts⟩

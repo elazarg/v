@@ -35,10 +35,9 @@ private def release {x : a.El} {s : Nat} {xs : Vector Word k} {f : Flow k}
     omega
   · have := r.capacity; omega
   · obtain ⟨p, e, mem, rel, bound, facts⟩ := h
-    have pre : prependUnmarked.Rel (tags x) (.pair (tags Buffer.empty) (tags x)) :=
-      fun h => ⟨_, rfl, .pair .hole h, by simp [Tags.kept]⟩
-    have post : keepSecond.Rel (tags r.out) (tags r.out.2) :=
-      fun h => ⟨_, rfl, h.side true, Tags.kept_side_le _ _ true h⟩
+    have pre : prependUnmarked.Rel xs (tags x) (.pair (tags Buffer.empty) (tags x)) :=
+      prependUnmarked_rel
+    have post : keepSecond.Rel xs (tags r.out) (tags r.out.2) := keepSecond_rel
     obtain ⟨q, hq, rq⟩ := pre.seq rel
     obtain ⟨u, hu, ru⟩ := rq.seq post
     apply Flow.Covers.compact

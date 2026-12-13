@@ -596,5 +596,6 @@ python3 -B tests/preview.py "$v"
 python3 -B tests/saved_words.py "$v"
 python3 -B tests/funding.py "$v"
 python3 -B tests/spare.py "$v"
+python3 -B tests/variable_spare.py "$v"
 
 printf 'CLI smoke tests passed.\n'

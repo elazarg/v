@@ -71,12 +71,12 @@ def together (f : Body k a c) (g : Body k b d) : Body k (.pair a b) (.pair c d) 
 
 /-- Exchange the roles of the two components during elaboration. -/
 def swap : Body k (.pair a b) (.pair b a) :=
-  ⟨.one ⟨fun t => some (.pair (t.side true) (t.side false)), 1⟩ { facts.stable := true }, fun _ pair _ _ =>
+  ⟨.one ⟨fun _ t => some (.pair (t.side true) (t.side false)), 1⟩ { facts.stable := true }, fun _ pair _ _ =>
     let swapped : (Port.pair b a).El := (pair.2, pair.1)
     have hc : cells swapped = cells pair := Nat.add_comm _ _
     have hh : held swapped = held pair := Nat.add_comm _ _
     .ok ⟨⟨swapped, 0, 0, 0, 0, 0, by simp [hh], by simp [hc], Nat.zero_le _, 0, Nat.zero_le _⟩,
-      _, _, List.mem_cons_self, (fun {t} h => ⟨_, rfl, (h.side true).pair (h.side false), by
+      _, _, List.mem_cons_self, (fun {_ _} _ {t} h => ⟨_, rfl, (h.side true).pair (h.side false), by
         change (t.side true).kept (tags pair.2) + (t.side false).kept (tags pair.1) ≤
           t.kept (.pair (tags pair.1) (tags pair.2))
         exact Nat.le_of_eq ((Nat.add_comm _ _).trans

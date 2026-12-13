@@ -6,6 +6,10 @@ Follow the [roadmap](docs/Roadmap.md) for current work, open proof obligations a
 
 [Resource flow through sums and products](docs/ResourceFlow.md) explains how the checker keeps exit prices through nested matches, how time and space share a composition rule, and which resources need separate accounting.
 
+An owning function can promise `on Ready spare first >= width;`. This means its first output array on that exit has room for another `width` words even if no free pool cells remain. The [sample capture client](examples/library/variable-retry.v) uses the same parameter across calls to an opaque ticket library. [How a bound crosses a call](docs/ResourceFlow.md#how-a-bound-crosses-a-call) explains how the checker also uses these bounds to rule out branches and reduce frame requirements.
+
+[Isolated experiments](experimental/README.md) investigate future requests and computational economy outside the language.
+
 ## Build and test
 
 The project uses Lean 4.36.0, pinned in [lean-toolchain](lean-toolchain), with no external Lean dependencies. From the repository root, run the following with Lake on your path.

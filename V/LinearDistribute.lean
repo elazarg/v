@@ -26,17 +26,18 @@ private def beside (right : Bool) (t sibling : Tags) :=
 /-- Strip the selected component's constructor and put it around the
     product. Both nested payloads retain all their known tags. -/
 private def distributePath (right : Bool) (i : Nat) : Path :=
-  ⟨fun t => do
+  ⟨fun _ t => do
     let payload ← (t.side right).strip (injection i)
     return (beside right payload (t.side (!right))).prepend (injection i), 1⟩
 
-private theorem distribute_rel (right : Bool) (i : Nat) (payload sibling : Tags) :
-    (distributePath right i).Rel (beside right (payload.prepend (injection i)) sibling)
+private theorem distribute_rel {xs : Vector Word k} (right : Bool) (i : Nat)
+    (payload sibling : Tags) :
+    (distributePath right i).Rel xs (beside right (payload.prepend (injection i)) sibling)
       ((beside right payload sibling).prepend (injection i)) := by
-  intro a h
-  have selected : (a.side right).Fits (payload.prepend (injection i)) := by
+  intro _ v _ a h
+  have selected : (a.side right).Fits v (payload.prepend (injection i)) := by
     cases right <;> exact h.side _
-  have other : (a.side (!right)).Fits sibling := by cases right <;> exact h.side _
+  have other : (a.side (!right)).Fits v sibling := by cases right <;> exact h.side _
   obtain ⟨b, hb, fit, eq⟩ := selected.strip_kept (injection i)
   refine ⟨(beside right b (a.side (!right))).prepend (injection i), by simp [distributePath, hb],
     Tags.Fits.prepend _ ?_, ?_⟩
@@ -78,16 +79,16 @@ private def regroup (side sibling : Port) (right : Bool) :
 private def rearrange {k : Nat} {l r : Port} (side sibling : Port) (right : Bool)
     (pack : (a : (Port.pair l r).El) → {b : (side.distribute sibling right).El //
       cells b = cells a ∧ held b = held a ∧
-      ∃ i < width side, (distributePath right i).Rel (tags a) (tags b)}) :
+      ∃ i < width side, ∀ xs : Vector Word k, (distributePath right i).Rel xs (tags a) (tags b)}) :
     Body k (.pair l r) (side.distribute sibling right) :=
-  ⟨rowFlow side right, fun _ a _ _ =>
+  ⟨rowFlow side right, fun xs a _ _ =>
     let ⟨b, hc, hh, seen⟩ := pack a
     .ok ⟨⟨b, 0, 0, 0, 0, 0, by simp [hh], by simp [hc], Nat.zero_le _, 0, Nat.zero_le _⟩, by
       obtain ⟨i, hi, rel⟩ := seen
       unfold rowFlow
       split
       · exact ⟨_, _, List.mem_cons_self, Path.any_rel, by simp [Effect.Covers, hc], by simp [Facts.Holds]⟩
-      · exact ⟨_, {}, List.mem_map.mpr ⟨i, List.mem_range.mpr hi, rfl⟩, rel,
+      · exact ⟨_, {}, List.mem_map.mpr ⟨i, List.mem_range.mpr hi, rfl⟩, rel xs,
           by simp [Effect.Covers, hc], by simp [Facts.Holds]⟩⟩⟩
 
 def distributeFirst {k : Nat} (side sibling : Port) :
@@ -97,8 +98,8 @@ def distributeFirst {k : Nat} (side sibling : Port) :
     let ⟨v, hc, hh, seen⟩ := pack pair.1 pair.2
     refine ⟨v, hc, hh, ?_⟩
     obtain ⟨i, hi, t, hx, hv⟩ := seen
-    refine ⟨i, hi, ?_⟩
-    change Path.Rel _ (.pair (tags pair.1) (tags pair.2)) _
+    refine ⟨i, hi, fun xs => ?_⟩
+    change Path.Rel _ xs (.pair (tags pair.1) (tags pair.2)) _
     rw [hx, hv]
     exact distribute_rel false i t (tags pair.2)
 
@@ -109,8 +110,8 @@ def distributeSecond {k : Nat} (side sibling : Port) :
     let ⟨v, hc, hh, seen⟩ := pack pair.2 pair.1
     refine ⟨v, hc.trans (Nat.add_comm _ _), hh.trans (Nat.add_comm _ _), ?_⟩
     obtain ⟨i, hi, t, hx, hv⟩ := seen
-    refine ⟨i, hi, ?_⟩
-    change Path.Rel _ (.pair (tags pair.1) (tags pair.2)) _
+    refine ⟨i, hi, fun xs => ?_⟩
+    change Path.Rel _ xs (.pair (tags pair.1) (tags pair.2)) _
     rw [hx, hv]
     exact distribute_rel true i t (tags pair.1)
 

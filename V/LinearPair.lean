@@ -6,8 +6,16 @@ open Owned
 variable {k : Nat} {a b c : Port}
 
 /-- Extend an owner with an unmarked left sibling, or forget that sibling. -/
-def prependUnmarked : Path := ⟨fun t => some (.pair .hole t), 1⟩
-def keepSecond : Path := ⟨fun t => some (t.side true), 1⟩
+def prependUnmarked : Path := ⟨fun _ t => some (.pair .hole t), 1⟩
+def keepSecond : Path := ⟨fun _ t => some (t.side true), 1⟩
+
+theorem prependUnmarked_rel {xs : Vector Word k} {x y : Tags} :
+    prependUnmarked.Rel xs x (.pair y x) :=
+  fun {_ _} _ {_} fit => ⟨_, rfl, .pair .hole fit, Nat.le_of_eq (Nat.zero_add _)⟩
+
+theorem keepSecond_rel {xs : Vector Word k} {x y : Tags} :
+    keepSecond.Rel xs (.pair x y) y :=
+  fun {_ _} _ {_} fit => ⟨_, rfl, fit.side true, Tags.kept_side_le _ _ true fit⟩
 
 /-- Only word tests are independent of which buffer owns the available
     room. A sibling's spare cells cannot discharge this component's tests. -/
@@ -30,7 +38,7 @@ private def framed {p q : Port} {x : a.El} {space : Nat} {args : Vector Word k}
     (hi : held input = held x + held sibling)
     (ho : held out = held r.out + held sibling)
     (lift : Path → Path)
-    (ht : ∀ p : Path, p.Rel (tags x) (tags r.out) → (lift p).Rel (tags input) (tags out)) :
+    (ht : ∀ p : Path, p.Rel args (tags x) (tags r.out) → (lift p).Rel args (tags input) (tags out)) :
     {v : Receipt input q.El space // (focusFlow lift flow).Covers args v} := by
   refine ⟨⟨out, r.need, r.give, r.work, r.peak, r.frames,
     by have := r.balance; omega, by have := r.fits; omega, r.capacity, r.extra, r.bounded⟩, ?_⟩

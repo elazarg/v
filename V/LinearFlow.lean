@@ -16,7 +16,7 @@ variable {A B C : Type} [Footprint A] [Footprint B] [Footprint C]
   {a : A} {space : Nat} {xs : Vector Word k} {f g : Flow k}
 
 def Covers (f : Flow k) (xs : Vector Word k) (r : Receipt a B space) : Prop :=
-  ∃ p e, (p,e) ∈ f.edges ∧ p.Rel (tags a) (tags r.out) ∧ e.Covers xs r ∧
+  ∃ p e, (p,e) ∈ f.edges ∧ p.Rel xs (tags a) (tags r.out) ∧ e.Covers xs r ∧
     e.facts.Holds xs (room a (cells a + space)) (room r.out (cells a + space))
 
 def one (p : Path := .same) (e : Effect k := {}) : Flow k := ⟨[(p,e)]⟩
@@ -114,13 +114,14 @@ theorem Covers.charge {r : Receipt a B space} (h : f.Covers xs r) (frames : Nat)
   exact ⟨p, e.charge frames cost, List.mem_map.mpr ⟨_, mem, rfl⟩, rel, he.charge frames cost, tests⟩
 
 def pass (f : Flow j) (args : Vector (Operand k) j) : Flow k :=
-  prune ⟨f.edges.map fun (p,e) => (p, e.pass args)⟩
+  prune ⟨f.edges.map fun (p,e) => (p.rebind (·.pass args), e.pass args)⟩
 
 theorem Covers.pass {r : Receipt a B space} {flow : Flow j} {args : Vector (Operand k) j}
     (h : flow.Covers (args.map (Operand.read xs)) r) : (flow.pass args).Covers xs r := by
   obtain ⟨p, e, mem, rel, he, tests⟩ := h
   apply Covers.prune
-  exact ⟨p, e.pass args, List.mem_map.mpr ⟨_, mem, rfl⟩, rel, he.pass, tests.pass⟩
+  exact ⟨p.rebind (·.pass args), e.pass args, List.mem_map.mpr ⟨_, mem, rfl⟩,
+    rel.rebind (fun valid => valid.pass args), he.pass, tests.pass⟩
 
 private def arm (b : Bool) (f : Flow k) :=
   f.edges.map fun (p,e) => (p.enter b, e)
@@ -155,9 +156,9 @@ def toTag (f : Flow k) (post : List Bool) : Flow k :=
   ⟨f.edges.filter fun (p,_) => ((p.run .hole).bind (Tags.strip post)).isSome⟩
 
 theorem Covers.fromInput {r : Receipt a B space} (h : f.Covers xs r)
-    {t : Tags} (input : t.Fits (tags a)) : (f.fromInput t).Covers xs r := by
+    {t : Tags} (input : t.Fits (valuation xs) (tags a)) : (f.fromInput t).Covers xs r := by
   obtain ⟨p,e,mem,rel,he,tests⟩ := h
-  obtain ⟨_, ok, _⟩ := rel input
+  obtain ⟨_, ok, _⟩ := rel.identity input
   exact ⟨p,e,List.mem_filter.mpr ⟨mem, by simp [ok]⟩,rel,he,tests⟩
 
 theorem Covers.fromTag {r : Receipt a B space} (h : f.Covers xs r)
@@ -169,7 +170,7 @@ theorem Covers.fromTag {r : Receipt a B space} (h : f.Covers xs r)
 theorem Covers.toTag {r : Receipt a B space} (h : f.Covers xs r)
     (eq : tags r.out = Tags.prepend post tail) : (f.toTag post).Covers xs r := by
   obtain ⟨p,e,mem,rel,he,tests⟩ := h
-  obtain ⟨_, ok, fit, _⟩ := rel .hole
+  obtain ⟨_, ok, fit, _⟩ := rel.identity .hole
   rw [eq] at fit
   obtain ⟨_, yes, _⟩ := fit.strip post
   exact ⟨p,e,List.mem_filter.mpr ⟨mem, by simp [ok, yes]⟩,rel,he,tests⟩

@@ -10,7 +10,7 @@ variable {a : Port}
 private structure Projection (a p : Port) where
   get : a.El → p.El
   view : Tags → Tags
-  sound : ∀ x t, t.Fits (tags x) → (view t).Fits (tags (get x))
+  sound : ∀ {v : Valuation} x t, t.Fits v (tags x) → (view t).Fits v (tags (get x))
 
 private abbrev Getter (a : Port) := (p : Port) × Projection a p
 private abbrev Slots (a : Port) := List (String × Getter a)
@@ -26,7 +26,7 @@ private def weight (x : a.El) (t : Tags) (slot : String × Getter a) : Nat :=
     projection regardless of the shape of its private representation. -/
 private def projections : {p : Port} → (pat : Pattern p) → (proj : Projection a p) →
     {slots : Slots a // (∀ x, slots.map (binding x) = pat.bindings (proj.get x)) ∧
-      ∀ x t, t.Fits (tags x) →
+      ∀ {v : Valuation} x t, t.Fits v (tags x) →
         (slots.map (weight x t)).sum = (proj.view t).kept (tags (proj.get x))}
   | p, .leaf name, proj => ⟨[(name, ⟨p, proj⟩)], fun _ => rfl, fun _ _ _ => rfl⟩
   | _, .pair l r, proj =>
@@ -82,9 +82,10 @@ private def assemble (xs : Slots a) : OwnShape → Except String (Packing xs)
 private def permute {k : Nat} {l r s t : Port} (src : Pattern (.pair l r))
     (dst : Pattern (.pair s t)) (pack : Projection (.pair l r) (.pair s t))
     (perm : ∀ x, (src.bindings x).Perm (dst.bindings (pack.get x)))
-    (kept : ∀ x t, t.Fits (tags x) → t.kept (tags x) = (pack.view t).kept (tags (pack.get x))) :
+    (kept : ∀ {v : Valuation} x t, t.Fits v (tags x) →
+      t.kept (tags x) = (pack.view t).kept (tags (pack.get x))) :
     Body k (.pair l r) (.pair s t) :=
-  ⟨.one ⟨fun t => some (pack.view t), 1⟩ { facts.stable := true }, fun _ x _ _ =>
+  ⟨.one ⟨fun _ t => some (pack.view t), 1⟩ { facts.stable := true }, fun _ x _ _ =>
     let y := pack.get x
     have hc : cells y = cells x := by
       simpa only [(src.totals x).2, (dst.totals (pack.get x)).2] using
@@ -94,7 +95,7 @@ private def permute {k : Nat} {l r s t : Port} (src : Pattern (.pair l r))
         Store.sum_perm ((perm x).symm.map (·.2.held))
     .ok ⟨⟨y, 0, 0, 0, 0, 0, by simp [hh], by simp [hc], Nat.zero_le _, 0, Nat.zero_le _⟩,
       _, _, List.mem_cons_self,
-      (fun {a} h => ⟨_, rfl, pack.sound x a h, Nat.le_of_eq (kept x a h).symm⟩),
+      (fun {_ _} _ {a} h => ⟨_, rfl, pack.sound x a h, Nat.le_of_eq (kept x a h).symm⟩),
       by simp [Effect.Covers, hc], by simp [Facts.Holds]; rfl⟩⟩
 
 def reorder (k : Nat) (a : Port) (source target : OwnShape) :

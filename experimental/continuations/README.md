@@ -3,8 +3,8 @@
 An isolated experiment with the existing [ticket library](../../examples/library/tickets.vlib). No language change, compiler import, build target or test dependency. Run from the V root after `lake build`.
 
 ```sh
-lake env lean experiments/continuations/Room.lean
-python3 -B experiments/continuations/replay.py
+lake env lean experimental/continuations/Room.lean
+python3 -B experimental/continuations/replay.py
 ```
 
 ## A stronger test than equal totals

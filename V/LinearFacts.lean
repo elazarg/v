@@ -1,4 +1,4 @@
-import V.LinearBound
+import V.LinearInterval
 
 namespace V.Linear
 
@@ -68,15 +68,12 @@ theorem Holds.seq {f g : Facts k} {xs : Vector Word k}
 
 /-- Only compare terms when their order is established independently of
     the remaining parameters. Substitution can expose new comparisons. -/
-private def le : Operand k → Operand k → Bool
-  | .lit a, .lit b => decide (a.val ≤ b.val)
-  | .param i, .param j => decide (i = j)
-  | .lit a, .param _ => decide (a.val = 0)
-  | _, _ => false
+private def le (a b : Operand k) : Bool := a.endpoint.le b.endpoint
 
 private theorem le_sound {a b : Operand k} (h : le a b = true) (xs : Vector Word k) :
     (a.read xs).val ≤ (b.read xs).val := by
-  cases a <;> cases b <;> simp_all [le, Operand.read]
+  simpa only [Operand.eval_endpoint] using Endpoint.le_sound (a := a.endpoint)
+    (b := b.endpoint) h (valuation xs)
 
 private def separated (hi lo : List (Operand k)) : Bool :=
   hi.all fun x => lo.all fun y => !le x y

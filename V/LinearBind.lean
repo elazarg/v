@@ -67,58 +67,72 @@ private theorem extend_le {w : Word} {cap : Operand k} (h : w.val ≤ (cap.read 
   | zero => exact h
   | succ i => simp [Operand.read]
 
-/-- A zero or fitting request need not have a zero or fitting upper
-    bound. Keep those tests only on operands with exact values. -/
-private def outer : Operand (k+1) → Option (Operand k)
-  | .lit w => some (.lit w)
-  | .param i => Fin.cases none (fun j => some (.param j)) i
+def zeroOperand : Operand k := .lit ⟨0, by decide⟩
 
-/-- Positivity and refusal, on the other hand, are upward closed. -/
-private def Facts.outerScope (f : Facts (k+1)) (cap : Operand k) : Facts k :=
-  ⟨f.zero.filterMap outer, f.positive.map (Operand.pass (prices cap)),
-   f.fits.filterMap outer, f.refused.map (Operand.pass (prices cap)), f.stable⟩
+/-- The lower endpoint preserves zero and successful fit tests. The
+    upper endpoint preserves positivity and refusal, and prices work. -/
+private def Facts.outerScope (f : Facts (k+1)) (lo hi : Operand k) : Facts k :=
+  ⟨f.zero.map (Operand.pass (prices lo)), f.positive.map (Operand.pass (prices hi)),
+   f.fits.map (Operand.pass (prices lo)), f.refused.map (Operand.pass (prices hi)), f.stable⟩
+
+private theorem subst_mono {w z : Word} (h : w.val ≤ z.val) (op : Operand (k+1)) :
+    (op.read (extend w xs)).val ≤ (op.read (extend z xs)).val := by
+  cases op with
+  | lit => exact Nat.le_refl _
+  | param i => cases i using Fin.cases <;> simp [extend, Operand.read, h]
+
+private theorem subst_prices (a : Operand k) :
+    (prices a).map (Operand.read xs) = extend (a.read xs) xs := by
+  apply Vector.ext
+  intro i hi
+  simp only [Vector.getElem_map, prices, extend, Vector.getElem_ofFn]
+  generalize (⟨i,hi⟩ : Fin (k+1)) = j
+  cases j using Fin.cases <;> simp [Operand.read]
 
 private theorem Facts.Holds.outerScope {w : Word} {f : Facts (k+1)} {a b : Nat}
-    (h : f.Holds (extend w xs) a b) {cap : Operand k} (bound : w.val ≤ (cap.read xs).val) :
-    (f.outerScope cap).Holds xs a b := by
-  have raise {l : List (Operand (k+1))} {n : Nat}
-      (test : ∀ i ∈ l, n < (i.read (extend w xs)).val) :
-      ∀ j ∈ l.map (Operand.pass (prices cap)), n < (j.read xs).val := by
-    intro j hj
-    obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hj
-    rw [Operand.read_pass]
-    apply Nat.lt_of_lt_of_le (test i hi)
-    cases i with
-    | lit => exact Nat.le_refl _
-    | param i => exact extend_le bound i
-  have keep {l : List (Operand (k+1))} (P : Nat → Prop)
-      (test : ∀ i ∈ l, P (i.read (extend w xs)).val) :
-      ∀ j ∈ l.filterMap outer, P (j.read xs).val := by
-    intro j hj
-    obtain ⟨i, hi, eq⟩ := List.mem_filterMap.mp hj
-    have same : i.read (extend w xs) = j.read xs := by
-      cases i with
-      | lit => simp [outer] at eq; subst j; rfl
-      | param i =>
-        cases i using Fin.cases <;> simp [outer] at eq
-        subst j
-        simp [Operand.read, extend]
-    rw [← same]
-    exact test i hi
+    (h : f.Holds (extend w xs) a b) {lo hi : Operand k}
+    (low : (lo.read xs).val ≤ w.val) (high : w.val ≤ (hi.read xs).val) :
+    (f.outerScope lo hi).Holds xs a b := by
   obtain ⟨zero, pos, fits, refused, stable⟩ := h
-  exact ⟨keep (· = 0) zero, raise pos, keep (· ≤ a) fits, raise refused, stable⟩
+  refine ⟨?_, ?_, ?_, ?_, stable⟩
+  all_goals
+    intro j hj
+    obtain ⟨i, hi', rfl⟩ := List.mem_map.mp hj
+    rw [Operand.read_pass, subst_prices]
+  · have := subst_mono (xs := xs) low i
+    have := zero i hi'
+    omega
+  · exact Nat.lt_of_lt_of_le (pos i hi') (subst_mono high i)
+  · exact Nat.le_trans (subst_mono low i) (fits i hi')
+  · exact Nat.lt_of_lt_of_le (refused i hi') (subst_mono high i)
 
-def Flow.closeWord (cap : Operand k) (flow : Flow (k+1)) : Flow k :=
-  ⟨flow.edges.map fun (p,e) => (p, { e.pass (prices cap) with facts := e.facts.outerScope cap })⟩
+private def localContext (lo hi : Operand k) (ctx : Context) : Context
+  | 0 => ⟨(lo.range ctx).lower, (hi.range ctx).upper⟩
+  | i+1 => ctx i
+
+private theorem local_valid {w : Word} {lo hi : Operand k}
+    (low : (lo.read xs).val ≤ w.val) (high : w.val ≤ (hi.read xs).val)
+    {ctx : Context} {v : Valuation} (valid : Context.Valid ctx v xs) :
+    Context.Valid (localContext lo hi ctx) v (extend w xs) := by
+  intro i
+  simp only [extend, Vector.getElem_ofFn, Fin.eta]
+  cases i using Fin.cases with
+  | zero => exact ⟨Nat.le_trans (lo.range_valid valid).1 low, Nat.le_trans high (hi.range_valid valid).2⟩
+  | succ j => simpa [localContext] using valid j
+
+def Flow.closeWord (hi : Operand k) (flow : Flow (k+1)) (lo : Operand k := zeroOperand) : Flow k :=
+  ⟨flow.edges.map fun (p,e) =>
+    (p.rebind (localContext lo hi), { e.pass (prices hi) with facts := e.facts.outerScope lo hi })⟩
 
 private theorem Flow.Covers.closeWord {x : A} {s : Nat} {r : Receipt x B s}
-    {flow : Flow (k+1)} {cap : Operand k} {w : Word}
-    (h : flow.Covers (extend w xs) r) (bound : w.val ≤ (cap.read xs).val) :
-    (flow.closeWord cap).Covers xs r := by
+    {flow : Flow (k+1)} {lo hi : Operand k} {w : Word}
+    (h : flow.Covers (extend w xs) r)
+    (low : (lo.read xs).val ≤ w.val) (high : w.val ≤ (hi.read xs).val) :
+    (flow.closeWord hi lo).Covers xs r := by
   obtain ⟨p, e, mem, path, he, facts⟩ := h
-  exact ⟨p, { e.pass (prices cap) with facts := e.facts.outerScope cap },
-    List.mem_map.mpr ⟨_, mem, rfl⟩, path, (he.monoWords (extend_le bound)).pass,
-    facts.outerScope bound⟩
+  exact ⟨p.rebind (localContext lo hi), { e.pass (prices hi) with facts := e.facts.outerScope lo hi },
+    List.mem_map.mpr ⟨_, mem, rfl⟩, path.rebind (local_valid low high),
+    (he.monoWords (extend_le high)).pass, facts.outerScope low high⟩
 
 def Code.wordLimit : Operand k := .lit ⟨radix - 1, by decide⟩
 
@@ -129,12 +143,18 @@ theorem Code.withinLimit (w : Word) (env : Vector Word k) :
 /-- Read the owner once, then run the body with the result at parameter
     zero. Like the other immutable arguments it occupies no owned cells.
     Prices use the cap. Runtime control flow uses the exact value. -/
+def Code.bindRange {a b : Port} (read : Vector Word k → a.El → Word) (cap : Operand k)
+    (bound : ∀ xs x, (read xs x).val ≤ (cap.read xs).val) (cost : Nat)
+    (body : Body (k+1) a b) (lo : Operand k)
+    (low : ∀ xs x, (lo.read xs).val ≤ (read xs x).val) : Body k a b :=
+  charge 0 ⟨body.flow.closeWord cap lo, fun args x s gate => do
+    let ⟨r, h⟩ ← body.run (extend (read args x) args) x s gate
+    return ⟨r, h.closeWord (low args x) (bound args x)⟩⟩ cost
+
 def Code.bindWord {a b : Port} (read : Vector Word k → a.El → Word) (cap : Operand k)
     (bound : ∀ xs x, (read xs x).val ≤ (cap.read xs).val) (cost : Nat)
     (body : Body (k+1) a b) : Body k a b :=
-  charge 0 ⟨body.flow.closeWord cap, fun args x s gate => do
-    let ⟨r, h⟩ ← body.run (extend (read args x) args) x s gate
-    return ⟨r, h.closeWord (bound args x)⟩⟩ cost
+  bindRange read cap bound cost body zeroOperand (fun _ _ => Nat.zero_le _)
 
 /-- The test tags the unchanged owner so ordinary branch composition
     can match each arm with its own fact about the operand. -/
