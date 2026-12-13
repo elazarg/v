@@ -62,7 +62,7 @@ private def checkType (path : FilePath) (decl : String) (visible : Visible)
 private def checkOwnerBody (path : FilePath) (owner : String) (visible : Visible)
     (stmt : OwnStmt) : IO Unit := do
   match stmt with
-  | .call fn _ =>
+  | .call _ fn _ =>
     unless visible.owners.contains fn do
       throw (IO.userError s!"{path}: in {owner}: ownership function '{fn}' is not visible in this library")
   | .borrow fn _ | .borrowInto _ fn _ _ =>

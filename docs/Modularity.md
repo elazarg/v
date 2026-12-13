@@ -1,0 +1,64 @@
+# Which guarantees does a caller rely on?
+
+An owning function can choose a proof boundary at each call. Use `call contract` where a library must remain replaceable. Use `call` where a proof may rely on the linked implementation. The execution uses the same provider in both cases.
+
+The [portable capture client](../examples/library/portable-retry.v) receives two arrays. It asks a provider to prepare space on the second, which comes back first. On success it fills the newly available slots.
+
+```v
+own fn markMissing(array, array, word marker, word width) returns (array, array)
+prove { grant <= capacity + 2*width + 20, extra_cells <= 2*capacity + width, frames <= 3; } {
+  call contract prepareCapture(width);
+  match {
+    Ready {
+      first {
+        reserve width;
+        match { ready { fill marker; } refused {} }
+      }
+    }
+    Full {}
+  }
+}
+```
+
+The shared declaration has these clauses.
+
+```v
+prove {
+  grant <= capacity + width + 14, extra_cells <= 2*capacity + width, frames <= 2;
+  on Ready spare first >= width;
+}
+```
+
+The retry costs at most `width + 2` and takes no further cells. The dispatch, two matches and component selection cost another four steps. Adding those to the provider's budget gives the client's stated grant. The proof works with both an opaque ticket library and a direct reservation. Run `.lake/build/bin/v check examples/library/portable-retry.v` to see the inferred price, verified clauses and `uses contract prepareCapture`.
+
+## What crosses the boundary
+
+| Evidence | Ordinary call | Contract call |
+| --- | --- | --- |
+| Grant, peak cells and frames | Linked estimates | Explicit unconditional caps, including dispatch |
+| Possible outcomes | Inferred paths | Every public top-level exit, or one opaque result |
+| Facts about input words on return | Inferred path tests | Published implications on the selected exit |
+| Spare slots | Inferred if no spare clauses are given, otherwise limited to published minima | Published minima only |
+| Net debit and retained growth | Separate inferred bounds | Conservatively charge the full grant and allow retention of the entire peak |
+| Preservation of incoming ownership observations | Inferred when supported | Forgotten across the selected call |
+
+All three unconditional caps are required. A missing field yields a diagnostic even if the provider is cheap. Input-specific `when` proofs still check the supplier but cannot replace unconditional bounds. Explicit per-exit budgets can refine any subset of the three caps. Write at most one budget line for an exit. A field is used when the checker can establish that it is no larger than the corresponding general bound. Otherwise the general bound remains valid.
+
+```v
+on Full grant <= capacity + width + 10, extra_cells <= 0;
+on Full implies width > 0;
+```
+
+These two clauses make independent promises. A refusal can spend credits even though it acquires no cells. A refusal also rules out a zero-width request. The second promise lets the client prove that an expensive recovery path guarded by `width == 0` is unreachable. The [delivery example](../examples/library/portable-retry.vlib) uses the same rule for empty orders without any reservation. Currently the accepted comparisons are a word parameter equal to zero or greater than zero. A provider must prove each claim on **every compatible path**. If the checker finds no compatible path, it rejects the clause. A compatible path alone does not prove that an exit is reachable.
+
+## Evidence and limits
+
+[The interface](../V/LinearContract.lean) is data. Its flow can be constructed without the provider body. The [shape proof](../V/LinearInterfaceShape.lean) builds a new observation of the output using only public constructors and spare declarations. The [exit checks](../V/LinearExitFacts.lean) reuse the existing budget certificates and word facts. No hidden retention mark, path predicate or price is copied from the original flow.
+
+* `Interface.accepts_of_checks` proves that the published flow covers every receipt covered by the implementation, for arbitrary words, input owners and free space.
+* `Interface.substitute` proves equality of the call flows for any two implementations accepted by the same interface with the same typed ports and argument substitution. This includes the path transformations used by later proofs.
+* `Interface.run_link` preserves the chosen implementation's receipt or failure under the same runtime gate. A pool can still require more frame capacity when the modular estimate is larger.
+
+The proof is local to a call. A mixed caller's summary lists its direct contract and linked dependencies. Follow helper calls to audit transitive dependencies. The ordinary linked analysis remains available by removing the modifier. Neither mode proves equality of returned data across providers. Allocation policy, ordering and data semantics require separate specifications or tests. The compiler still loads provider source to check conformance. There is no separately compiled interface file, and the substitution theorem fixes the Lean port types.
+
+[Two negative controls](../trials/07-intake/CONTROL.md) and [the intake comparison](../trials/07-intake/development/README.md#checking-the-provider-boundary) show why the distinction matters. The [regression suite](../tests/modular.py) checks invalid contracts as well as successful substitutions.

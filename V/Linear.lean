@@ -1,6 +1,6 @@
 import V.Walk
 import V.PoolSyntax
-import V.LinearSpare
+import V.LinearExitFacts
 
 namespace V.Linear
 open Owned
@@ -138,10 +138,13 @@ def charge (frames : Nat) (f : Code k A B) (cost : Nat := 1) : Code k A B :=
     let ⟨r, h⟩ ← f.run args a space (fun n => gate (cost + n))
     return ⟨r.charge frames cost, h.charge frames cost⟩⟩
 
-def call (f : Code j A B) (pass : Vector (Operand k) j) : Code k A B :=
-  charge 1 ⟨f.flow.pass pass, fun args a s gate => do
+def withArgs (f : Code j A B) (pass : Vector (Operand k) j) : Code k A B :=
+  ⟨f.flow.pass pass, fun args a s gate => do
     let ⟨u, h⟩ ← f.run (pass.map (Operand.read args)) a s gate
     return ⟨u, h.pass⟩⟩
+
+def call (f : Code j A B) (pass : Vector (Operand k) j) : Code k A B :=
+  charge 1 (f.withArgs pass)
 
 def branch (f : Code k A C) (g : Code k B C) : Code k (A ⊕ B) C :=
   ⟨f.flow.branch g.flow, fun args a s gate =>
@@ -179,6 +182,8 @@ structure Function where
   body : Body decl.params.length input output
   certificates : List (Certificate (body.flow.charge 1))
   spares : List (SpareProof (body.flow.charge 1))
+  conditions : List (ExitFact (body.flow.charge 1))
+  budgets : List (CheckedBudget (body.flow.charge 1))
 
 /-- A function's public price includes its dispatch. -/
 def Function.flow (f : Function) := f.body.flow.charge 1
@@ -207,15 +212,41 @@ private def publicRows (types : List LinearType) (p : Port) (label : String)
         some s!"  {label} {p.name}.{tag} {e.pretty names} net_debit at_most {e.debit.pretty names} growth at_most {e.growth.pretty names}"
   else []
 
+private def verified (names : List String) (grant : Option (Time names.length))
+    (extra : Option (Form names.length)) (frames : Option Nat) : String :=
+  let bounds := [
+    grant.map fun cap => s!"grant <= {cap.pretty names}",
+    extra.map fun cap => s!"extra_cells <= {cap.pretty names}",
+    frames.map fun cap => s!"frames <= {cap}"].filterMap id
+  if bounds.isEmpty then "" else " verified " ++ String.intercalate ", " bounds
+
 private def proofRow (names : List String) {flow : Flow names.length}
     (cert : Certificate flow) : String :=
-  let bounds := [
-    cert.grant.map fun cap => s!"grant <= {cap.pretty names}",
-    cert.extra.map fun cap => s!"extra_cells <= {cap.pretty names}",
-    cert.frames.map fun cap => s!"frames <= {cap}"].filterMap id
-  let status := if bounds.isEmpty then "" else " verified " ++ String.intercalate ", " bounds
+  let status := verified names cert.grant cert.extra cert.frames
   let price := (flow.under cert.guard).summary
   s!"  {cert.guard.pretty names} {price.pretty names}{status}"
+
+private def budgetRow (names : List String) (out : String)
+    {flow : Flow names.length} (b : CheckedBudget flow) : String :=
+  s!"  on {out}.{b.exitName}{verified names b.grant b.extra b.frames}"
+
+private def conditionRow (names : List String) (out : String)
+    {flow : Flow names.length} (claim : ExitFact flow) : String :=
+  let param := match claim.value with
+    | .param i => names[i.val]?.getD "?"
+    | .lit w => toString w.val
+  let comparison := if claim.positive then "> 0" else "== 0"
+  s!"  on {out}.{claim.exitName} verified implies {param} {comparison}"
+
+/-- Show the boundary on each direct dependency, even inside nested arms.
+    Linked-only functions keep their original compact summary. -/
+private def dependencies (f : OwnFn) : List String :=
+  let calls := f.body.flatMap OwnStmt.calls
+  if calls.any (·.1 == .contract) then
+    calls.eraseDups.map fun (mode, name) => match mode with
+      | .contract => s!"  uses contract {name}"
+      | .linked => s!"  uses linked {name}"
+  else []
 
 def Function.summary (f : Function) (types : List LinearType := []) : String :=
   let names := f.decl.params
@@ -224,6 +255,8 @@ def Function.summary (f : Function) (types : List LinearType := []) : String :=
   let head := s!"own {f.decl.name}({String.intercalate ", " params}) returns {f.output.name} {flow.summary.pretty names}"
   String.intercalate "\n" (head :: publicRows types f.input "from" flow.fromTag names ++
     publicRows types f.output "on" flow.toTag names ++ f.certificates.map (proofRow names) ++
-    f.spares.map (·.pretty f.output.name names))
+    f.spares.map (·.pretty f.output.name names) ++
+    f.conditions.map (conditionRow names f.output.name) ++
+    f.budgets.map (budgetRow names f.output.name) ++ dependencies f.decl)
 
 end V.Linear

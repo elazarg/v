@@ -37,3 +37,26 @@ The [replay](replay.py) varies the existing primary length while keeping the pub
 The checker can bound a loop that unconditionally returns on its first visit by a constant. For a conditional return it still reserves for visiting the entire array. A caller with just enough credits for the observed work can therefore fail admission. This limitation remains even though all measured workloads satisfy the task's work requirement. The [results](results.json) include every receipt, observed capacity, peak and inferred entry bound.
 
 Run `python3 -B trials/07-intake/development/replay.py .lake/build/bin/v` from the repository root. The provider installation, loader, oracle and scoring functions are shared with the frozen run. Add `--stress` for 72 seeded two-cycle scenarios per provider, varying initial contents, pool slack, clamped widths and serial wraparound. All passed with both providers.
+
+## Checking the provider boundary
+
+The [modular replay](modular.py) changes all five calls to the replaceable provider to `call contract prepareCapture(...)`. It leaves the client's internal helpers linked. It then adds one verified line to both providers in temporary files and runs the same client again.
+
+```v
+on Full grant <= capacity + width + 10, extra_cells <= 0;
+```
+
+The two modular runs produced identical inferred client bounds across providers. For each provider all 49 prefix observations, including grants actually requested, charges, refunds, contents, cleanup and storage, matched that provider's original linked run. [Full formulas and counts](modular.json) are recorded for replay.
+
+The table evaluates the inferred finish formulas with `capacity = 8` and `actual = 5`. These are static bounds. The scaling table above gives concrete measurements.
+
+| Evidence available to the checker | Grant bound | Extra cells | Frames |
+| --- | ---: | ---: | ---: |
+| Linked direct reservation | 436 | 231 | 5 |
+| Linked tickets | 445 | 231 | 5 |
+| Either public contract | 767 | 1,078 | 5 |
+| Either contract with the Full clause | 524 | 322 | 5 |
+
+The first public version must allow the original reservation to have retained its whole allocation budget on failure. A subsequent request is then priced against that larger capacity. The Full clause removes this uncertainty for the next request. Staging's worst-case bound remained the same after the refinement. The modular formulas still conservatively allow the entire peak to become retained growth on success. The full linked implementation knows more about both growth and debit.
+
+Run `python3 -B trials/07-intake/development/modular.py .lake/build/bin/v` from the repository root. Both comparisons are development results. The original frozen result is unchanged.

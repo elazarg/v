@@ -1,0 +1,28 @@
+{
+  "contract": [
+    "own stageBatch((array, array), word parcel, word target, word minimum) returns (array, array) grant at_most max(94*capacity + 32*target + 15*minimum + 113, 94*capacity + 15*minimum + 177) extra_cells at_most max(161*capacity + 54*target + 24*minimum + 51, 161*capacity + 24*minimum + 159) frames 5",
+    "own finishBatch((array, array), word actual) returns (array, array) grant at_most 67*capacity + 23*actual + 116 extra_cells at_most 107*capacity + 36*actual + 42 frames 5"
+  ],
+  "direct": {
+    "contract_identical_receipts": 49,
+    "linked": [
+      "own stageBatch((array, array), word parcel, word target, word minimum) returns (array, array) grant at_most max(7*capacity + 4*minimum + 79, 7*capacity + 4*target + 4*minimum + 71) extra_cells at_most max(11*capacity + 6*minimum + 27, 11*capacity + 6*target + 6*minimum + 15) frames 5",
+      "own finishBatch((array, array), word actual) returns (array, array) grant at_most 31*capacity + 17*actual + 103 extra_cells at_most 23*capacity + actual + 42 frames 5"
+    ],
+    "refined_identical_receipts": 49
+  },
+  "extra_clause": "on Full grant <= capacity + width + 10, extra_cells <= 0;",
+  "provider_calls": 5,
+  "refined": [
+    "own stageBatch((array, array), word parcel, word target, word minimum) returns (array, array) grant at_most max(94*capacity + 15*minimum + 177, 94*capacity + 32*target + 15*minimum + 113) extra_cells at_most max(161*capacity + 24*minimum + 159, 161*capacity + 54*target + 24*minimum + 51) frames 5",
+    "own finishBatch((array, array), word actual) returns (array, array) grant at_most max(46*capacity + 17*actual + 71, 23*capacity + actual + 112) extra_cells at_most max(2*capacity + actual, 35*capacity + 42) frames 5"
+  ],
+  "tickets": {
+    "contract_identical_receipts": 49,
+    "linked": [
+      "own stageBatch((array, array), word parcel, word target, word minimum) returns (array, array) grant at_most max(7*capacity + 4*minimum + 91, 7*capacity + 4*target + 4*minimum + 83) extra_cells at_most max(11*capacity + 6*minimum + 27, 11*capacity + 6*target + 6*minimum + 15) frames 5",
+      "own finishBatch((array, array), word actual) returns (array, array) grant at_most 31*capacity + 17*actual + 112 extra_cells at_most 23*capacity + actual + 42 frames 5"
+    ],
+    "refined_identical_receipts": 49
+  }
+}

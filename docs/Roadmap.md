@@ -2,7 +2,7 @@
 
 **Goal.** A library author can publish a checked resource contract once. An unfamiliar client can use it without reading the implementation, and a compiler can choose a cheaper implementation while preserving its promises. Keep routine reasoning automatic. Spend annotations on the invariants that determine whether the algorithm fits.
 
-**Current priority.** Bound the work needed before entering a scan that stops early. Keep the general array loop and give authors a way to justify a visit limit across calls. Then separate proofs that use public facts from optimizations that use the linked implementation.
+**Current priority.** Make replaceable library boundaries practical. Ownership calls can now use only published evidence. Next, keep useful bounds across that boundary without exposing a provider's private paths. Bring early-stopping scans into that model so clients can rely on a checked visit limit.
 
 ## Delivery order
 
@@ -23,8 +23,9 @@
 | 10a. Preserve a parameter through a ticket | Complete for word endpoints | Pass a caller-supplied width through opaque ticket acquisition, cancellation, permutation and retry. Check both zero and positive widths. Reject a guarantee for an unrelated parameter. |
 | 11. Evaluate an unseen owning client | Complete, partial result | Offline intake passed 3/23 cases with each provider. All 22 first stages worked. Neither provider required source inspection. |
 | 11a. Remove provisional records in a library | Complete in development | Both providers now pass 49/49 prefixes. Check the same rules on an independent rollback library and a two-channel backfill. |
-| 12. Bound the visits of a conditional scan | Next | Keep the in-place grant for five tickets independent of prefix size. Check forward and reverse scans and a second library. Reject a loop that can overrun its stated visit limit. |
-| 13. Check callers against published evidence | Open | Distinguish a proof from public clauses alone from a tighter linked estimate. Exercise the two provider controls and identify missing assumptions. |
+| 13. Check callers against published evidence | Complete for explicit ownership calls | Both controls now agree under contract calls. The intake library has identical public estimates across providers in both modes of the [modular replay](../trials/07-intake/development/README.md#checking-the-provider-boundary). |
+| 13a. Preserve precision at the call boundary | Next | Quantify the cost of treating the entire grant as debit and the entire peak as retained growth. Test publishing just the missing facts on two libraries before extending syntax. |
+| 12. Bound the visits of a conditional scan | Planned | Keep the in-place grant for five tickets independent of prefix size. Check forward and reverse scans and a second library. Reject a loop that can overrun its stated visit limit. |
 
 Advance by demonstrated capability. If an experiment exposes a more basic obstruction, record the failing case and change the next milestone explicitly. Replays of known tasks remain development evidence.
 
@@ -70,9 +71,13 @@ The [same interval rules](ResourceFlow.md#how-a-bound-crosses-a-call) distinguis
 
 The [blind submission](../trials/07-intake/REPORT.md) staged batches with three fallback routes. It could find a provisional record but had no way to remove it while keeping the original allocation. None of the complete scenarios involving successful staging passed. The three passes never required a record to be removed.
 
-The [development replay](../trials/07-intake/development/README.md) used the existing checked-edit exits for suffix removal, generalized component framing to preserve a loan result and reused the element cursor in either direction. Five tickets on the direct provider cost 129 steps after either 17 or 1,025 previous words. The larger queue needed a grant of 15,508 instead of 388. The next milestone targets this gap. A programmer-supplied bound is useful if the checker validates it or enforces it at the loop boundary.
+The [development replay](../trials/07-intake/development/README.md) used the existing checked-edit exits for suffix removal, generalized component framing to preserve a loan result and reused the element cursor in either direction. Five tickets on the direct provider cost 129 steps after either 17 or 1,025 previous words. The larger queue needed a grant of 15,508 instead of 388. Milestone 12 targets this gap. A programmer-supplied bound is useful if the checker validates it or enforces it at the loop boundary.
 
-A [separate control](../trials/07-intake/CONTROL.md) found two implementations with identical printed receipts and equal behavior whose callers receive different proof outcomes. One provider's inferred path excludes an expensive fallback. The checker needs a way to show whether a proof depends on such facts before a provider is replaced.
+## Milestone 13 results
+
+We prioritized modularity before scan pricing. A [separate control](../trials/07-intake/CONTROL.md) found two implementations with identical printed receipts and equal behavior whose callers received different proof outcomes. One provider's inferred paths excluded an expensive fallback. [Contract calls](Modularity.md) now discard that private evidence. A caller can rule out the fallback if both providers explicitly promise that refusal requires a positive request.
+
+The [intake replay](../trials/07-intake/development/README.md#checking-the-provider-boundary) also exposed the cost of abstraction. One per-exit cap improved the bounds for finishing but left staging's worst case unchanged. The checker still verifies conformance against provider source. Separate interface artifacts and a general proof about replacing opaque representations remain open.
 
 ## Generalization
 

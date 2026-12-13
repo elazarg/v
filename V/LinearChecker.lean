@@ -12,6 +12,7 @@ import V.LinearSaved
 import V.LinearRetention
 import V.LinearReserve
 import V.LinearExport
+import V.LinearContract
 import V.LinearPatch
 import V.LinearTrim
 import V.LoanPrice
@@ -287,12 +288,15 @@ private def compileBlock (arrays : Borrow.Table) (ts : Types) (fs : List Functio
       let inner := f.bind dest true
       let ⟨b, code⟩ ← compileBlock arrays ts fs inner a tail
       return ⟨b, ← Code.borrowFocusedInto path p words price sound code⟩
-    | .call name args => do
+    | .call mode name args => do
       let g ← target fs name
       let ⟨eq⟩ ← expect a g.input
       let getters ← arguments name g.decl.params.length (← args.mapM (Operand.compile f.params))
-      let code : Body f.params.length g.input g.output :=
-        g.exportBody.call getters
+      let code : Body f.params.length g.input g.output ← match mode with
+        | .linked => pure (g.exportBody.call getters)
+        | .contract => do
+          let ⟨spec, proof⟩ ← g.interface (g.output.publicExits ts.decls)
+          pure (spec.link (g.body.charge 1) proof getters)
       finish ⟨g.output, eq.symm ▸ code⟩
     | .focus right block => do
       match eq : a with
@@ -322,15 +326,24 @@ decreasing_by
     simp_all
     omega
 
+private def publicExit (ts : Types) (out : Port) (tag : String) : Except String (List Bool) := do
+  unless out.publicExits ts.decls do throw s!"'{out.name}.{tag}' is not a public exit"
+  let some (_, bs) := out.alternatives.find? (·.1 == tag)
+    | throw s!"unknown exit '{out.name}.{tag}'"
+  return bs
+
+private def checkCondition (ts : Types) (out : Port) (names : List String)
+    (flow : Flow names.length) (claim : ExitClaim) : Except String (ExitFact flow) := do
+  let bs ← publicExit ts out claim.exitTag
+  let value ← Operand.compile names (.var claim.param)
+  if (flow.toTag bs).edges.isEmpty then throw "word condition requires a reachable exit"
+  ExitFact.check flow claim.exitTag bs value claim.positive
+
 private def checkSpare (ts : Types) (out : Port) (names : List String)
     (flow : Flow names.length) (claim : SpareClaim) : Except String (SpareProof flow) := do
   let (bs, root) ← match claim.exitTag with
     | none => pure ([], out)
-    | some tag => do
-      unless out.publicExits ts.decls do throw s!"'{out.name}.{tag}' is not a public exit"
-      let some (_, bs) := out.alternatives.find? (·.1 == tag)
-        | throw s!"unknown exit '{out.name}.{tag}'"
-      pure (bs, ← payload tag out)
+    | some tag => pure (← publicExit ts out tag, ← payload tag out)
   let mut owner := root
   for right in claim.path do
     let .pair a b := owner | throw "spare path requires a pair of owners"
@@ -349,7 +362,14 @@ private def elaborate (arrays : Borrow.Table) (ts : Types) (fs : List Function) 
   let body : Body f.params.length a b := eq ▸ code
   let certificates ← Certificate.checkAll f.params (body.flow.charge 1) f.hints
   let spares ← f.spares.mapM (checkSpare ts b f.params (body.flow.charge 1))
-  return ⟨f, a, b, body, certificates, spares⟩
+  let conditions ← f.conditions.mapM (checkCondition ts b f.params (body.flow.charge 1))
+  unless (f.exitBudgets.map Prod.fst).Nodup do throw "duplicate budget for the same exit"
+  let budgets ← f.exitBudgets.mapM fun (tag, caps) => do
+    let bs ← publicExit ts b tag
+    if ((body.flow.charge 1).toTag bs).edges.isEmpty then throw "budget requires a reachable exit"
+    (CheckedBudget.check f.params (body.flow.charge 1) tag bs caps).mapError
+      fun err => s!"on {tag}: {err}"
+  return ⟨f, a, b, body, certificates, spares, conditions, budgets⟩
 
 def compile (types : List LinearType) (owners : List OwnFn) (arrays : Borrow.Table := {}) :
     Except String (List Function) := do

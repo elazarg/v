@@ -81,12 +81,12 @@ theorem Flow.Covers.under {g : Guard k} {r : Receipt a B space}
 structure Certificate (flow : Flow k) where
   guard : Guard k
   grant : Option (Time k)
-  extra : Option (Time k)
+  extra : Option (Form k)
   frames : Option Nat
   grant_ok : ∀ cap ∈ grant, ∀ c args,
     (flow.under guard).summary.grant.eval c args ≤ (cap.pass guard.substArgs).eval c args
   extra_ok : ∀ cap ∈ extra, ∀ c args,
-    (flow.under guard).summary.peak.eval c args ≤ (cap.pass guard.substArgs).eval c args
+    (flow.under guard).summary.peak.eval c args ≤ ((Time.ofForm cap).pass guard.substArgs).eval c args
   frames_ok : ∀ n ∈ frames, (flow.under guard).summary.depth ≤ n
 
 namespace Certificate
@@ -101,7 +101,7 @@ theorem sound (cert : Certificate f) {r : Receipt a B space}
   refine ⟨fun cap hc => ?_, fun cap hc => ?_, fun n hn => Nat.le_trans depth (cert.frames_ok n hn)⟩
   · simpa only [Time.eval_pass, Guard.subst_eq hg] using
       Nat.le_trans grant (cert.grant_ok cap hc _ xs)
-  · simpa only [Time.eval_pass, Guard.subst_eq hg] using
+  · simpa only [Time.eval_pass, Time.eval_ofForm, Guard.subst_eq hg] using
       Nat.le_trans peak (cert.extra_ok cap hc _ xs)
 
 private def checkCap (label : String) (names : List String) (g : Guard k)
@@ -118,16 +118,17 @@ private def checkCap (label : String) (names : List String) (g : Guard k)
 private def checkOne (names : List String) (flow : Flow names.length)
     (hint : OwnHint) (g : Guard names.length) : Except String (Certificate flow) := do
   let grant ← hint.grant.mapM (compileGrant names)
-  let extra ← hint.extra.mapM (fun e => Time.ofForm <$> compileCap names e)
+  let extra ← hint.extra.mapM (compileCap names)
   let price := (flow.under g).summary
   let ⟨hg⟩ ← checkCap "grant" names g price.grant grant
-  let ⟨he⟩ ← checkCap "extra_cells" names g price.peak extra
+  let ⟨he⟩ ← checkCap "extra_cells" names g price.peak (extra.map Time.ofForm)
   let hf : PLift (∀ n ∈ hint.frames, price.depth ≤ n) ← match h : hint.frames with
     | none => pure ⟨by simp [h]⟩
     | some n => do
       if ok : price.depth ≤ n then pure ⟨by simpa [h] using ok⟩
       else throw s!"frames: need {price.depth}, cap {n}"
-  return ⟨g, grant, extra, hint.frames, hg, he, hf.down⟩
+  return ⟨g, grant, extra, hint.frames, hg,
+    fun cap hc => he _ (by simp [show extra = some cap from hc]), hf.down⟩
 
 def checkAll (names : List String) (flow : Flow names.length) (hints : List OwnHint) :
     Except String (List (Certificate flow)) := do

@@ -128,6 +128,11 @@ inductive PoolExpr where
   | div (value : PoolExpr) (divisor : Nat)
   deriving Repr, Inhabited
 
+inductive CallMode where
+  | linked
+  | contract
+  deriving Repr, Inhabited, BEq
+
 inductive OwnStmt where
   | save (value : OwnArg)
   | take (name : String)
@@ -144,11 +149,20 @@ inductive OwnStmt where
   | cancel
   | wrap (typeName tag : String)
   | cases (side : Option Bool) (arms : List (String × List OwnStmt))
-  | call (fn : String) (args : List OwnArg)
+  | call (mode : CallMode) (fn : String) (args : List OwnArg)
   | borrow (fn : String) (args : List OwnArg)
   | borrowInto (path : List Bool) (fn : String) (args : List OwnArg) (dest : String)
   | reorder (source target : OwnShape)
   deriving Repr, Inhabited
+
+/-- Direct dependencies, including calls nested under a match or focus. -/
+partial def OwnStmt.calls : OwnStmt → List (CallMode × String)
+  | .call mode name _ => [(mode, name)]
+  | .borrow name _ | .borrowInto _ name _ _ => [(.linked, name)]
+  | .ifZero _ yes no | .scratch yes no => yes.flatMap calls ++ no.flatMap calls
+  | .focus _ body => body.flatMap calls
+  | .cases _ arms => arms.flatMap fun (_, body) => body.flatMap calls
+  | _ => []
 
 structure LinearType where
   name : String
@@ -171,6 +185,12 @@ structure SpareClaim where
   width : OwnArg
   deriving Repr, Inhabited
 
+structure ExitClaim where
+  exitTag : String
+  param : String
+  positive : Bool
+  deriving Repr, Inhabited
+
 structure OwnFn where
   name : String
   input : OwnShape
@@ -180,6 +200,8 @@ structure OwnFn where
   origin : String := ""
   hints : List OwnHint := []
   spares : List SpareClaim := []
+  conditions : List ExitClaim := []
+  exitBudgets : List (String × OwnHint) := []
   /-- Diagnostic flag set after loading, never by source syntax. -/
   traceIndex : Bool := false
   deriving Repr, Inhabited

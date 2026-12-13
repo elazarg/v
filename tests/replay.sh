@@ -51,3 +51,6 @@ printf 'Frozen intake attempt reproduced with both providers.\n'
 python3 -B trials/07-intake/development/replay.py "$v" >"$scratch/intake-development.json"
 diff -u trials/07-intake/development/results.json "$scratch/intake-development.json"
 printf 'Intake development replay matched both providers, including suffix work probes.\n'
+python3 -B trials/07-intake/development/modular.py "$v" >"$scratch/intake-modular.json"
+diff -u trials/07-intake/development/modular.json "$scratch/intake-modular.json"
+printf 'Intake contract proofs and provider-specific receipts matched.\n'

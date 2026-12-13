@@ -1,4 +1,4 @@
-import V.Linear
+import V.LinearInterfaceShape
 
 namespace V.Linear
 
@@ -47,9 +47,8 @@ private theorem Path.Rel.expose {p : Path} {xs : Vector Word k}
   exact ⟨_, by simp [Path.expose, hu], weaker, eq ▸ le⟩
 
 private def allowance {flow : Flow k} (certs : List (SpareProof flow)) (ctx : Context) : Allowance :=
-  fun exits fields => certs.foldl (fun n c =>
-    let w := (c.width.range ctx).lower
-    if c.prefixTags == exits.reverse && c.path == fields.reverse && n.le w then w else n) (.lit 0)
+  let published := certs.map SpareProof.publicData
+  fun exits fields => PublicSpare.lower ctx exits.reverse fields.reverse published
 
 /-- Calls to a function with an explicit spare contract observe at most
     the published widths. Functions without clauses retain inferred flow. -/

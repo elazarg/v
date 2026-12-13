@@ -502,8 +502,11 @@ mutual
     | ⟨.word "first", _⟩ :: rest => focus false rest
     | ⟨.word "second", _⟩ :: rest => focus true rest
     | ⟨.word "call", _⟩ :: rest =>
+      let (mode, rest) := match rest with
+        | ⟨.word "contract", _⟩ :: (tail@(⟨.word _, _⟩ :: _)) => (CallMode.contract, tail)
+        | _ => (CallMode.linked, rest)
       let (fn, args, rest) ← invocation "an owned function name" rest
-      return (.call fn args, ← expect (.symbol ';') rest)
+      return (.call mode fn args, ← expect (.symbol ';') rest)
     | ⟨.word "borrow", _⟩ :: rest =>
       let (path, rest) := borrowPath rest
       let (fn, args, rest) ← invocation "an array function name" rest
@@ -600,20 +603,38 @@ private def parseSpareClaim (tokens : List Token) : Except String (SpareClaim ×
   let (width, rest) ← parseOwnArg (← expect (.paired '>' '=') rest)
   return ({ exitTag, path, width }, rest)
 
-private partial def parseOwnProof (tokens : List Token) (hints : List OwnHint)
-    (spares : List SpareClaim) : Except String (List OwnHint × List SpareClaim × List Token) := do
+private structure OwnProof where
+  hints : List OwnHint := []
+  spares : List SpareClaim := []
+  conditions : List ExitClaim := []
+  exitBudgets : List (String × OwnHint) := []
+
+private partial def parseOwnProof (tokens : List Token) (proof : OwnProof) :
+    Except String (OwnProof × List Token) := do
   match tokens with
   | ⟨.symbol '}', _⟩ :: rest =>
-    if hints.isEmpty && spares.isEmpty then
+    if proof.hints.isEmpty && proof.spares.isEmpty && proof.conditions.isEmpty && proof.exitBudgets.isEmpty then
       expected "an owned proof clause" tokens
-    else
-      return (hints.reverse, spares.reverse, rest)
-  | ⟨.word "on", _⟩ :: _ | ⟨.word "spare", _⟩ :: _ =>
+    else return (proof, rest)
+  | ⟨.word "on", _⟩ :: ⟨.word exitTag, _⟩ :: ⟨.word "implies", _⟩ :: rest =>
+    let (param, rest) ← parseName rest "a word parameter"
+    let (positive, rest) ← match rest with
+      | ⟨.symbol '>', _⟩ :: rest => pure (true, rest)
+      | ⟨.paired '=' '=', _⟩ :: rest => pure (false, rest)
+      | _ => expected "'> 0' or '== 0'" rest
+    let rest ← expect (.number 0) rest
+    let claim := { exitTag, param, positive : ExitClaim }
+    parseOwnProof (← expect (.symbol ';') rest) { proof with conditions := claim :: proof.conditions }
+  | ⟨.word "on", _⟩ :: _ :: ⟨.word "spare", _⟩ :: _ | ⟨.word "spare", _⟩ :: _ =>
     let (claim, rest) ← parseSpareClaim tokens
-    parseOwnProof (← expect (.symbol ';') rest) hints (claim :: spares)
+    parseOwnProof (← expect (.symbol ';') rest) { proof with spares := claim :: proof.spares }
+  | ⟨.word "on", _⟩ :: ⟨.word tag, _⟩ :: rest =>
+    let (caps, rest) ← parseOwnCaps rest {}
+    parseOwnProof (← expect (.symbol ';') rest)
+      { proof with exitBudgets := (tag, caps) :: proof.exitBudgets }
   | _ =>
     let (hint, rest) ← parseOwnHint tokens
-    parseOwnProof (← expect (.symbol ';') rest) (hint :: hints) spares
+    parseOwnProof (← expect (.symbol ';') rest) { proof with hints := hint :: proof.hints }
 
 private def parseOwnFn (tokens : List Token) : Except String (OwnFn × List Token) := do
   let rest ← expect (.word "fn") tokens
@@ -624,13 +645,15 @@ private def parseOwnFn (tokens : List Token) : Except String (OwnFn × List Toke
   let rest ← expect (.symbol ')') rest
   let rest ← expect (.word "returns") rest
   let (output, rest) ← parseOwnShape rest "an owned output type"
-  let (hints, spares, rest) ← match rest with
+  let (proof, rest) ← match rest with
     | ⟨.word "prove", _⟩ :: rest =>
-      parseOwnProof (← expect (.symbol '{') rest) [] []
-    | _ => pure ([], [], rest)
+      parseOwnProof (← expect (.symbol '{') rest) {}
+    | _ => pure ({}, rest)
   let rest ← expect (.symbol '{') rest
   let (body, rest) ← parseOwnBody rest []
-  return ({ name, input, output, params, body, hints, spares }, rest)
+  return ({ name, input, output, params, body, hints := proof.hints.reverse,
+            spares := proof.spares.reverse, conditions := proof.conditions.reverse,
+            exitBudgets := proof.exitBudgets.reverse }, rest)
 
 private partial def parseOwnDecls (tokens : List Token) (types : List LinearType)
     (owners : List OwnFn) : Except String (List LinearType × List OwnFn × List Token) := do

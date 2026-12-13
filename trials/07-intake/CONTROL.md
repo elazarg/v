@@ -43,3 +43,9 @@ Only the first variant verifies this caller. Removing the caller's proof clause 
 The [count analysis](../../V/LinearCount.lean) can use the numerator as an upper bound on a quotient. Zero eliminates the positive branch. One leaves it possible. [Export](../../V/LinearExport.lean) limits spare facts but carries the provider's inferred paths and prices into the caller. The direct reservation's refusal implies a positive width. The extra branch lacks that implication. An overly expensive path survives despite being unreachable at runtime.
 
 Constant folding could close this example. It would leave the general question open. A reusable proof needs to identify which facts about a callee it consumes, including any relation between an input and an exit. Here the useful fact is that Full implies a positive width. A compiler can still exploit stronger facts when linking a particular implementation. The two kinds of evidence should be distinguishable to the client author.
+
+## With an explicit contract boundary
+
+The [modularity regressions](../../tests/modular.py) now run these probes in both call modes. With `call contract`, both providers support the original +20 budget. Both reject +19. Both quotient variants reject the expensive fallback because the clauses say nothing about width on Full. The original direct and ticket providers can both prove `on Full implies width > 0;`. Publishing it restores the caller's proof with either implementation. The linked controls still give the original outcomes.
+
+The [contract rules](../../docs/Modularity.md) and [intake comparison](development/README.md#checking-the-provider-boundary) explain what is gained and what precision remains unavailable.

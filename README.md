@@ -8,6 +8,8 @@ Follow the [roadmap](docs/Roadmap.md) for current work, open proof obligations a
 
 An owning function can promise `on Ready spare first >= width;`. This means its first output array on that exit has room for another `width` words even if no free pool cells remain. The [sample capture client](examples/library/variable-retry.v) uses the same parameter across calls to an opaque ticket library. [How a bound crosses a call](docs/ResourceFlow.md#how-a-bound-crosses-a-call) explains how the checker also uses these bounds to rule out branches and reduce frame requirements.
 
+Use [`call contract`](docs/Modularity.md) to check a caller against a provider's declared resource guarantees. Ordinary calls can use more precise linked estimates. The [portable client](examples/library/portable-retry.v) works with two providers and relies only on their shared contract at the capture call.
+
 [Isolated experiments](experimental/README.md) investigate future requests and computational economy outside the language.
 
 ## Build and test

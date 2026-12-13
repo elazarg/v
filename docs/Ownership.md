@@ -471,7 +471,7 @@ The [proof](../V/LinearSpare.lean) applies to receipts covered by the function's
 
 A claim belongs to the function returning a value. Other producers of the same public exit type need not promise the same capacity. A helper accepting an arbitrary value of that type therefore cannot assume the claim. Pool admission can inspect the actual live owner.
 
-When a function publishes any spare clauses, [calls from other owned functions](../V/LinearExport.lean) see at most the declared widths, with zero for other output positions. Without these clauses the checker retains inferred flow. This is a boundary for spare information only. Dispatch costs, exit paths and other prices still come from the linked code.
+An [ordinary linked call](../V/LinearExport.lean) sees at most the declared minima when any spare clauses are present. Other positions get zero. Without spare clauses it retains inferred flow. Dispatch costs, exit paths and other prices still come from the linked code. A [contract call](Modularity.md) limits **all** those facts to the declared interface, even when no spare clause is present.
 
 The [boundary regression](../tests/spare.py) reserves three slots and cancels. On the successful exit a client tries the same request with a costly fallback. Publishing three allows the checker to rule out the fallback and certify the whole call at `capacity + 16` credits. Publishing only two makes that proof fail even though the implementation has not changed. Publishing four fails at the provider.
 

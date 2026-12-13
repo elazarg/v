@@ -18,7 +18,7 @@ private def required : List String :=
   variants% V.Bin ++ variants% V.Driver ++ variants% V.ArrayStmt ++
   variants% V.IndexExpr ++ variants% V.IndexStmt ++ variants% V.DescentStmt ++
   variants% V.OwnShape ++ variants% V.OwnStmt ++ variants% V.OwnArg ++
-  ["reverse element scan", "focused word loan", "opaque linear type", "public exits", "live owner argument", "fixed array loan", "stream loan", "contract loan", "commit loan", "first owner", "second owner", "match first", "match second", "nested owner", "owner split", "owner caps", "conditional owner caps", "owner parameter equality", "frames", "spent", "array steps infer", "array steps at_most", "pool call fallback", "library import",
+  ["contract call", "reverse element scan", "focused word loan", "opaque linear type", "public exits", "live owner argument", "fixed array loan", "stream loan", "contract loan", "commit loan", "first owner", "second owner", "match first", "match second", "nested owner", "owner split", "owner caps", "conditional owner caps", "owner parameter equality", "frames", "spent", "array steps infer", "array steps at_most", "pool call fallback", "library import",
     "returns word", "guard returns word", "call into word", "call then push", "fallible word delivery",
     "array local let", "array state member", "read-only array parameter", "guarded emit", "unconditional emit",
     "emit outside scan", "batch helper call", "stream entry guard", "capped contract", "named visit"]
@@ -157,16 +157,11 @@ private partial def ownStmt (s : OwnStmt) : List String :=
     | .cases side arms =>
       let feature := side.toList.map fun right => if right then "match second" else "match first"
       feature ++ arms.flatMap fun (_, body) => body.flatMap ownStmt
-    | .call _ args | .borrow _ args => args.flatMap ownArg
+    | .call mode _ args =>
+      (if mode == .contract then ["contract call"] else []) ++ args.flatMap ownArg
+    | .borrow _ args => args.flatMap ownArg
     | .borrowInto path _ args _ =>
       (if path.isEmpty then [] else ["focused word loan"]) ++ args.flatMap ownArg
-
-private partial def ownCalls : OwnStmt → List String
-  | .call name _ | .borrow name _ | .borrowInto _ name _ _ => [name]
-  | .ifZero _ yes no | .scratch yes no => yes.flatMap ownCalls ++ no.flatMap ownCalls
-  | .focus _ body => body.flatMap ownCalls
-  | .cases _ arms => arms.flatMap fun (_, body) => body.flatMap ownCalls
-  | _ => []
 
 private partial def poolOp (op : Op) : List String :=
   let features := match op with
@@ -588,7 +583,7 @@ private def runExample (file : FilePath) (scripts : List FilePath) :
     let mut loans := []
     for fn in p.owners.reverse do
       if reached.contains fn.name then
-        let calls := fn.body.flatMap ownCalls
+        let calls := (fn.body.flatMap OwnStmt.calls).map Prod.snd
         reached := calls ++ reached
         loans := calls ++ loans
     let loanFeatures := p.functions.filterMap fun f =>

@@ -306,6 +306,7 @@ The spare-slot workload checks single-array pool quotes at full and spare capaci
 | Borrowing from owned functions and reusing refunds | [Stereo codec](../examples/library/stereo-codec.v), [Relay](../examples/library/relay.v), [Compact recording](../examples/library/log-policy.v) |
 | Reject a suffix and replace it in a full pool | [Rollback](../examples/library/rollback.v) |
 | Read the last sample on one channel and repair only the trailing gap on another | [Backfill](../examples/library/backfill.v) |
+| Portable retry and delivery proofs with public exit conditions | [Contract calls](../examples/library/portable-retry.v) |
 | Parameter-dependent guarantees through opaque tickets and owner reordering | [Capture missing samples](../examples/library/variable-retry.v) |
 | Spare capacity on a particular exit, permutation and retry in a full pool | [Reservation settlement](../examples/library/spare-retry.v) |
 | Private word cells, early close and reuse at full capacity | [Library walk and built-in comparison](../examples/library/word-walk.v), [Segmented delta](../examples/library/segmented-delta.v) |

@@ -2,6 +2,8 @@
 
 A function can return either a funded ticket or the original array. The caller needs to know which owner it recovered and how much of the entry grant it can spend next. V keeps the two answers together all the way through a match.
 
+The source can choose [a contract boundary](Modularity.md). An ordinary call composes linked paths. A contract call constructs new paths from the public exits, verified caps and declared postconditions. Both feed the same composition and branch rules.
+
 The [parcel audit](../examples/library/audit.vlib) is a useful test. Its last call operates on a report and two shortlists, with the original weights still live beside them.
 
 ```v
