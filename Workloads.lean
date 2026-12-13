@@ -18,7 +18,7 @@ private def required : List String :=
   variants% V.Bin ++ variants% V.Driver ++ variants% V.ArrayStmt ++
   variants% V.IndexExpr ++ variants% V.IndexStmt ++ variants% V.DescentStmt ++
   variants% V.OwnShape ++ variants% V.OwnStmt ++ variants% V.OwnArg ++
-  ["opaque linear type", "public exits", "live owner argument", "fixed array loan", "stream loan", "contract loan", "commit loan", "first owner", "second owner", "match first", "match second", "nested owner", "owner split", "owner caps", "conditional owner caps", "owner parameter equality", "frames", "spent", "array steps infer", "array steps at_most", "pool call fallback", "library import",
+  ["reverse element scan", "focused word loan", "opaque linear type", "public exits", "live owner argument", "fixed array loan", "stream loan", "contract loan", "commit loan", "first owner", "second owner", "match first", "match second", "nested owner", "owner split", "owner caps", "conditional owner caps", "owner parameter equality", "frames", "spent", "array steps infer", "array steps at_most", "pool call fallback", "library import",
     "returns word", "guard returns word", "call into word", "call then push", "fallible word delivery",
     "array local let", "array state member", "read-only array parameter", "guarded emit", "unconditional emit",
     "emit outside scan", "batch helper call", "stream entry guard", "capped contract", "named visit"]
@@ -87,7 +87,8 @@ private def descentStmt (s : DescentStmt) : List String :=
 private partial def arrayStmt (s : ArrayStmt) : List String :=
   (variants% V.ArrayStmt)[s.ctorIdx]! :: match s with
     | .ifLength _ _ below full => below.flatMap arrayStmt ++ full.flatMap arrayStmt
-    | .each _ _ body => body.flatMap arrayStmt
+    | .each _ _ body reverse =>
+      (if reverse then ["reverse element scan"] else []) ++ body.flatMap arrayStmt
     | .drain _ _ _ _ predicate _ body => expr predicate ++ body.flatMap arrayStmt
     | .indexed _ _ _ body | .prefixes _ _ body _ => body.flatMap indexStmt
     | .atIndex _ _ offset hit miss => expr offset ++ hit.flatMap indexStmt ++ miss.flatMap indexStmt
@@ -120,7 +121,7 @@ private def arrayFn (fn : ArrayFn) : List String :=
      | _ :: _, .guardEq .. :: _ => ["stream entry guard"]
      | _, _ => []) ++
     (match fn.inputs, fn.body with
-     | [_], [.each _ _ [.call ..]] | [_], [.each _ _ [.tryCall ..]] => ["batch helper call"]
+     | [_], [.each _ _ [.call ..] false] | [_], [.each _ _ [.tryCall ..] false] => ["batch helper call"]
      | _, _ => []) ++
     budget ++ locals ++ fn.body.flatMap arrayStmt
 
@@ -148,7 +149,7 @@ private partial def ownStmt (s : OwnStmt) : List String :=
     | .commit args => args.flatMap ownArg
     | .ifZero arg yes no => ownArg arg ++ yes.flatMap ownStmt ++ no.flatMap ownStmt
     | .scratch yes no => yes.flatMap ownStmt ++ no.flatMap ownStmt
-    | .reserve arg | .fill arg | .save arg => ownArg arg
+    | .trim arg | .reserve arg | .fill arg | .save arg => ownArg arg
     | .start => []
     | .advance _ edit => expr edit
     | .cancel | .take .. | .wrap .. | .reorder .. => []
@@ -156,10 +157,12 @@ private partial def ownStmt (s : OwnStmt) : List String :=
     | .cases side arms =>
       let feature := side.toList.map fun right => if right then "match second" else "match first"
       feature ++ arms.flatMap fun (_, body) => body.flatMap ownStmt
-    | .call _ args | .borrow _ args | .borrowInto _ args _ => args.flatMap ownArg
+    | .call _ args | .borrow _ args => args.flatMap ownArg
+    | .borrowInto path _ args _ =>
+      (if path.isEmpty then [] else ["focused word loan"]) ++ args.flatMap ownArg
 
 private partial def ownCalls : OwnStmt → List String
-  | .call name _ | .borrow name _ | .borrowInto name _ _ => [name]
+  | .call name _ | .borrow name _ | .borrowInto _ name _ _ => [name]
   | .ifZero _ yes no | .scratch yes no => yes.flatMap ownCalls ++ no.flatMap ownCalls
   | .focus _ body => body.flatMap ownCalls
   | .cases _ arms => arms.flatMap fun (_, body) => body.flatMap ownCalls

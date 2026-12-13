@@ -2,7 +2,7 @@
 
 **Goal.** A library author can publish a checked resource contract once. An unfamiliar client can use it without reading the implementation, and a compiler can choose a cheaper implementation while preserving its promises. Keep routine reasoning automatic. Spend annotations on the invariants that determine whether the algorithm fits.
 
-**Current priority.** Test an unfamiliar owning client against a frozen interface. Compare implementations using the same public guarantees. Record any facts the client needs that the interface omits. Keep domain-specific policies in libraries and [isolated studies](../experimental/README.md).
+**Current priority.** Bound the work needed before entering a scan that stops early. Keep the general array loop and give authors a way to justify a visit limit across calls. Then separate proofs that use public facts from optimizations that use the linked implementation.
 
 ## Delivery order
 
@@ -21,7 +21,10 @@
 | 9. Report the funding needed by a pool | Complete for a fixed schedule | Derive peak liquid demand from the existing credit transfer rules. Show the required grant alongside work. Test one-step deficits, multiple draws, held credits and provider substitution. |
 | 10. Publish guarantees on individual owners | Complete for literal widths | A retry client uses a public lower bound on spare capacity after abort. Track the owner through reordering and consumption. Reject a guarantee attributed to its sibling. |
 | 10a. Preserve a parameter through a ticket | Complete for word endpoints | Pass a caller-supplied width through opaque ticket acquisition, cancellation, permutation and retry. Check both zero and positive widths. Reject a guarantee for an unrelated parameter. |
-| 11. Evaluate an unseen owning client | Next | Freeze the public guarantees and try an independently chosen resource-sensitive client with interchangeable implementations. Record every place where the implementer needs to inspect a body. |
+| 11. Evaluate an unseen owning client | Complete, partial result | Offline intake passed 3/23 cases with each provider. All 22 first stages worked. Neither provider required source inspection. |
+| 11a. Remove provisional records in a library | Complete in development | Both providers now pass 49/49 prefixes. Check the same rules on an independent rollback library and a two-channel backfill. |
+| 12. Bound the visits of a conditional scan | Next | Keep the in-place grant for five tickets independent of prefix size. Check forward and reverse scans and a second library. Reject a loop that can overrun its stated visit limit. |
+| 13. Check callers against published evidence | Open | Distinguish a proof from public clauses alone from a tighter linked estimate. Exercise the two provider controls and identify missing assumptions. |
 
 Advance by demonstrated capability. If an experiment exposes a more basic obstruction, record the failing case and change the next milestone explicitly. Replays of known tasks remain development evidence.
 
@@ -63,11 +66,19 @@ The [capture client](../examples/library/variable-retry.v) verifies a grant of `
 
 The [same interval rules](ResourceFlow.md#how-a-bound-crosses-a-call) distinguish an exact alias from a capped local for frame inference. A lower bound can survive a minimum when both operands support it. A general relationship between two different parameters remains open.
 
-## Generalization and the next experiment
+## Milestones 11 and 11a
+
+The [blind submission](../trials/07-intake/REPORT.md) staged batches with three fallback routes. It could find a provisional record but had no way to remove it while keeping the original allocation. None of the complete scenarios involving successful staging passed. The three passes never required a record to be removed.
+
+The [development replay](../trials/07-intake/development/README.md) used the existing checked-edit exits for suffix removal, generalized component framing to preserve a loan result and reused the element cursor in either direction. Five tickets on the direct provider cost 129 steps after either 17 or 1,025 previous words. The larger queue needed a grant of 15,508 instead of 388. The next milestone targets this gap. A programmer-supplied bound is useful if the checker validates it or enforces it at the loop boundary.
+
+A [separate control](../trials/07-intake/CONTROL.md) found two implementations with identical printed receipts and equal behavior whose callers receive different proof outcomes. One provider's inferred path excludes an expensive fallback. The checker needs a way to show whether a proof depends on such facts before a provider is replaced.
+
+## Generalization
 
 Keep the built-in walk as an exercised benchmark. The library version still needs more work and a second frame and cannot recover from a failed opening allocation. The report loan and direct prefix update share a cursor writer while charging for different numbers of inputs and different scan obligations. The [readiness](../experimental/continuations/README.md) and [economy](../experimental/economy/README.md) studies stay outside the compiler. A claim about an owner's existing spare capacity survives changes to other live allocations. A claim about all requests that fit right now does not.
 
-For milestone 11, freeze the checker and provider boundaries before a separate author selects a task. Score the first implementation against both providers before changing the language. In addition to returned data, inspect refusal, retained obligations and the resources needed by a subsequent caller. If a gap emerges, try a library implementation first and seek a second independent use before proposing syntax.
+For future trials, freeze the checker and provider boundaries before a separate author selects a task. Score the first implementation against both providers before changing the language. Inspect refusal, retained obligations and the resources needed by a subsequent caller. Try a library implementation first. Seek a second independent use before proposing syntax and keep unresolved proposals in [isolated studies](../experimental/README.md).
 
 ## Milestone 6 results
 

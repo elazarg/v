@@ -48,3 +48,6 @@ printf 'Private telemetry state, access traces and prefix results reproduced.\n'
 python3 -B trials/07-intake/score.py "$v" >"$scratch/intake.json"
 diff -u trials/07-intake/results.json "$scratch/intake.json"
 printf 'Frozen intake attempt reproduced with both providers.\n'
+python3 -B trials/07-intake/development/replay.py "$v" >"$scratch/intake-development.json"
+diff -u trials/07-intake/development/results.json "$scratch/intake-development.json"
+printf 'Intake development replay matched both providers, including suffix work probes.\n'

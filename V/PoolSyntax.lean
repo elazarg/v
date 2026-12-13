@@ -56,7 +56,7 @@ inductive ArrayStmt where
   | guardEq (word : String) (value : Nat) (result : Option Expr)
   | ifLength (array limit : String) (below full : List ArrayStmt)
   | reserve (array : String)
-  | each (item array : String) (body : List ArrayStmt)
+  | each (item array : String) (body : List ArrayStmt) (reverse : Bool)
   | drain (x left y right : String) (predicate : Expr) (item : String) (body : List ArrayStmt)
   | mac (item factor carry : String)
   | push (array word : String)
@@ -139,13 +139,14 @@ inductive OwnStmt where
   | advance (item : String) (edit : Expr)
   | focus (right : Bool) (body : List OwnStmt)
   | reserve (arg : OwnArg)
+  | trim (arg : OwnArg)
   | fill (arg : OwnArg)
   | cancel
   | wrap (typeName tag : String)
   | cases (side : Option Bool) (arms : List (String × List OwnStmt))
   | call (fn : String) (args : List OwnArg)
   | borrow (fn : String) (args : List OwnArg)
-  | borrowInto (fn : String) (args : List OwnArg) (dest : String)
+  | borrowInto (path : List Bool) (fn : String) (args : List OwnArg) (dest : String)
   | reorder (source target : OwnShape)
   deriving Repr, Inhabited
 

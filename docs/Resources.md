@@ -93,6 +93,19 @@ The trace separates these quantities. Its `reserved`, `spent` and `returned` fie
 
 The [borrowed update](../examples/borrow.v) enters with two words and an advertised bound of 13. Its [trace](../examples/borrow.out) shows 18 free steps before the first call. The refused resize costs two steps plus one for invocation, leaving 15. Dropping the scratch array costs one and releases its cells. That leaves exactly 14 steps for a second invocation. There is no intervening draw.
 
+### Scanning from the end
+
+`for item in reverse data { ... }` visits initialized words from last to first in a single mutable array. It shares the [ordinary element scan](../V/ArrayLoop.lean), one-step setup, per-visit cost and early return rule. The cursor changes direction without a second array. The separate `reverse 1 .. len(a)` form visits shrinking prefixes. Input streams, batches and paired cursor loops keep their own traversal orders.
+
+```v
+fn latestReading(mut array reference, word fallback) returns word steps infer {
+  for item in reverse reference { return item; }
+  return fallback;
+}
+```
+
+The [checker](../V/ArrayChecker.lean) infers four body steps here at any length. In [the intake replay](../trials/07-intake/development/README.md), a conditional return ends the scan after exactly the new tickets. The body grant still covers a full scan. Actual work can be much smaller than the liquid funding needed at entry.
+
 ### What the checker knows
 
 - `try reserve buf else return;` ensures room for one append. A full buffer needs enough free cells for the whole new allocation. A spare slot needs no additional cells. The reservation happens before the first loop. It can fail even if a later calculation would have produced no carry. A preceding guard can bypass it.

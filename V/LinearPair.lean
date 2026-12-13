@@ -53,20 +53,51 @@ private def framed {p q : Port} {x : a.El} {space : Nat} {args : Vector Word k}
   simp only [Effect.Covers] at bound ⊢
   omega
 
-def first (f : Body k a b) : Body k (.pair a c) (.pair b c) :=
-  ⟨focusFlow (fun p => p.pair .same) f.flow, fun args pair space gate => do
-    let ⟨r, h⟩ ← f.run args pair.1 space gate
-    return framed (a := a) (b := b) (c := c) (p := .pair a c) (q := .pair b c)
-      r h pair.2 pair (r.out, pair.2) rfl rfl rfl rfl (fun p => p.pair .same)
-      (fun _ h => h.pair Path.same_rel)⟩
+/-- Keep an immutable result beside a component receipt while the
+    enclosing pair is restored. Only the receipt owns storage. -/
+structure WithResult (k : Nat) (a b : Port) (R : Type) where
+  flow : Flow k
+  run : (args : Vector Word k) → (x : a.El) → (space : Nat) → (Nat → Except String Unit) →
+    Except String (R × {r : Receipt x b.El space // flow.Covers args r})
 
-def second (f : Body k a b) : Body k (.pair c a) (.pair c b) :=
+namespace WithResult
+variable {R : Type}
+
+def first (f : WithResult k a b R) : WithResult k (.pair a c) (.pair b c) R :=
+  ⟨focusFlow (fun p => p.pair .same) f.flow, fun args pair space gate => do
+    let (v, ⟨r, h⟩) ← f.run args pair.1 space gate
+    return (v, framed (a := a) (b := b) (c := c) (p := .pair a c) (q := .pair b c)
+      r h pair.2 pair (r.out, pair.2) rfl rfl rfl rfl (fun p => p.pair .same)
+      (fun _ h => h.pair Path.same_rel))⟩
+
+def second (f : WithResult k a b R) : WithResult k (.pair c a) (.pair c b) R :=
   ⟨focusFlow (Path.same.pair ·) f.flow, fun args pair space gate => do
-    let ⟨r, h⟩ ← f.run args pair.2 space gate
-    return framed (a := a) (b := b) (c := c) (p := .pair c a) (q := .pair c b)
+    let (v, ⟨r, h⟩) ← f.run args pair.2 space gate
+    return (v, framed (a := a) (b := b) (c := c) (p := .pair c a) (q := .pair c b)
       r h pair.1 pair (pair.1, r.out)
       (Nat.add_comm _ _) (Nat.add_comm _ _) (Nat.add_comm _ _) (Nat.add_comm _ _) (Path.same.pair ·)
-      (fun _ h => Path.same_rel.pair h)⟩
+      (fun _ h => Path.same_rel.pair h))⟩
+
+/-- A projection checks its step before entering the selected component. -/
+def step (f : WithResult k a b R) : WithResult k a b R :=
+  ⟨f.flow.charge 0, fun args x space gate => do
+    gate 1
+    let (v, ⟨r, h⟩) ← f.run args x space (fun n => gate (1 + n))
+    return (v, ⟨r.charge 0 1, h.charge 0 1⟩)⟩
+
+@[inline] def ofBody (f : Body k a b) : WithResult k a b Unit :=
+  ⟨f.flow, fun args x space gate => do return ((), ← f.run args x space gate)⟩
+
+@[inline] def discard (f : WithResult k a b R) : Body k a b :=
+  ⟨f.flow, fun args x space gate => (f.run args x space gate).map Prod.snd⟩
+
+end WithResult
+
+def first (f : Body k a b) : Body k (.pair a c) (.pair b c) :=
+  (WithResult.ofBody f).first.discard
+
+def second (f : Body k a b) : Body k (.pair c a) (.pair c b) :=
+  (WithResult.ofBody f).second.discard
 
 variable {args : Vector Word k} {x : a.El} {space : Nat} {gate : Nat → Except String Unit}
 
@@ -77,7 +108,7 @@ theorem first_preserves (f : Body k a b) (y : c.El) {r}
       held v.val.out = held r.val.out + held y ∧ v.val.need = r.val.need ∧
       v.val.give = r.val.give ∧ v.val.work = r.val.work ∧
       v.val.extra = r.val.extra ∧ v.val.peak = r.val.peak ∧ v.val.frames = r.val.frames := by
-  simp only [first, h]
+  simp only [first, WithResult.discard, WithResult.first, WithResult.ofBody, h]
   exact ⟨_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem second_preserves (f : Body k a b) (y : c.El) {r}
@@ -87,7 +118,7 @@ theorem second_preserves (f : Body k a b) (y : c.El) {r}
       held v.val.out = held y + held r.val.out ∧ v.val.need = r.val.need ∧
       v.val.give = r.val.give ∧ v.val.work = r.val.work ∧
       v.val.extra = r.val.extra ∧ v.val.peak = r.val.peak ∧ v.val.frames = r.val.frames := by
-  simp only [second, h]
+  simp only [second, WithResult.discard, WithResult.second, WithResult.ofBody, h]
   exact ⟨_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 end V.Linear.Code

@@ -1,0 +1,15 @@
+draw 64 | work=0 host=0 free=64 held=0 cells=0 slots=0 burned=0
+array log length=0 capacity=0 words=[] | work=1 host=0 free=63 held=0 cells=1 slots=0 burned=0
+push log 11 length=1 capacity=1 words=[11] | work=2 host=0 free=61 held=0 cells=2 slots=0 burned=0
+push log 23 length=2 capacity=2 words=[11, 23] | work=3 host=0 free=58 held=0 cells=3 during=4 slots=0 burned=0
+push log 42 length=3 capacity=4 words=[11, 23, 42] | work=4 host=0 free=54 held=0 cells=5 during=7 slots=0 burned=0
+push log 45 length=4 capacity=4 words=[11, 23, 42, 45] | work=1 host=0 free=53 held=0 cells=5 slots=0 burned=0
+array ballast length=0 capacity=0 words=[] | work=1 host=0 free=52 held=0 cells=6 slots=0 burned=0
+word width value=2 | work=2 host=0 free=50 held=0 cells=7 slots=0 burned=0
+call replaceRejected(log, 0, 255) -> log array need=10 spent=10 returned=0 held=0 | work=10 host=0 free=40 held=0 cells=7 slots=0 burned=0
+call replaceRejected(log, 2, 255) -> log array need=14 spent=14 returned=0 held=0 reads=1 | work=15 host=0 free=25 held=0 cells=7 slots=0 burned=0
+call replaceRejected(log, 5, 254) -> log array need=7 spent=7 returned=0 held=0 | work=7 host=0 free=18 held=0 cells=7 slots=0 burned=0
+drop width value=2 | work=1 host=0 free=17 held=0 cells=6 slots=0 burned=0
+drop log length=4 capacity=4 words=[11, 23, 255, 255] | work=1 host=0 free=16 held=0 cells=1 slots=0 burned=0
+drop ballast length=0 capacity=0 words=[] | work=1 host=0 free=15 held=0 cells=0 slots=0 burned=0
+total host=0 free=15 work=49 burned=0

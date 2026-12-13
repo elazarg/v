@@ -401,6 +401,17 @@ mutual
     | _ => expected (if owned then "a count expression" else "a pool word expression") tokens
 end
 
+/-- Stop before the helper name. A helper named first or second is still
+    valid when it is followed by the argument list instead of a dot. -/
+private def borrowPath : List Token → List Bool × List Token
+  | ⟨.word "first", _⟩ :: ⟨.symbol '.', _⟩ :: rest =>
+    let (path, tail) := borrowPath rest
+    (false :: path, tail)
+  | ⟨.word "second", _⟩ :: ⟨.symbol '.', _⟩ :: rest =>
+    let (path, tail) := borrowPath rest
+    (true :: path, tail)
+  | tokens => ([], tokens)
+
 mutual
   private partial def parseOwnBody (tokens : List Token) (reversed : List OwnStmt) :
       Except String (List OwnStmt × List Token) := do
@@ -469,6 +480,7 @@ mutual
       let (edit, rest) ← parseArrayExpr rest
       return (.advance item edit, ← expect (.symbol ';') rest)
     | ⟨.word "reserve", _⟩ :: rest => unary .reserve rest
+    | ⟨.word "trim", _⟩ :: rest => unary .trim rest
     | ⟨.word "fill", _⟩ :: rest => unary .fill rest
     | ⟨.word "cancel", _⟩ :: rest => return (.cancel, ← expect (.symbol ';') rest)
     | ⟨.word "wrap", _⟩ :: rest =>
@@ -493,12 +505,15 @@ mutual
       let (fn, args, rest) ← invocation "an owned function name" rest
       return (.call fn args, ← expect (.symbol ';') rest)
     | ⟨.word "borrow", _⟩ :: rest =>
+      let (path, rest) := borrowPath rest
       let (fn, args, rest) ← invocation "an array function name" rest
       match rest with
       | ⟨.word "into", _⟩ :: rest =>
         let (dest, rest) ← parseName rest "a local word name"
-        return (.borrowInto fn args dest, ← expect (.symbol ';') rest)
-      | _ => return (.borrow fn args, ← expect (.symbol ';') rest)
+        return (.borrowInto path fn args dest, ← expect (.symbol ';') rest)
+      | _ =>
+        let stmt := path.foldr (fun side body => OwnStmt.focus side [body]) (.borrow fn args)
+        return (stmt, ← expect (.symbol ';') rest)
     | _ => expected "an owned function statement or '}'" tokens
 end
 
@@ -894,9 +909,13 @@ mutual
     | ⟨.word "for", _⟩ :: rest =>
       let (item, rest) ← parseName rest "an item name"
       let rest ← expect (.word "in") rest
+      let (reverse, rest) := match rest with
+        | ⟨.word "reverse", _⟩ :: (tail@(⟨.word _, _⟩ :: _)) => (true, tail)
+        | _ => (false, rest)
       let (array, rest) ← parseName rest "an array parameter name"
       match rest with
       | ⟨.symbol ',', _⟩ :: rest =>
+        if reverse then throw "reverse requires a single mutable array"
         let (y, rest) ← parseName rest "an item name"
         let rest ← expect (.word "in") rest
         let (right, rest) ← parseName rest "an array parameter name"
@@ -910,7 +929,7 @@ mutual
       | _ =>
         let rest ← expect (.symbol '{') rest
         let (body, rest) ← parseArrayFnBody rest []
-        return (.each item array body, rest)
+        return (.each item array body reverse, rest)
     | ⟨.word "partition", _⟩ :: rest =>
       let (item, rest) ← parseName rest "an item name"
       let rest ← expect (.word "in") rest

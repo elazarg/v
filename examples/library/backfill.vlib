@@ -1,0 +1,21 @@
+// Only a trailing gap can be filled from the latest reference reading.
+// An interior zero between valid readings must survive.
+own fn backfill(array, array, word fallback) returns (array, array)
+prove { extra_cells <= 0, frames <= 2; } {
+  borrow first.latestReading(fallback) into value;
+  borrow second.fillGap(value);
+}
+
+fn latestReading(mut array reference, word fallback) returns word steps infer {
+  for item in reverse reference { return item; }
+  return fallback;
+}
+
+fn fillGap(mut array samples, word replacement) steps infer {
+  let missing = 0;
+  for item in reverse samples {
+    set missing = item == 0;
+    if missing == 0 { return; }
+    set item = replacement;
+  }
+}

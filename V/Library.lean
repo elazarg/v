@@ -7,7 +7,7 @@ namespace V
 def ArrayStmt.calls : ArrayStmt → List String
   | .call fn .. | .tryCall fn .. | .forward fn .. | .prefixes _ _ _ fn => [fn]
   | .ifLength _ _ below full => below.flatMap ArrayStmt.calls ++ full.flatMap ArrayStmt.calls
-  | .each _ _ body | .drain _ _ _ _ _ _ body => body.flatMap ArrayStmt.calls
+  | .each _ _ body _ | .drain _ _ _ _ _ _ body => body.flatMap ArrayStmt.calls
   | .guardEq .. | .reserve .. | .mac .. | .push .. | .set .. | .emit .. | .ret ..
   | .commit .. | .partition .. | .indexed .. | .descend .. | .ascend .. | .atIndex .. => []
 
@@ -65,7 +65,7 @@ private def checkOwnerBody (path : FilePath) (owner : String) (visible : Visible
   | .call fn _ =>
     unless visible.owners.contains fn do
       throw (IO.userError s!"{path}: in {owner}: ownership function '{fn}' is not visible in this library")
-  | .borrow fn _ | .borrowInto fn _ _ =>
+  | .borrow fn _ | .borrowInto _ fn _ _ =>
     unless visible.arrays.contains fn do
       throw (IO.userError s!"{path}: in {owner}: array function '{fn}' is not visible in this library")
   | .wrap typeName _ => checkType path owner visible typeName

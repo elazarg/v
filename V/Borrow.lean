@@ -67,14 +67,14 @@ def guardEq (x : Fin k) (v : Word) (ret : Exit (Vector Word k) r)
       ⟨out.result, out.after, 1 + out.work, Nat.le_trans (Nat.add_le_add_left out.paid _) bound.2,
         out.capacity, out.length, out.peak⟩
 
-def each (body : Body k r) (rest : Tail k room r) : Tail k room r where
+def each (body : Body k r) (rest : Tail k room r) (reverse : Bool) : Tail k room r where
   depth := rest.depth
   bound := body.loopBound rest.bound
   run b args h :=
-    let pass := body.scan b.data.toVector args
+    let pass := body.scan b.data.toVector args reverse
     let mid : Buffer := ⟨pass.val.data.toArray, b.capacity, by simpa using b.fits⟩
     have len : mid.data.size = b.data.size := pass.val.data.size_toArray
-    have hp := body.scan_cost b.data.toVector args rest.bound
+    have hp := body.scan_cost b.data.toVector args rest.bound reverse
     match ret : pass.val.returned with
     | some result => ⟨result, mid, pass.val.work, hp.1, rfl, by omega, 0⟩
     | none =>

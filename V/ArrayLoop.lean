@@ -104,16 +104,21 @@ private def visit (b : Body k r) (p : Pass k n r) (i : Fin n) : Pass k n r :=
   let out := b.run ⟨p.data[i], p.args⟩
   ⟨p.data.set i.val out.word i.isLt, out.args, out.returned, p.work + 1 + out.work⟩
 
+/-- Both orders count down the same remaining visits. Reverse traversal
+    selects the last remaining slot without reversing or copying the data. -/
+private def cursor (reverse : Bool) (n left : Nat) (h : left + 1 ≤ n) : Fin n :=
+  if reverse then ⟨left, by omega⟩ else ⟨n - (left + 1), by omega⟩
+
 /-- Each step has a proof that the cursor is within the initialized prefix.
     A return halts the entire function, preserving all earlier writes. -/
-private def go (b : Body k r) (p : Pass k n r) : (left : Nat) → left ≤ n → Pass k n r
+private def go (reverse : Bool) (b : Body k r) (p : Pass k n r) : (left : Nat) → left ≤ n → Pass k n r
   | 0, _ => p
   | left + 1, h =>
     if p.returned.isSome then p
-    else go b (visit b p ⟨n - (left + 1), by omega⟩) left (by omega)
+    else go reverse b (visit b p (cursor reverse n left h)) left (by omega)
 
-private theorem go_safe (b : Body k r) (p : Pass k n r) (left : Nat) (h : left ≤ n) :
-    (go b p left h).work ≤ p.work + left * (1 + b.limit) := by
+private theorem go_safe (reverse : Bool) (b : Body k r) (p : Pass k n r) (left : Nat) (h : left ≤ n) :
+    (go reverse b p left h).work ≤ p.work + left * (1 + b.limit) := by
   induction left generalizing p with
   | zero => simp [go]
   | succ left ih =>
@@ -121,18 +126,18 @@ private theorem go_safe (b : Body k r) (p : Pass k n r) (left : Nat) (h : left �
     split
     · omega
     · apply Nat.le_trans (ih _ _)
-      let i : Fin n := ⟨n - (left + 1), by omega⟩
+      let i := cursor reverse n left h
       have := b.safe ⟨p.data[i], p.args⟩
       change p.work + 1 + (b.run ⟨p.data[i], p.args⟩).work + _ ≤ _
       omega
 
-def scan (b : Body k r) (data : Vector Word n) (args : Vector Word k) :
+def scan (b : Body k r) (data : Vector Word n) (args : Vector Word k) (reverse : Bool) :
     {p : Pass k n r // p.work ≤ 1 + n * (1 + b.limit)} :=
   let p : Pass k n r := { data, args }
-  ⟨go b p n (Nat.le_refl _), go_safe b p n _⟩
+  ⟨go reverse b p n (Nat.le_refl _), go_safe reverse b p n _⟩
 
-private theorem go_returned (b : Body k r) (p : Pass k n r) (left : Nat) (h : left ≤ n)
-    (done : p.returned.isSome = true) : go b p left h = p := by
+private theorem go_returned (reverse : Bool) (b : Body k r) (p : Pass k n r) (left : Nat) (h : left ≤ n)
+    (done : p.returned.isSome = true) : go reverse b p left h = p := by
   cases left <;> simp [go, done]
 
 /-- If every path through the loop body returns, the continuation runs
@@ -141,8 +146,8 @@ def loopBound (b : Body k r) (rest : Cost) : Cost :=
   if b.stops then .lit (1 + max (1 + b.limit) (rest.eval 0))
   else .add (.add (.lit 1) (.mul .param (.lit (1 + b.limit)))) rest
 
-theorem scan_cost (b : Body k r) (data : Vector Word n) (args : Vector Word k) (rest : Cost) :
-    let p := (b.scan data args).val
+theorem scan_cost (b : Body k r) (data : Vector Word n) (args : Vector Word k) (rest : Cost) (reverse : Bool) :
+    let p := (b.scan data args reverse).val
     p.work ≤ (b.loopBound rest).eval n ∧
       (p.returned = none → p.work + rest.eval n ≤ (b.loopBound rest).eval n) := by
   intro p
@@ -156,13 +161,13 @@ theorem scan_cost (b : Body k r) (data : Vector Word n) (args : Vector Word k) (
       omega
     | succ n =>
       let start : Pass k (n+1) r := { data, args }
-      let i : Fin (n+1) := ⟨n+1 - (n+1), by omega⟩
+      let i := cursor reverse (n+1) n (Nat.le_refl _)
       let next := visit b start i
       have done : next.returned.isSome = true := b.returns stops _
       have eq : p = next := by
-        change go b start (n+1) (Nat.le_refl _) = next
+        change go reverse b start (n+1) (Nat.le_refl _) = next
         rw [go, ite_eq_right (by simp [start])]
-        exact go_returned b next n _ done
+        exact go_returned reverse b next n _ done
       rw [eq]
       constructor
       · have safe := b.safe ⟨data[i], args⟩
@@ -170,7 +175,7 @@ theorem scan_cost (b : Body k r) (data : Vector Word n) (args : Vector Word k) (
         omega
       · intro h
         simp [h] at done
-  · have hp : p.work ≤ 1 + n * (1 + b.limit) := (b.scan data args).property
+  · have hp : p.work ≤ 1 + n * (1 + b.limit) := (b.scan data args reverse).property
     exact ⟨Nat.le_trans hp (Nat.le_add_right _ _), fun _ => Nat.add_le_add_right hp _⟩
 
 end Body

@@ -1,0 +1,182 @@
+use "space.vlib";
+
+linear IntakeRetry { Skip(array); Try(array); }
+
+own fn intakeRetry(array, word preferred, word fallback) returns IntakeRetry {
+  borrow intakeWidthLess(fallback, preferred) into smaller;
+  if smaller == 0 { wrap IntakeRetry.Skip; }
+  else { wrap IntakeRetry.Try; }
+}
+
+own fn intakeWritePending(array, word parcel) returns array {
+  // The provider has already made room for at least two words.
+  reserve 1;
+  match {
+    ready {
+      fill parcel;
+      reserve 1;
+      match {
+        ready { fill 4294967295; }
+        refused {}
+      }
+    }
+    refused {}
+  }
+}
+
+// Input is (primary, overflow). The result uses that same order.
+own fn intakeStageOverflow(array, array, word parcel, word preferred, word fallback)
+returns (array, array) {
+  call prepareCapture(fallback);
+  match {
+    Ready {
+      first { call intakeWritePending(parcel); }
+      reorder (overflow, primary) to (primary, overflow);
+    }
+    Full {
+      second { call intakeRetry(preferred, fallback); }
+      match second {
+        Skip { reorder (overflow, primary) to (primary, overflow); }
+        Try {
+          call prepareCapture(fallback);
+          match {
+            Ready { first { call intakeWritePending(parcel); } }
+            Full {}
+          }
+        }
+      }
+    }
+  }
+}
+
+// Input is (overflow, primary). The provider returns the requested queue first.
+own fn intakeStagePrimary(array, array, word parcel, word preferred, word minimum)
+returns (array, array) {
+  call prepareCapture(preferred);
+  match {
+    Ready { first { call intakeWritePending(parcel); } }
+    Full {
+      word halfMinimum = minimum / 2;
+      if halfMinimum == 0 { call intakeStageOverflow(parcel, preferred, 2); }
+      else { call intakeStageOverflow(parcel, preferred, minimum); }
+    }
+  }
+}
+
+own fn stageBatch(array, array, word parcel, word target, word minimum)
+returns (array, array) {
+  word halfTarget = target / 2;
+  reorder (primary, overflow) to (overflow, primary);
+  if halfTarget == 0 { call intakeStagePrimary(parcel, 2, minimum); }
+  else { call intakeStagePrimary(parcel, target, minimum); }
+}
+
+// The provider has already made room for the whole deferred record.
+own fn intakeWriteDeferred(array, word parcel, word actual) returns array {
+  reserve 1;
+  match {
+    ready {
+      fill 4294967294;
+      reserve 1;
+      match {
+        ready {
+          fill parcel;
+          reserve 1;
+          match {
+            ready { fill actual; }
+            refused {}
+          }
+        }
+        refused {}
+      }
+    }
+    refused {}
+  }
+}
+
+own fn intakeWriteTickets(array, word parcel, word actual) returns array {
+  reserve actual;
+  match {
+    ready {
+      fill parcel;
+      borrow intakeNumberTickets(parcel, actual);
+    }
+    refused {}
+  }
+}
+
+// Input and output use (source, peer), where source held the pending pair.
+own fn intakePublish(array, array, word parcel, word actual) returns (array, array) {
+  if actual == 0 {}
+  else {
+    reorder (source, peer) to (peer, source);
+    call prepareCapture(actual);
+    match {
+      Ready { first { call intakeWriteTickets(parcel, actual); } }
+      Full {
+        call prepareCapture(3);
+        match {
+          Ready {
+            first { call intakeWriteDeferred(parcel, actual); }
+            reorder (peer, source) to (source, peer);
+          }
+          Full { reorder (peer, source) to (source, peer); }
+        }
+      }
+    }
+  }
+}
+
+own fn intakeFinishStaged(array, array, word actual) returns (array, array) {
+  first { trim 1; }
+  match first {
+    ok {
+      borrow first.intakeReadTail() into parcel;
+      first { trim 1; }
+      match first {
+        ok { call intakePublish(parcel, actual); }
+        short {}
+      }
+    }
+    short {}
+  }
+}
+
+own fn finishBatch(array, array, word actual) returns (array, array) {
+  borrow first.intakeHasPending() into primaryPending;
+  if primaryPending == 0 {
+    borrow second.intakeHasPending() into overflowPending;
+    if overflowPending == 0 {}
+    else {
+      reorder (primary, overflow) to (overflow, primary);
+      call intakeFinishStaged(actual);
+      reorder (overflow, primary) to (primary, overflow);
+    }
+  } else {
+    call intakeFinishStaged(actual);
+  }
+}
+
+fn intakeWidthLess(mut array queue, word smaller, word larger) returns word steps infer {
+  return smaller < larger;
+}
+
+fn intakeReadTail(mut array queue) returns word steps infer {
+  for tail in reverse queue { return tail; }
+  return 0;
+}
+
+fn intakeHasPending(mut array queue) returns word steps infer {
+  for tail in reverse queue { return tail == 4294967295; }
+  return 0;
+}
+
+fn intakeNumberTickets(mut array queue, word parcel, word count) steps infer {
+  let remaining = count;
+  if remaining == 0 { return; }
+  for ticket in reverse queue {
+    set ticket = (parcel + remaining - 1) % 2147483648;
+    set remaining = remaining - 1;
+    if remaining == 0 { return; }
+  }
+}

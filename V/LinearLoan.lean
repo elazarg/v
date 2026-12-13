@@ -1,5 +1,6 @@
 import V.ArrayRoutine
 import V.LinearBind
+import V.LinearPair
 
 namespace V.Linear.Code
 open Owned
@@ -44,25 +45,55 @@ private def runLoan : Except String (Borrow.Result r ×
   let receipt := loanReceipt p b words space
   return (receipt.1, ⟨receipt.2, loan_covers p price sound xs b words space⟩)
 
-def borrowFixed : Body k .array .array :=
-  ⟨loanFlow p price, fun env buf free check =>
-    (runLoan p args price sound env buf free check).map Prod.snd⟩
+private def fixedLoan : WithResult k .array .array (Borrow.Result r) :=
+  ⟨loanFlow p price, runLoan p args price sound⟩
 
-/-- Bind one immutable word after the helper returns. No second scan or
-    owner copy. The symbolic continuation admits every possible word. -/
+def borrowFixed : Body k .array .array :=
+  (fixedLoan p args price sound).discard
+
+/-- Bind one immutable word only after every sibling has been restored.
+    No second scan or owner copy. The symbolic continuation admits every
+    possible word. -/
+private def bindLoan {a dest : Port} (loan : WithResult k a a (Borrow.Result true))
+    (body : Body (k+1) a dest) : Body k a dest :=
+  ⟨loan.flow.seq ((body.flow.closeWord wordLimit).charge 0), fun env owner free check => do
+    let (result, receipt) ← loan.run env owner free check
+    let .word w := result
+    runNext receipt (bindWord (fun _ _ => w) wordLimit (fun ys _ => withinLimit w ys) 1 body) check⟩
+
 def borrowFixedInto {dest : Port} (helper : Borrow.Tail j false true)
     (operands : Vector (Operand k) j) (cost : Time k)
     (covers : ∀ n env, helper.bound.eval n ≤ cost.eval n env)
     (body : Body (k+1) .array dest) : Body k .array dest :=
-  ⟨(loanFlow helper cost).seq ((body.flow.closeWord wordLimit).charge 0), fun env buf free check => do
-    let (result, receipt) ← runLoan helper operands cost covers env buf free check
-    let .word w := result
-    runNext receipt (bindWord (fun _ _ => w) wordLimit (fun ys _ => withinLimit w ys) 1 body) check⟩
+  bindLoan (fixedLoan helper operands cost covers) body
+
+/-- Compile the projections once. Each step has the same gate and
+    framing as an explicit first or second block. -/
+private def focusLoan (loan : WithResult k .array .array (Borrow.Result true)) :
+    List Bool → (a : Port) → Except String (WithResult k a a (Borrow.Result true))
+  | [], .array => .ok loan
+  | [], a => .error s!"expected 'array', found '{a.name}'"
+  | false :: path, .pair x _ => return (← focusLoan loan path x).first.step
+  | true :: path, .pair _ y => return (← focusLoan loan path y).second.step
+  | _ :: _, _ => .error "first and second require a pair of owners"
+
+def borrowFocusedInto {a dest : Port} (path : List Bool) (helper : Borrow.Tail j false true)
+    (operands : Vector (Operand k) j) (cost : Time k)
+    (covers : ∀ n env, helper.bound.eval n ≤ cost.eval n env)
+    (body : Body (k+1) a dest) : Except String (Body k a dest) := do
+  let loan ← focusLoan (fixedLoan helper operands cost covers) path a
+  return bindLoan loan body
+
+@[simp] theorem borrowFocusedInto_nil {dest : Port} (helper : Borrow.Tail j false true)
+    (covers : ∀ n env, helper.bound.eval n ≤ price.eval n env)
+    (body : Body (k+1) .array dest) :
+    borrowFocusedInto [] helper args price covers body =
+      .ok (borrowFixedInto helper args price covers body) := rfl
 
 theorem borrowFixed_denied {msg : String}
     (denied : gate (1 + j + p.bound.eval b.data.size) = .error msg) :
     (borrowFixed p args price sound).run xs b space gate = .error msg := by
-  simp only [borrowFixed, runLoan, denied]; rfl
+  simp only [borrowFixed, WithResult.discard, fixedLoan, runLoan, denied]; rfl
 
 /-- A successful loan returns exactly the helper's buffer and unused work.
     Length and capacity suffice to preserve room at every total allowance. -/
@@ -76,7 +107,7 @@ theorem borrowFixed_receipt
       u.frames = 1 + p.depth ∧ u.peak = 0 ∧ u.out.data.size = b.data.size ∧
       u.out.capacity = b.capacity ∧ room u.out = room b := by
   obtain ⟨len, cap⟩ := (Borrow.Routine.fixed_receipt p b (args.map (Operand.read xs)) space).2.2
-  simp only [borrowFixed, runLoan, allowed]
+  simp only [borrowFixed, WithResult.discard, fixedLoan, runLoan, allowed]
   refine ⟨_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, len, cap, ?_⟩
   funext total
   simp only [Borrow.Routine.code, Borrow.Program.plain] at len cap
@@ -93,6 +124,6 @@ theorem borrowFixedInto_run {dest : Port} (helper : Borrow.Tail j false true)
       let .word w := (helper.run b (args.map (Operand.read xs)) (by simp)).result
       runNext u (bindWord (fun _ _ => w) wordLimit (fun ys _ => withinLimit w ys) 1 body) gate) := by
   cases entry : gate (1 + j + helper.bound.eval b.data.size) <;>
-    simp only [borrowFixedInto, borrowFixed, runLoan, entry] <;> rfl
+    simp only [borrowFixedInto, bindLoan, borrowFixed, WithResult.discard, fixedLoan, runLoan, entry] <;> rfl
 
 end V.Linear.Code

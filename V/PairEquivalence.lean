@@ -31,9 +31,10 @@ theorem run_paired (f : Body k a c) (g : Body k b d) (args : Vector Word k)
     ((paired f g).run args pair s gate).map Subtype.val =
     (((first (c := b) f).seq (second (c := c) g)).run args pair s gate).map Subtype.val := by
   cases hu : f.run args pair.1 s gate with
-  | error e => simp only [paired, first, seq, hu]; rfl
+  | error e => simp only [paired, first, WithResult.discard, WithResult.first, WithResult.ofBody, seq, hu]; rfl
   | ok u =>
-    simp only [paired, first, seq, runNext, second, hu, bind, pure, Except.bind, Except.pure]
+    simp only [paired, first, second, WithResult.discard, WithResult.first, WithResult.second,
+      WithResult.ofBody, seq, runNext, hu, bind, pure, Except.bind, Except.pure, Except.map]
     let after := fun n => gate (u.val.credit.request n)
     have space : cells pair.1 + s - cells u.val.out =
         cells pair + s - cells (α := (Port.pair c b).El) (u.val.out, pair.2) := by

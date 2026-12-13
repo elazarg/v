@@ -204,6 +204,54 @@ def check_payload_bound(cli, path):
     reject(cli, path, 'grant: cannot prove')
 
 
+def check_focused_result(cli, path):
+    # A loan on one leaf updates exactly that leaf and feeds its result
+    # to a different owner. No allocation fits while the pair is live.
+    client = """
+  own fn transferReading((array, array), array) returns ((array, array), array)
+  prove { extra_cells <= 0, frames <= 2; } {
+    borrow first.second.bumpAndRead(3) into value;
+    borrow second.applyCarry(value, 1);
+  }
+"""
+    body = """
+  array witness; push witness 99;
+  array source; push source 5;
+  array dest; push dest 10;
+  let ((witness, source), dest) = call transferReading((witness, source), dest);
+  drop witness; drop source; drop dest;
+"""
+    fixture(path, client + MUTATING_LOAN, body, cells=6, frames=2)
+    lines = invoke(cli, 'trace', path).splitlines()
+    check_array(lines, 'drop witness ', [99], 1)
+    check_array(lines, 'drop source ', [8], 1)
+    check_array(lines, 'drop dest ', [19], 1)
+    explicit = client.replace('borrow second.applyCarry(value, 1);',
+                              'second { borrow applyCarry(value, 1); }')
+    fixture(path, explicit + MUTATING_LOAN, body, cells=6, frames=2)
+    require(invoke(cli, 'trace', path).splitlines() == lines, lines)
+    for target, error in [('first', "expected 'array'"),
+                          ('second.first', 'require a pair of owners')]:
+        fixture(path, client.replace('first.second', target) + MUTATING_LOAN)
+        reject(cli, path, error)
+
+
+def check_reverse(cli, path):
+    source = (LIBRARY / 'backfill.vlib').read_text()
+    for reference, samples, expected in (
+        ([], [], []), ([], [0, 0], [23, 23]), ([9], [1, 0, 2], [1, 0, 2]),
+        ([8, 0], [0, 0], [0, 0]), ([2, WORD_MAX], [0, 3, 0], [0, 3, WORD_MAX]),
+    ):
+        body = 'array ref; array data;\n'
+        body += ''.join(f'push ref {w};' for w in reference)
+        body += ''.join(f'push data {w};' for w in samples)
+        body += 'let (ref, data) = call backfill(ref, data, 23); drop ref; drop data;'
+        fixture(path, source, body, frames=2)
+        lines = invoke(cli, 'trace', path).splitlines()
+        check_array(lines, 'drop ref ', reference, len(reference))
+        check_array(lines, 'drop data ', expected, 4 if len(samples) == 3 else len(samples))
+
+
 def check_rejections(cli, path):
     for owner, statements, error in (
         ('array', 'borrow result(k) into k;', "duplicate word 'k'"),
@@ -238,6 +286,8 @@ def main():
         check_checksum(cli, path)
         check_mutation_and_budget(cli, path)
         check_payload_bound(cli, path)
+        check_focused_result(cli, path)
+        check_reverse(cli, path)
         check_rejections(cli, path)
     print('Loan result checks passed.')
 

@@ -1,0 +1,11 @@
+exits Rollback { Removed(array); Short(array); }
+
+// Remove the rejected run from the end of the log, keeping its allocation.
+own fn rollbackSuffix(array, word width) returns Rollback
+prove { grant <= width + 5, extra_cells <= 0, frames <= 1; on Removed spare >= width; } {
+  trim width;
+  match {
+    ok { wrap Rollback.Removed; }
+    short { wrap Rollback.Short; }
+  }
+}

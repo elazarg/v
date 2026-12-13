@@ -59,3 +59,7 @@ diff -u trials/07-intake/results.json /tmp/v-intake.json
 ```
 
 Replay uses the current binary and verifies the original provider sources, task, submission, loader and scorer. The historical binary and kit documentation are recorded by digest only. The kit used the frozen Funding, Resources and ResourceFlow documents and Ownership with the section “A guarantee that follows a parameter” omitted. The test wrapper used a copy of the original binary and the direct provider from the regression suite.
+
+## Subsequent development
+
+The [development replay](development/README.md) keeps staging intact, adds a complete finish implementation and checks actual work separately from the requested grant. All 49 prefixes passed with each provider after the language changes.

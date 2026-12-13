@@ -13,6 +13,7 @@ import V.LinearRetention
 import V.LinearReserve
 import V.LinearExport
 import V.LinearPatch
+import V.LinearTrim
 import V.LoanPrice
 
 namespace V.Linear
@@ -244,6 +245,9 @@ private def compileBlock (arrays : Borrow.Table) (ts : Types) (fs : List Functio
     | .reserve n => do
       let ⟨eq⟩ ← expect a .array
       finish ⟨reservation, eq.symm ▸ Code.reserve (← Operand.compile f.params n)⟩
+    | .trim n => do
+      let ⟨eq⟩ ← expect a .array
+      finish ⟨patchResult, eq.symm ▸ Code.trim (← Operand.compile f.params n)⟩
     | .fill x => do
       let ⟨eq⟩ ← expect a .pending
       finish ⟨.array, eq.symm ▸ Code.fill (← Operand.compile f.params x)⟩
@@ -261,13 +265,13 @@ private def compileBlock (arrays : Borrow.Table) (ts : Types) (fs : List Functio
       if name == "progress" then throw "use advance to construct progress"
       if name == "loan" then throw "use borrow to construct a loan"
       if name == "commit" then throw "use borrow to construct a commit"
-      if name == "patch" then throw "use commit(...) to construct a patch"
+      if name == "patch" then throw "use commit(...) or trim to construct a patch"
       finish ⟨p, (← inject f.params.length a tag p).charge 0⟩
     | .reorder source target => do
       let ⟨out, code⟩ ← Code.reorder f.params.length a source target
       finish ⟨out, code.charge 0⟩
     | .borrow name args => loan arrays a f.params name args >>= finish
-    | .borrowInto name args dest => do
+    | .borrowInto path name args dest => do
       checkLocalWord f.params dest
       let some g := arrays.functions.find? (·.decl.name == name) | do
         if arrays.streams.any (·.decl.name == name) then
@@ -278,12 +282,11 @@ private def compileBlock (arrays : Borrow.Table) (ts : Types) (fs : List Functio
       let p : Borrow.Tail g.decl.params.length false true ←
         if returns : g.decl.returnsWord = true then pure (returns ▸ p)
         else throw s!"borrow into requires 'returns word', '{name}' does not return a word"
-      let ⟨eq⟩ ← expect a .array
       let words ← loanOperands f.params name args g.decl.params.length
       let ⟨price, sound⟩ ← priceLoan f.params.length name p.bound
       let inner := f.bind dest true
-      let ⟨b, code⟩ ← compileBlock arrays ts fs inner .array tail
-      return ⟨b, eq.symm ▸ Code.borrowFixedInto p words price sound code⟩
+      let ⟨b, code⟩ ← compileBlock arrays ts fs inner a tail
+      return ⟨b, ← Code.borrowFocusedInto path p words price sound code⟩
     | .call name args => do
       let g ← target fs name
       let ⟨eq⟩ ← expect a g.input

@@ -91,6 +91,22 @@ prove { grant <= capacity + limit + 14, frames <= 2; } {
 
 The general grant covers even a header of 4,294,967,295. Both orders of the minimum prove the same limit. With a limit of three and a single maximum header, six pool cells admit the three extra samples. Five cells cause refusal and leave the array intact. Without a clamp, a returned word can request the entire word range, and the same proof clause fails.
 
+### Using a result across owners
+
+A projection on the helper name identifies the array to lend. In the [backfill library](../examples/library/backfill.vlib), the last reference reading fills only the trailing gap on a different channel.
+
+```v
+own fn backfill(array, array, word fallback) returns (array, array)
+prove { extra_cells <= 0, frames <= 2; } {
+  borrow first.latestReading(fallback) into value;
+  borrow second.fillGap(value);
+}
+```
+
+The helper sees one mutable array. The [framing rule](../V/LinearPair.lean) restores each pair with its sibling intact before binding the scalar in the caller's block. Every projection costs one step, including each part of a nested path such as `first.second`. No allocation, second evaluation or additional frame is needed for the path. A path traverses visible products only. A match must expose a wrapped payload first.
+
+Without `into`, the dotted form expands to ordinary focus blocks. With `into`, [the same framing operation](../V/LinearLoan.lean) carries the word out of the selected component. This is why `first { borrow latestReading(fallback) into value; }` still scopes the word to that inner block. The [tests](../tests/loan_results.py) also use a mutating helper and check both the changed leaf and its untouched sibling.
+
 ### Stream loans
 
 An appending stream takes the pair `(destination, reader)`. It must have a checked preallocation before edits, one shared reader, at most one output per input word and no extra emissions. A [relay](../examples/library/relay.vlib) can return the resulting built-in `loan` directly.
@@ -167,6 +183,21 @@ prove { when k == 0 grant <= 17, extra_cells <= 0, frames <= 1; } {
 [Count compilation](../V/LinearCount.lean) uses exact natural intermediates. A word argument or a literal within word range supplies a ceiling. Division preserves a ceiling and either side of `min` can supply one. A bare length has no word bound in the abstract machine. For a saturating conversion write `min(4294967295, len(self))`. When the compiler cannot derive a ceiling it rejects the binding.
 
 **Writing a prefix.** On a single array, `commit(a, b)` takes one or more word operands and returns `patch`. Its `short` exit costs two and changes nothing, even if unused capacity would suffice. Its `ok` exit costs two plus two per field, preserving the suffix, length and capacity. The [proof](../V/LinearPatch.lean) shares the cursor's field writer. In the example, dispatch, binding, test, focus, two stores with their reads and length check, match and wrap cost `1 + 6 + 1 + 1 + 6 + 1 + 1 = 17`. A short report takes 13.
+
+**Removing a suffix.** On a single array, `trim width;` returns the same `patch` row as a checked prefix edit. Both operations check initialized length before editing and leave the buffer intact on `short`. If there are enough initialized words, `trim` removes exactly the last `width` and costs `2 + width` steps. Otherwise it costs two. A zero width succeeds. Neither arm changes capacity, allocates cells or returns cells to the pool. Unlike a prefix rewrite, successful removal increases the owner's spare space.
+
+```v
+own fn rollbackSuffix(array, word width) returns Rollback
+prove { grant <= width + 5, extra_cells <= 0, frames <= 1; on Removed spare >= width; } {
+  trim width;
+  match {
+    ok { wrap Rollback.Removed; }
+    short { wrap Rollback.Short; }
+  }
+}
+```
+
+The [rollback client](../examples/library/rollback.v) uses the public minimum to refill the suffix even when the pool is full. The [Lean proof](../V/LinearTrim.lean) establishes the exact prefix, spare increase, gates and charges. Literal removals can accumulate a known minimum. A symbolic removal carries its own lower bound. Since a tracked leaf stores a numeric spare count, symbolic removal can lose the earlier retention mark, weakening subsequent estimates.
 
 **Acquiring temporary storage.** A `scratch` block with input `A` tries to acquire one cell for an empty array header. The attempt costs one step. Its success arm starts with `(array, A)` and must return `(array, B)`. The scope spends one step to release the leading array and returns `B`. When no header fits, the mandatory `else` arm runs directly from `A` to `B`. A subsequent allocation refusal inside the block is handled inside that block. Insufficient steps fail the gate, including at cleanup. Neither a local binding nor a scratch block opens a dispatch frame.
 

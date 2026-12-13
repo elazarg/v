@@ -40,6 +40,7 @@ REQUIRED = {
     "tests/funding.py",
     "tests/spare.py",
     "tests/variable_spare.py",
+    "tests/trim.py",
     "tests/selection_baseline.py",
     "README.md",
     "docs/Resources.md",

@@ -150,12 +150,12 @@ private def compileTail (rule : LoopRule) (fs : Table) (f : ArrayFn) (room r : B
     let index ← wordIndex f dest
     let predicate ← formula (loopWord f item) test
     return .partition index predicate.read predicate.cost (← compileTail rule fs f room r rest)
-  | .each item array body :: rest => do
+  | .each item array body reverse :: rest => do
     checkArray f array
     if item == f.array || f.params.contains item then
       throw s!"loop item '{item}' shadows a parameter"
     let body ← compileBody f item r body
-    return .each (rule.apply body) (← compileTail rule fs f room r rest)
+    return .each (rule.apply body) (← compileTail rule fs f room r rest) reverse
   | .set name expr :: rest => do
     let i ← wordIndex f name
     let v ← formula (param f) expr
@@ -328,7 +328,8 @@ private def compileScans (f : ArrayFn) :
     let expr ← formula (param f) value
     let (later, exit) ← compileScans f rest
     return (.emit expr.read expr.cost later, exit)
-  | .each item array body :: rest => do
+  | .each _ _ _ true :: _ => .error "reverse requires a single mutable array"
+  | .each item array body false :: rest => do
     checkScan f item array
     let step ← compileSteps f item body
     let (later, exit) ← compileScans f rest
@@ -391,7 +392,7 @@ private def compileStreamCore (fs : Table) (f : ArrayFn) : Except String StreamF
       | [.ret value] => compileExit (param scope) f.returnsWord value
       | _ => throw "a cursor loop must end the stream or be followed by a return or commit"
     Cursor.make f init.cost init.run prefer pred.cost step ret
-  | .each item src [.ifLength dst limit left right] :: rest =>
+  | .each item src [.ifLength dst limit left right] false :: rest =>
     checkScan scope item src
     checkArray f dst
     unless f.inputs == [src] do throw "a bounded batch requires a single read-only input"
@@ -411,8 +412,8 @@ private def compileStreamCore (fs : Table) (f : ArrayFn) : Except String StreamF
           Batch.make { f with budget } void (Batch.chooseFixed p full) init.cost 0 0
             (fun args x => (prepare args x).push (args.get index))
     else throw "a batch loop cannot return a word"
-  | .each item src [.call name dst args none] :: rest
-  | .each item src [.tryCall name dst args none] :: rest =>
+  | .each item src [.call name dst args none] false :: rest
+  | .each item src [.tryCall name dst args none] false :: rest =>
     checkScan scope item src
     checkArray f dst
     unless f.inputs == [src] do throw "a batch call requires a single read-only input"
