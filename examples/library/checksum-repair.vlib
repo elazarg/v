@@ -1,0 +1,23 @@
+// The first word is the checksum field. The sum of all words in a valid
+// packet equals target modulo 2^32. An empty buffer has no field to repair.
+own fn repairChecksum(array, word target) returns array
+prove { grant <= 5*capacity + 17, extra_cells <= 0, frames <= 2; } {
+  borrow checksumResidual(target) into residual;
+  if residual == 0 {} else {
+    borrow adjustChecksum(residual);
+  }
+}
+
+fn checksumResidual(mut array packet, word target) returns word steps infer {
+  for field in packet {
+    set target = target - field;
+  }
+  return target;
+}
+
+fn adjustChecksum(mut array packet, word residual) steps infer {
+  for checksum in packet {
+    set checksum = checksum + residual;
+    return;
+  }
+}

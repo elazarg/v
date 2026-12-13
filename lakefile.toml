@@ -1,0 +1,19 @@
+name = "v"
+version = "0.1.0"
+defaultTargets = ["V", "v"]
+testDriver = "vTests"
+
+[[lean_lib]]
+name = "V"
+
+[[lean_exe]]
+name = "v"
+root = "Main"
+
+[[lean_exe]]
+name = "vTests"
+root = "Tests"
+needs = ["v"]
+
+[[lean_lib]]
+name = "Workloads"

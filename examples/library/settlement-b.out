@@ -1,0 +1,13 @@
+draw 100 | work=0 host=0 free=100 held=0 cells=0 slots=0 burned=0
+array a length=0 capacity=0 words=[] | work=1 host=0 free=99 held=0 cells=1 slots=0 burned=0
+push a 9 length=1 capacity=1 words=[9] | work=2 host=0 free=97 held=0 cells=2 slots=0 burned=0
+array b length=0 capacity=0 words=[] | work=1 host=0 free=96 held=0 cells=3 slots=0 burned=0
+push b 2 length=1 capacity=1 words=[2] | work=2 host=0 free=94 held=0 cells=4 slots=0 burned=0
+call begin(b, 2) -> rightRequest Attempt need=9 spent=6 returned=0 held=3 | work=6 host=0 free=85 held=3 cells=6 during=7 slots=0 burned=0
+call begin(a, 2) -> leftRequest Attempt need=6 spent=5 returned=1 held=0 | work=5 host=0 free=80 held=3 cells=6 slots=0 burned=0
+call settle((leftRequest, rightRequest), 5, 7) -> (a, b) (array, array) need=6 spent=7 returned=2 held=0 | work=7 host=0 free=76 held=0 cells=6 slots=0 burned=0
+call begin(a, 2) -> pendingA Attempt need=6 spent=5 returned=1 held=0 | work=5 host=0 free=71 held=0 cells=6 slots=0 burned=0
+call retry(pendingA, 8) -> a array need=2 spent=2 returned=0 held=0 | work=2 host=0 free=69 held=0 cells=6 slots=0 burned=0
+drop a length=1 capacity=1 words=[9] | work=1 host=0 free=68 held=0 cells=4 slots=0 burned=0
+drop b length=1 capacity=3 words=[2] | work=1 host=0 free=67 held=0 cells=0 slots=0 burned=0
+total host=0 free=67 work=33 burned=0

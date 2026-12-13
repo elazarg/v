@@ -1,0 +1,6 @@
+{
+  "648378 steps, 101 cells, 3 frames": "trial.v: pool operation 82: need 1 free steps, only 0 guaranteed",
+  "648379 steps, 100 cells, 3 frames": "trial.v: pool operation 72: need 101 cells, capacity 100",
+  "648379 steps, 101 cells, 2 frames": "trial.v: pool operation 72: dispatch needs 3 frames, capacity 2",
+  "648379 steps, 101 cells, 3 frames": "pool work<=648379 host=0 free>=0 burned=0 peak cells=101 slots=0 frames=3"
+}

@@ -1,0 +1,274 @@
+{
+  "comparison": [
+    {
+      "args": [
+        9
+      ],
+      "cleaned": true,
+      "correct": true,
+      "data": [
+        9,
+        6
+      ],
+      "expected": [
+        9,
+        6
+      ],
+      "extra_cells": 1,
+      "frames": 2,
+      "held": 1,
+      "max_need": {
+        "closeSession": 10,
+        "openSession": 5,
+        "tick": 16
+      },
+      "max_spent": {
+        "closeSession": 11,
+        "openSession": 4,
+        "tick": 16
+      },
+      "output": [
+        9,
+        6
+      ],
+      "within_limits": true
+    },
+    {
+      "args": [
+        10
+      ],
+      "cleaned": true,
+      "correct": true,
+      "data": [
+        9,
+        6
+      ],
+      "expected": [
+        9,
+        6
+      ],
+      "extra_cells": 1,
+      "frames": 2,
+      "held": 1,
+      "max_need": {
+        "closeSession": 10,
+        "openSession": 5,
+        "tick": 16
+      },
+      "max_spent": {
+        "closeSession": 11,
+        "openSession": 4,
+        "tick": 16
+      },
+      "output": [
+        9,
+        6
+      ],
+      "within_limits": true
+    },
+    {
+      "args": [
+        9,
+        6
+      ],
+      "cleaned": true,
+      "correct": true,
+      "data": [
+        9,
+        6
+      ],
+      "expected": [
+        2147483657,
+        2147483654
+      ],
+      "extra_cells": 1,
+      "frames": 3,
+      "held": 1,
+      "max_need": {
+        "closeSession": 622,
+        "openSession": 5,
+        "tick": 16
+      },
+      "max_spent": {
+        "closeSession": 550,
+        "openSession": 4,
+        "tick": 16
+      },
+      "output": [
+        2147483657,
+        2147483654
+      ],
+      "within_limits": false
+    },
+    {
+      "args": [
+        10,
+        6
+      ],
+      "cleaned": true,
+      "correct": true,
+      "data": [
+        9,
+        6
+      ],
+      "expected": [
+        9,
+        6
+      ],
+      "extra_cells": 1,
+      "frames": 3,
+      "held": 1,
+      "max_need": {
+        "closeSession": 622,
+        "openSession": 5,
+        "tick": 16
+      },
+      "max_spent": {
+        "closeSession": 550,
+        "openSession": 4,
+        "tick": 16
+      },
+      "output": [
+        9,
+        6
+      ],
+      "within_limits": false
+    }
+  ],
+  "primary": [
+    {
+      "args": [
+        9
+      ],
+      "cleaned": true,
+      "correct": true,
+      "data": [
+        9,
+        6
+      ],
+      "expected": [
+        9,
+        6
+      ],
+      "extra_cells": 0,
+      "frames": 2,
+      "held": 0,
+      "max_need": {
+        "closeSession": 23,
+        "openSession": 2,
+        "tick": 39
+      },
+      "max_spent": {
+        "closeSession": 15,
+        "openSession": 2,
+        "tick": 28
+      },
+      "output": [
+        9,
+        6
+      ],
+      "within_limits": true
+    },
+    {
+      "args": [
+        10
+      ],
+      "cleaned": true,
+      "correct": true,
+      "data": [
+        9,
+        6
+      ],
+      "expected": [
+        9,
+        6
+      ],
+      "extra_cells": 0,
+      "frames": 2,
+      "held": 0,
+      "max_need": {
+        "closeSession": 23,
+        "openSession": 2,
+        "tick": 39
+      },
+      "max_spent": {
+        "closeSession": 15,
+        "openSession": 2,
+        "tick": 23
+      },
+      "output": [
+        9,
+        6
+      ],
+      "within_limits": true
+    },
+    {
+      "args": [
+        9,
+        6
+      ],
+      "cleaned": true,
+      "correct": true,
+      "data": [
+        9,
+        6
+      ],
+      "expected": [
+        2147483657,
+        2147483654
+      ],
+      "extra_cells": 0,
+      "frames": 2,
+      "held": 0,
+      "max_need": {
+        "closeSession": 58,
+        "openSession": 2,
+        "tick": 57
+      },
+      "max_spent": {
+        "closeSession": 37,
+        "openSession": 2,
+        "tick": 36
+      },
+      "output": [
+        2147483657,
+        2147483654
+      ],
+      "within_limits": true
+    },
+    {
+      "args": [
+        10,
+        6
+      ],
+      "cleaned": true,
+      "correct": true,
+      "data": [
+        9,
+        6
+      ],
+      "expected": [
+        9,
+        6
+      ],
+      "extra_cells": 0,
+      "frames": 2,
+      "held": 0,
+      "max_need": {
+        "closeSession": 58,
+        "openSession": 2,
+        "tick": 57
+      },
+      "max_spent": {
+        "closeSession": 37,
+        "openSession": 2,
+        "tick": 36
+      },
+      "output": [
+        9,
+        6
+      ],
+      "within_limits": true
+    }
+  ]
+}

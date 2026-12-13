@@ -1,0 +1,59 @@
+linear Session { Active(cell, (cell, array)); }
+
+own fn openSession(array) returns Session
+prove { grant <= 8, extra_cells <= 2, frames <= 1; } {
+  save 0;
+  save 0;
+  wrap Session.Active;
+}
+
+own fn tick(Session, word arg) returns Session
+prove { grant <= 59, extra_cells <= 0, frames <= 2; } {
+  match {
+    Active {
+      take position;
+      take pending;
+      borrow nextPosition(position) into next;
+      if next == 0 {
+        save pending;
+        save position;
+      } else {
+        borrow readAndMark(position, pending, arg) into marked;
+        save marked;
+        save next;
+      }
+      wrap Session.Active;
+    }
+  }
+}
+
+own fn closeSession(Session) returns array
+prove { grant <= 2, extra_cells <= 0, frames <= 1; } {
+  match {
+    Active {
+      take position;
+      take pending;
+    }
+  }
+}
+
+// Zero signals exhaustion. A successful probe advances the position by one.
+fn nextPosition(mut array readings, word position) returns word steps infer {
+  let next = 0;
+  if index here = position in readings { set next = position + 1; } else {}
+  return next;
+}
+
+// Keep a lone high reading unmarked. A second high confirms both readings.
+fn readAndMark(mut array readings, word position, word pending, word threshold) returns word steps infer {
+  let marked = 0;
+  if index here = position in readings {
+    load readings[here] into marked;
+    set marked = select(marked >= threshold, marked + 2147483648, 0);
+  } else {}
+  if marked == 0 { return 0; }
+  if pending == 0 { return marked; }
+  if index here = position in readings { store readings[here] marked; } else {}
+  if index prior = position - 1 in readings { store readings[prior] pending; } else {}
+  return marked;
+}

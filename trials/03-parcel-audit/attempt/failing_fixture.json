@@ -1,0 +1,12 @@
+{
+  "input": {
+    "weights": [0, 1],
+    "k": 2,
+    "tolerance": 0,
+    "free_cells": 2,
+    "initial_report": [9, 8]
+  },
+  "expected": {"status": "ok", "report": [1, 1]},
+  "strict_observed": {"status": "refused", "report": [9, 8]},
+  "strict_calls": [["smallest", "ok"], ["largest", "full"]]
+}

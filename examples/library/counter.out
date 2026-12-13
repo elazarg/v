@@ -1,0 +1,13 @@
+draw 104 | work=0 host=0 free=104 held=0 cells=0 slots=0 burned=0
+array samples length=0 capacity=0 words=[] | work=1 host=0 free=103 held=0 cells=1 slots=0 burned=0
+push samples 4294967292 length=1 capacity=1 words=[4294967292] | work=2 host=0 free=101 held=0 cells=2 slots=0 burned=0
+push samples 1 length=2 capacity=2 words=[4294967292, 1] | work=3 host=0 free=98 held=0 cells=3 during=4 slots=0 burned=0
+push samples 0 length=3 capacity=4 words=[4294967292, 1, 0] | work=4 host=0 free=94 held=0 cells=5 during=7 slots=0 burned=0
+push samples 4294967295 length=4 capacity=4 words=[4294967292, 1, 0, 4294967295] | work=1 host=0 free=93 held=0 cells=5 slots=0 burned=0
+push samples 8 length=5 capacity=8 words=[4294967292, 1, 0, 4294967295, 8] | work=6 host=0 free=87 held=0 cells=9 during=13 slots=0 burned=0
+call encode(samples, 4294967290) -> ok reserved=46 spent=46 returned=0 length=5 capacity=8 words=[2, 5, 4294967295, 4294967295, 9] | work=47 host=0 free=40 held=0 cells=9 slots=0 burned=0
+read samples 1 -> 5 length=5 capacity=8 words=[2, 5, 4294967295, 4294967295, 9] | work=1 host=0 free=39 held=0 cells=9 slots=0 burned=0
+call decode(samples, 4294967290) -> ok reserved=36 spent=36 returned=0 length=5 capacity=8 words=[4294967292, 1, 0, 4294967295, 8] | work=37 host=0 free=2 held=0 cells=9 slots=0 burned=0
+read samples 1 -> 1 length=5 capacity=8 words=[4294967292, 1, 0, 4294967295, 8] | work=1 host=0 free=1 held=0 cells=9 slots=0 burned=0
+drop samples length=5 capacity=8 words=[4294967292, 1, 0, 4294967295, 8] | work=1 host=0 free=0 held=0 cells=0 slots=0 burned=0
+total host=0 free=0 work=104 burned=0

@@ -1,0 +1,9 @@
+keep_low(mut array best, word remaining, word carry) steps at_most 22*n + 8 frames 1 length n..n+1 may reserve
+keep_high(mut array best, word remaining, word carry) steps at_most 22*n + 8 frames 1 length n..n+1 may reserve
+nsmallest(mut array dst, array values, word k) steps at_most 22*n*n + 13*n + 2 frames 2 n=sum of lengths append at_most len(values) reserve 2 + (if len(dst)+len(values) > cap(dst) then len(dst) else 0) + sum(i=0..<len(values), visit(len(dst)+i)) where visit(n) = 22*n + 12
+nlargest(mut array dst, array values, word k) steps at_most 22*n*n + 13*n + 2 frames 2 n=sum of lengths append at_most len(values) reserve 2 + (if len(dst)+len(values) > cap(dst) then len(dst) else 0) + sum(i=0..<len(values), visit(len(dst)+i)) where visit(n) = 22*n + 12
+merge(mut array dst, array right) steps at_most 22*n*n + 13*n + 2 frames 2 n=sum of lengths append at_most len(right) reserve 2 + (if len(dst)+len(right) > cap(dst) then len(dst) else 0) + sum(i=0..<len(right), visit(len(dst)+i)) where visit(n) = 22*n + 12
+take_first(mut array dst, array src, word k) steps at_most 27*n + 8 frames 1 n=sum of lengths append at_most len(src) reserve 8 + 27*len(src) + max(0, 2*len(dst) - cap(dst))
+attempt/two-readers.vlib: in merge_both: a read-only input loop accepts set and emit, or a single helper call as the whole batch
+attempt/nested.vlib: in highest_readings: a stream accepts input loops and emits followed by an optional return
+/tmp/vtrial-two.UsCZOLeb/attempt/index.vlib: line 2: unexpected character '['

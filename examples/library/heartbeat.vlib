@@ -1,0 +1,22 @@
+// Both collectors supply timestamps in ascending order.
+// Measure silence from since to the first heartbeat and between successive heartbeats.
+// Keep the earlier gap when two gaps are equally long.
+own fn summarizeHeartbeats(array, (array, array), word since) returns commit {
+  borrow scanHeartbeats(since);
+}
+
+fn scanHeartbeats(mut array report, array north, array south, word since) steps infer {
+  let last = since;
+  let gapStart = since;
+  let longest = 0;
+  let seen = 0;
+  let gap = 0;
+  for n in north, s in south prefer n <= s as timestamp {
+    set gap = select(timestamp >= since, timestamp - last, 0);
+    set gapStart = select(gap > longest, last, gapStart);
+    set longest = select(gap > longest, gap, longest);
+    set last = select(timestamp >= since, timestamp, last);
+    set seen = seen + (timestamp >= since);
+  }
+  commit report(last, gapStart, longest, seen);
+}

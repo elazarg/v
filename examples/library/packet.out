@@ -1,0 +1,17 @@
+draw 80 | work=0 host=0 free=80 held=0 cells=0 slots=0 burned=0
+array payload length=0 capacity=0 words=[] | work=1 host=0 free=79 held=0 cells=1 slots=0 burned=0
+push payload 4294967295 length=1 capacity=1 words=[4294967295] | work=2 host=0 free=77 held=0 cells=2 slots=0 burned=0
+push payload 3 length=2 capacity=2 words=[4294967295, 3] | work=3 host=0 free=74 held=0 cells=3 during=4 slots=0 burned=0
+call checkword(payload, 0) -> ok result=4294967294 reserved=15 spent=15 returned=0 length=2 capacity=2 words=[4294967295, 3] | work=16 host=0 free=58 held=0 cells=3 slots=0 burned=0
+push payload 4294967294 length=3 capacity=4 words=[4294967295, 3, 4294967294] | work=4 host=0 free=54 held=0 cells=5 during=7 slots=0 burned=0
+queue checks | work=1 host=0 free=53 held=0 cells=6 slots=0 burned=0
+call checkword(payload, 0) -> ok result=0 reserved=20 spent=20 returned=0 length=3 capacity=4 words=[4294967295, 3, 4294967294] | work=21 host=0 free=32 held=0 cells=6 slots=0 burned=0
+push checks 0 | work=1 host=0 free=29 held=2 cells=7 slots=0 burned=0
+write payload 1 4 length=3 capacity=4 words=[4294967295, 4, 4294967294] | work=1 host=0 free=28 held=2 cells=7 slots=0 burned=0
+call checkword(payload, 0) -> ok result=4294967295 reserved=20 spent=20 returned=0 length=3 capacity=4 words=[4294967295, 4, 4294967294] | work=21 host=0 free=7 held=2 cells=7 slots=0 burned=0
+push checks 4294967295 | work=1 host=0 free=4 held=4 cells=8 slots=0 burned=0
+pop checks -> 0 | work=5 host=0 free=3 held=0 cells=7 slots=0 burned=0
+pop checks -> 4294967295 | work=1 host=0 free=2 held=0 cells=6 slots=0 burned=0
+drop checks returned=0 | work=1 host=0 free=1 held=0 cells=5 slots=0 burned=0
+drop payload length=3 capacity=4 words=[4294967295, 4, 4294967294] | work=1 host=0 free=0 held=0 cells=0 slots=0 burned=0
+total host=0 free=0 work=80 burned=0

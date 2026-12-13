@@ -1,0 +1,85 @@
+import V.Linear
+
+namespace V.Linear.Code
+open Owned
+
+variable {k : Nat} {a b c : Port}
+
+/-- Extend an owner with an unmarked left sibling, or forget that sibling. -/
+def prependUnmarked : Path := ⟨fun t => some (.pair .hole t), 1⟩
+def keepSecond : Path := ⟨fun t => some (t.side true), 1⟩
+
+/-- Only word tests are independent of which buffer owns the available
+    room. A sibling's spare cells cannot discharge this component's tests. -/
+def wordFacts (f : Facts k) : Facts k := { zero := f.zero, positive := f.positive }
+
+theorem wordFacts_hold {f : Facts k} {xs : Vector Word k}
+    (h : f.Holds xs i j) : (wordFacts f).Holds xs m n :=
+  ⟨h.1, h.2.1, by simp [wordFacts]⟩
+
+private def focusFlow (lift : Path → Path) (f : Flow k) : Flow k :=
+  ⟨f.edges.map fun (p,e) => (lift p, { e with facts := wordFacts e.facts })⟩
+
+/-- Frame a component receipt with the same additional cells and held
+    credits at entry and return. Only the static capacity estimate grows. -/
+private def framed {p q : Port} {x : a.El} {space : Nat} {args : Vector Word k}
+    {flow : Flow k} (r : Receipt x b.El space) (h : flow.Covers args r)
+    (sibling : c.El) (input : p.El) (out : q.El)
+    (ci : cells input = cells x + cells sibling)
+    (co : cells out = cells r.out + cells sibling)
+    (hi : held input = held x + held sibling)
+    (ho : held out = held r.out + held sibling)
+    (lift : Path → Path)
+    (ht : ∀ p : Path, p.Rel (tags x) (tags r.out) → (lift p).Rel (tags input) (tags out)) :
+    {v : Receipt input q.El space // (focusFlow lift flow).Covers args v} := by
+  refine ⟨⟨out, r.need, r.give, r.work, r.peak, r.frames,
+    by have := r.balance; omega, by have := r.fits; omega, r.capacity, r.extra, r.bounded⟩, ?_⟩
+  obtain ⟨p, e, mem, rel, bound, facts⟩ := h
+  refine ⟨lift p, { e with facts := wordFacts e.facts }, List.mem_map.mpr ⟨(p,e), mem, rfl⟩,
+    ht p rel, ?_, wordFacts_hold facts⟩
+  have cap : cells x - 1 ≤ cells input - 1 := by omega
+  have := e.grant.mono args cap
+  have := e.debit.mono args cap
+  have := e.peak.mono args cap
+  have := e.growth.mono args cap
+  simp only [Effect.Covers] at bound ⊢
+  omega
+
+def first (f : Body k a b) : Body k (.pair a c) (.pair b c) :=
+  ⟨focusFlow (fun p => p.pair .same) f.flow, fun args pair space gate => do
+    let ⟨r, h⟩ ← f.run args pair.1 space gate
+    return framed (a := a) (b := b) (c := c) (p := .pair a c) (q := .pair b c)
+      r h pair.2 pair (r.out, pair.2) rfl rfl rfl rfl (fun p => p.pair .same)
+      (fun _ h => h.pair Path.same_rel)⟩
+
+def second (f : Body k a b) : Body k (.pair c a) (.pair c b) :=
+  ⟨focusFlow (Path.same.pair ·) f.flow, fun args pair space gate => do
+    let ⟨r, h⟩ ← f.run args pair.2 space gate
+    return framed (a := a) (b := b) (c := c) (p := .pair c a) (q := .pair c b)
+      r h pair.1 pair (pair.1, r.out)
+      (Nat.add_comm _ _) (Nat.add_comm _ _) (Nat.add_comm _ _) (Nat.add_comm _ _) (Path.same.pair ·)
+      (fun _ h => Path.same_rel.pair h)⟩
+
+variable {args : Vector Word k} {x : a.El} {space : Nat} {gate : Nat → Except String Unit}
+
+theorem first_preserves (f : Body k a b) (y : c.El) {r}
+    (h : f.run args x space gate = .ok r) :
+    ∃ v, (first (c := c) f).run args (x, y) space gate = .ok v ∧
+      v.val.out = (r.val.out, y) ∧ cells v.val.out = cells r.val.out + cells y ∧
+      held v.val.out = held r.val.out + held y ∧ v.val.need = r.val.need ∧
+      v.val.give = r.val.give ∧ v.val.work = r.val.work ∧
+      v.val.extra = r.val.extra ∧ v.val.peak = r.val.peak ∧ v.val.frames = r.val.frames := by
+  simp only [first, h]
+  exact ⟨_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem second_preserves (f : Body k a b) (y : c.El) {r}
+    (h : f.run args x space gate = .ok r) :
+    ∃ v, (second (c := c) f).run args (y, x) space gate = .ok v ∧
+      v.val.out = (y, r.val.out) ∧ cells v.val.out = cells y + cells r.val.out ∧
+      held v.val.out = held y + held r.val.out ∧ v.val.need = r.val.need ∧
+      v.val.give = r.val.give ∧ v.val.work = r.val.work ∧
+      v.val.extra = r.val.extra ∧ v.val.peak = r.val.peak ∧ v.val.frames = r.val.frames := by
+  simp only [second, h]
+  exact ⟨_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+end V.Linear.Code

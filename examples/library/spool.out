@@ -1,0 +1,14 @@
+draw 51 | work=0 host=0 free=51 held=0 cells=0 slots=0 burned=0
+array original length=0 capacity=0 words=[] | work=1 host=0 free=50 held=0 cells=1 slots=0 burned=0
+array archive length=0 capacity=0 words=[] | work=1 host=0 free=49 held=0 cells=2 slots=0 burned=0
+array spare length=0 capacity=0 words=[] | work=1 host=0 free=48 held=0 cells=3 slots=0 burned=0
+call stage((original, (archive, spare)), 2) -> run PrintRun need=30 spent=21 returned=0 held=9 | work=21 host=0 free=18 held=9 cells=9 slots=0 burned=0
+call releaseOriginal(run, 42) -> (original, (archive, spare)) (array, (Attempt, Attempt)) need=7 spent=10 returned=0 held=6 | work=10 host=0 free=11 held=6 cells=9 slots=0 burned=0
+read original 0 -> 42 length=2 capacity=2 words=[42, 42] | work=1 host=0 free=10 held=6 cells=9 slots=0 burned=0
+drop original length=2 capacity=2 words=[42, 42] | work=1 host=0 free=9 held=6 cells=6 slots=0 burned=0
+call retract(spare) -> spare array need=4 spent=5 returned=2 held=0 | work=5 host=0 free=7 held=3 cells=6 slots=0 burned=0
+drop spare length=0 capacity=2 words=[] | work=1 host=0 free=6 held=3 cells=3 slots=0 burned=0
+call publish(archive, 42) -> archive array need=4 spent=7 returned=0 held=0 | work=7 host=0 free=2 held=0 cells=3 slots=0 burned=0
+read archive 1 -> 42 length=2 capacity=2 words=[42, 42] | work=1 host=0 free=1 held=0 cells=3 slots=0 burned=0
+drop archive length=2 capacity=2 words=[42, 42] | work=1 host=0 free=0 held=0 cells=0 slots=0 burned=0
+total host=0 free=0 work=51 burned=0

@@ -1,0 +1,23 @@
+draw 9487 | work=0 host=0 free=9487 held=0 cells=0 slots=0 burned=0
+array weights length=0 capacity=0 words=[] | work=1 host=0 free=9486 held=0 cells=1 slots=0 burned=0
+push weights 30 length=1 capacity=1 words=[30] | work=2 host=0 free=9484 held=0 cells=2 slots=0 burned=0
+push weights 4 length=2 capacity=2 words=[30, 4] | work=3 host=0 free=9481 held=0 cells=3 during=4 slots=0 burned=0
+push weights 18 length=3 capacity=4 words=[30, 4, 18] | work=4 host=0 free=9477 held=0 cells=5 during=7 slots=0 burned=0
+push weights 4 length=4 capacity=4 words=[30, 4, 18, 4] | work=1 host=0 free=9476 held=0 cells=5 slots=0 burned=0
+push weights 10 length=5 capacity=8 words=[30, 4, 18, 4, 10] | work=6 host=0 free=9470 held=0 cells=9 during=13 slots=0 burned=0
+push weights 21 length=6 capacity=8 words=[30, 4, 18, 4, 10, 21] | work=1 host=0 free=9469 held=0 cells=9 slots=0 burned=0
+push weights 12 length=7 capacity=8 words=[30, 4, 18, 4, 10, 21, 12] | work=1 host=0 free=9468 held=0 cells=9 slots=0 burned=0
+array report length=0 capacity=0 words=[] | work=1 host=0 free=9467 held=0 cells=10 slots=0 burned=0
+push report 91 length=1 capacity=1 words=[91] | work=2 host=0 free=9465 held=0 cells=11 slots=0 burned=0
+push report 42 length=2 capacity=2 words=[91, 42] | work=3 host=0 free=9462 held=0 cells=12 during=13 slots=0 burned=0
+word count value=3 | work=6 host=0 free=9456 held=0 cells=13 slots=0 burned=0
+array low length=0 capacity=0 words=[] | work=1 host=0 free=9455 held=0 cells=14 slots=0 burned=0
+array high length=0 capacity=0 words=[] | work=1 host=0 free=9454 held=0 cells=15 slots=0 burned=0
+call audit(((low, weights), (high, report)), 3, 10) -> result Audit need=9446 spent=1077 returned=8369 held=0 reads=1 | work=1078 host=0 free=8376 held=0 cells=21 slots=0 burned=0
+call unpackAudit(result) -> ((report, (low, high)), weights) ((array, (array, array)), array) need=2 spent=2 returned=0 held=0 | work=2 host=0 free=8374 held=0 cells=21 slots=0 burned=0
+drop low length=3 capacity=3 words=[4, 4, 10] | work=1 host=0 free=8373 held=0 cells=17 slots=0 burned=0
+drop high length=3 capacity=3 words=[30, 21, 18] | work=1 host=0 free=8372 held=0 cells=13 slots=0 burned=0
+drop weights length=7 capacity=8 words=[30, 4, 18, 4, 10, 21, 12] | work=1 host=0 free=8371 held=0 cells=4 slots=0 burned=0
+drop report length=2 capacity=2 words=[2, 23] | work=1 host=0 free=8370 held=0 cells=1 slots=0 burned=0
+drop count value=3 | work=1 host=0 free=8369 held=0 cells=0 slots=0 burned=0
+total host=0 free=8369 work=1118 burned=0

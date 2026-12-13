@@ -1,0 +1,18 @@
+// Copy a block into an outgoing buffer with the station's word offset.
+own fn relaySamples(array, array, word offset) returns loan {
+  borrow copyReadings(offset);
+}
+
+// Release both owners after either admission result.
+own fn collectRelay(loan) returns (array, array) {
+  match { ok {} full {} }
+}
+
+fn appendReading(mut array dst, word reading) steps infer {
+  try reserve dst else return;
+  push dst reading;
+}
+
+fn copyReadings(mut array dst, array src, word offset) steps infer {
+  for reading in src { call appendReading(dst, reading + offset); }
+}

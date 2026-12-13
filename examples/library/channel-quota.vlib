@@ -1,0 +1,14 @@
+// Return 1 for an approved debit and 0 when the channel or quota is unavailable.
+fn debitChannel(mut array balances, word channel, word amount) returns word steps infer {
+  let balance = 0;
+  let approved = 0;
+  if index bin = channel in balances {
+    load balances[bin] into balance;
+    set approved = amount <= balance;
+    set balance = select(approved, balance - amount, balance);
+    store balances[bin] balance;
+  } else {
+    set approved = 0;
+  }
+  return approved;
+}

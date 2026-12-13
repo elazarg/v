@@ -1,0 +1,35 @@
+linear StereoBlock { Channels(pending, pending); }
+exits StereoAttempt { Ready(StereoBlock); Refused(array, array); }
+
+// Acquire both channel reservations before making samples visible.
+own fn reserveStereo(array, array, word count) returns StereoAttempt {
+  first { reserve count; }
+  match first {
+    ready {
+      second { reserve count; }
+      match second {
+        ready { wrap StereoBlock.Channels; wrap StereoAttempt.Ready; }
+        refused { first { cancel; } wrap StereoAttempt.Refused; }
+      }
+    }
+    refused { wrap StereoAttempt.Refused; }
+  }
+}
+
+own fn fillStereo(StereoBlock, word left, word right) returns (array, array) {
+  match {
+    Channels {
+      first { fill left; }
+      second { fill right; }
+    }
+  }
+}
+
+own fn cancelStereo(StereoBlock) returns (array, array) {
+  match {
+    Channels {
+      first { cancel; }
+      second { cancel; }
+    }
+  }
+}

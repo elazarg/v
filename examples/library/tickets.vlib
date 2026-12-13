@@ -1,0 +1,24 @@
+// Only this library can construct or open a Ticket.
+// Clients may match Attempt and choose what to do on refusal.
+linear Ticket { Run(pending); }
+exits Attempt { Ready(Ticket); Refused(array); }
+
+own fn begin(array, word n) returns Attempt {
+  reserve n;
+  match {
+    ready { wrap Ticket.Run; wrap Attempt.Ready; }
+    refused { wrap Attempt.Refused; }
+  }
+}
+
+own fn commit(Ticket, word x) returns array {
+  match { Run { fill x; } }
+}
+
+own fn abort(Ticket) returns array {
+  match { Run { cancel; } }
+}
+
+own fn acquireThree(array) returns Attempt {
+  call begin(3);
+}

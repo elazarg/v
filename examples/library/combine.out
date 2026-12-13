@@ -1,0 +1,33 @@
+draw 176 | work=0 host=0 free=176 held=0 cells=0 slots=0 burned=0
+array left length=0 capacity=0 words=[] | work=1 host=0 free=175 held=0 cells=1 slots=0 burned=0
+push left 2 length=1 capacity=1 words=[2] | work=2 host=0 free=173 held=0 cells=2 slots=0 burned=0
+push left 4 length=2 capacity=2 words=[2, 4] | work=3 host=0 free=170 held=0 cells=3 during=4 slots=0 burned=0
+array right length=0 capacity=0 words=[] | work=1 host=0 free=169 held=0 cells=4 slots=0 burned=0
+push right 1 length=1 capacity=1 words=[1] | work=2 host=0 free=167 held=0 cells=5 slots=0 burned=0
+push right 4 length=2 capacity=2 words=[1, 4] | work=3 host=0 free=164 held=0 cells=6 during=7 slots=0 burned=0
+push right 5 length=3 capacity=4 words=[1, 4, 5] | work=4 host=0 free=160 held=0 cells=8 during=10 slots=0 burned=0
+array merged length=0 capacity=0 words=[] | work=1 host=0 free=159 held=0 cells=9 slots=0 burned=0
+call merge(merged, left, right) -> ok reserved=29 spent=26 returned=3 length=5 capacity=5 words=[1, 2, 4, 4, 5] | work=27 host=0 free=132 held=0 cells=14 slots=0 burned=0
+drop merged length=5 capacity=5 words=[1, 2, 4, 4, 5] | work=1 host=0 free=131 held=0 cells=8 slots=0 burned=0
+drop left length=2 capacity=2 words=[2, 4] | work=1 host=0 free=130 held=0 cells=5 slots=0 burned=0
+drop right length=3 capacity=4 words=[1, 4, 5] | work=1 host=0 free=129 held=0 cells=0 slots=0 burned=0
+array sensorEvents length=0 capacity=0 words=[] | work=1 host=0 free=128 held=0 cells=1 slots=0 burned=0
+push sensorEvents 21 length=1 capacity=1 words=[21] | work=2 host=0 free=126 held=0 cells=2 slots=0 burned=0
+push sensorEvents 13 length=2 capacity=2 words=[21, 13] | work=3 host=0 free=123 held=0 cells=3 during=4 slots=0 burned=0
+push sensorEvents 25 length=3 capacity=4 words=[21, 13, 25] | work=4 host=0 free=119 held=0 cells=5 during=7 slots=0 burned=0
+array timerEvents length=0 capacity=0 words=[] | work=1 host=0 free=118 held=0 cells=6 slots=0 burned=0
+push timerEvents 31 length=1 capacity=1 words=[31] | work=2 host=0 free=116 held=0 cells=7 slots=0 burned=0
+push timerEvents 22 length=2 capacity=2 words=[31, 22] | work=3 host=0 free=113 held=0 cells=8 during=9 slots=0 burned=0
+push timerEvents 34 length=3 capacity=4 words=[31, 22, 34] | work=4 host=0 free=109 held=0 cells=10 during=12 slots=0 burned=0
+array wire length=0 capacity=0 words=[] | work=1 host=0 free=108 held=0 cells=11 slots=0 burned=0
+array checksums length=0 capacity=0 words=[] | work=1 host=0 free=107 held=0 cells=12 slots=0 burned=0
+call schedule(wire, sensorEvents, timerEvents, 100) -> ok result=146 reserved=97 spent=97 returned=0 length=6 capacity=6 words=[121, 131, 122, 113, 134, 125] | work=98 host=0 free=9 held=0 cells=18 slots=0 burned=0
+push checksums 146 length=1 capacity=1 words=[146] | work=2 host=0 free=7 held=0 cells=19 slots=0 burned=0
+read wire 0 -> 121 length=6 capacity=6 words=[121, 131, 122, 113, 134, 125] | work=1 host=0 free=6 held=0 cells=19 slots=0 burned=0
+read wire 1 -> 131 length=6 capacity=6 words=[121, 131, 122, 113, 134, 125] | work=1 host=0 free=5 held=0 cells=19 slots=0 burned=0
+read checksums 0 -> 146 length=1 capacity=1 words=[146] | work=1 host=0 free=4 held=0 cells=19 slots=0 burned=0
+drop wire length=6 capacity=6 words=[121, 131, 122, 113, 134, 125] | work=1 host=0 free=3 held=0 cells=12 slots=0 burned=0
+drop checksums length=1 capacity=1 words=[146] | work=1 host=0 free=2 held=0 cells=10 slots=0 burned=0
+drop sensorEvents length=3 capacity=4 words=[21, 13, 25] | work=1 host=0 free=1 held=0 cells=5 slots=0 burned=0
+drop timerEvents length=3 capacity=4 words=[31, 22, 34] | work=1 host=0 free=0 held=0 cells=0 slots=0 burned=0
+total host=0 free=0 work=176 burned=0

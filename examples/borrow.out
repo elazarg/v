@@ -1,0 +1,18 @@
+draw 34 | work=0 host=9 free=34 held=0 cells=0 slots=0 burned=0
+array a length=0 capacity=0 words=[] | work=1 host=9 free=33 held=0 cells=1 slots=0 burned=0
+push a 4294967295 length=1 capacity=1 words=[4294967295] | work=2 host=9 free=31 held=0 cells=2 slots=0 burned=0
+push a 4294967295 length=2 capacity=2 words=[4294967295, 4294967295] | work=3 host=9 free=28 held=0 cells=3 during=4 slots=0 burned=0
+array temp length=0 capacity=0 words=[] | work=1 host=9 free=27 held=0 cells=4 slots=0 burned=0
+push temp 6 length=1 capacity=1 words=[6] | work=2 host=9 free=25 held=0 cells=5 slots=0 burned=0
+call incrementFixed(temp, 1, 1) -> ok reserved=5 spent=5 returned=0 length=1 capacity=1 words=[7] | work=6 host=9 free=19 held=0 cells=5 slots=0 burned=0
+read temp 0 -> 7 length=1 capacity=1 words=[7] | work=1 host=9 free=18 held=0 cells=5 slots=0 burned=0
+call update(a, 10, 7) -> full reserved=13 spent=2 returned=11 length=2 capacity=2 words=[4294967295, 4294967295] | work=3 host=9 free=15 held=0 cells=5 slots=0 burned=0
+drop temp length=1 capacity=1 words=[7] | work=1 host=9 free=14 held=0 cells=3 slots=0 burned=0
+call update(a, 10, 7) -> ok reserved=13 spent=10 returned=3 length=3 capacity=4 words=[4294967293, 4294967295, 9] | work=11 host=9 free=3 held=0 cells=5 during=7 slots=0 burned=0
+draw 9 | work=0 host=0 free=12 held=0 cells=5 slots=0 burned=0
+call incrementFixed(a, 1, 1) -> ok reserved=11 spent=7 returned=4 length=3 capacity=4 words=[4294967294, 4294967295, 9] | work=8 host=0 free=4 held=0 cells=5 slots=0 burned=0
+read a 0 -> 4294967294 length=3 capacity=4 words=[4294967294, 4294967295, 9] | work=1 host=0 free=3 held=0 cells=5 slots=0 burned=0
+read a 1 -> 4294967295 length=3 capacity=4 words=[4294967294, 4294967295, 9] | work=1 host=0 free=2 held=0 cells=5 slots=0 burned=0
+read a 2 -> 9 length=3 capacity=4 words=[4294967294, 4294967295, 9] | work=1 host=0 free=1 held=0 cells=5 slots=0 burned=0
+drop a length=3 capacity=4 words=[4294967294, 4294967295, 9] | work=1 host=0 free=0 held=0 cells=0 slots=0 burned=0
+total host=0 free=0 work=43 burned=0

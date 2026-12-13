@@ -1,0 +1,14 @@
+draw 69 | work=0 host=0 free=69 held=0 cells=0 slots=0 burned=0
+array log length=0 capacity=0 words=[] | work=1 host=0 free=68 held=0 cells=1 slots=0 burned=0
+push log 4294967295 length=1 capacity=1 words=[4294967295] | work=2 host=0 free=66 held=0 cells=2 slots=0 burned=0
+queue checks | work=1 host=0 free=65 held=0 cells=3 slots=0 burned=0
+array scratch length=0 capacity=0 words=[] | work=1 host=0 free=64 held=0 cells=4 slots=0 burned=0
+push scratch 17 length=1 capacity=1 words=[17] | work=2 host=0 free=62 held=0 cells=5 slots=0 burned=0
+call appendAndVerify(log, 1) -> full reserved=42 spent=11 returned=31 length=1 capacity=1 words=[4294967295] | work=12 host=0 free=50 held=0 cells=5 slots=0 burned=0
+drop scratch length=1 capacity=1 words=[17] | work=1 host=0 free=49 held=0 cells=3 slots=0 burned=0
+call appendAndVerify(log, 1) -> ok result=0 reserved=42 spent=42 returned=0 length=2 capacity=2 words=[4294967295, 1] | work=43 host=0 free=6 held=0 cells=4 during=5 slots=0 burned=0
+push checks 0 | work=1 host=0 free=3 held=2 cells=5 slots=0 burned=0
+pop checks -> 0 | work=3 host=0 free=2 held=0 cells=4 slots=0 burned=0
+drop checks returned=0 | work=1 host=0 free=1 held=0 cells=3 slots=0 burned=0
+drop log length=2 capacity=2 words=[4294967295, 1] | work=1 host=0 free=0 held=0 cells=0 slots=0 burned=0
+total host=0 free=0 work=69 burned=0

@@ -1,0 +1,22 @@
+use "tickets.vlib";
+own fn settle(Attempt, Attempt, word x, word y) returns (array, array)
+prove { grant <= 9, extra_cells <= 0, frames <= 2; } {
+  match first {
+    Ready {
+      match second {
+        Ready { first { call commit(x); } second { call commit(y); } }
+        Refused { first { call abort(); } }
+      }
+    }
+    Refused {
+      match second {
+        Ready { second { call abort(); } }
+        Refused {}
+      }
+    }
+  }
+}
+
+own fn retry(Attempt, word choice) returns array {
+  match { Ready { call commit(choice); } Refused {} }
+}

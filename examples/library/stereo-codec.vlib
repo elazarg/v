@@ -1,0 +1,19 @@
+use "codec.vlib";
+
+linear StereoPacket { Deltas(array, array); }
+
+own fn encodeStereo(array, array, word leftBase, word rightBase) returns StereoPacket
+prove { grant <= 9*capacity + 10, extra_cells <= 0, frames <= 2; } {
+  first { borrow encode(leftBase); }
+  second { borrow encode(rightBase); }
+  wrap StereoPacket.Deltas;
+}
+
+own fn openStereo(StereoPacket) returns (array, array) {
+  match { Deltas {} }
+}
+
+own fn decodeStereo(array, array, word leftBase, word rightBase) returns (array, array) {
+  first { borrow decode(leftBase); }
+  second { borrow decode(rightBase); }
+}

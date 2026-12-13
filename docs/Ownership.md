@@ -1,0 +1,507 @@
+# Can a call return unfinished work?
+
+**Yes, in V source.** The [ticket library](../examples/library/tickets.vlib) defines a private representation, exports named exits and gives clients the choice of when and how to resolve a request. The [first client](../examples/tickets.v) holds two requests at once. The [second](../examples/library/tickets-retry.v) retries only after refusal. The [third](../examples/library/ticket-routing.v) changes the exit names and passes the result through an identity function. The [padding client](../examples/library/padding.v) publishes a cheaper zero-count case. These are development examples written alongside the compiler.
+
+```sh
+lake exe v check examples/library/tickets.vlib
+lake exe v trace examples/tickets.v
+lake exe v trace examples/library/tickets-retry.v
+lake exe v check examples/library/ticket-routing.v
+lake exe v trace examples/library/padding.v
+```
+
+## The public interface
+
+```text
+linear Ticket { Run(pending); }
+exits Attempt { Ready(Ticket); Refused(array); }
+
+own fn begin(array, word n) returns Attempt {
+  reserve n;
+  match {
+    ready { wrap Ticket.Run; wrap Attempt.Ready; }
+    refused { wrap Attempt.Refused; }
+  }
+}
+```
+
+Both declarations introduce nominal types. Each case carries one owner or a product of owners. Only functions in the declaring file may use `wrap`. A `linear` declaration also hides its cases from external matches. An `exits` declaration publishes the case names and payload types for exhaustive matching. Canonical file paths identify library boundaries. A client can construct its own wrapper around an imported ticket without opening the ticket.
+
+An `own fn` body has one current ownership context. An empty block passes it through. A call transfers it to an earlier function along with zero or more literal or parameter words. A match consumes the sum and gives each arm its payload. All arms must yield the same type, and that type feeds the next instruction. The checker examines every arm and every function even if unused. Types may refer to earlier types. Place these declarations after imports and before borrowed array functions.
+
+At the pool boundary, `let t = call begin(a, 2);` consumes `a` and binds the returned `Attempt` to `t`. The result may reuse the input name. A distinct destination must be free. The pool checks live handles along the selected path. It allows moves, rejects access through the consumed name and forbids dropping a wrapped owner even when it holds zero credits. All owners must ultimately close.
+
+## Paired owners
+
+A function can consume and return a binary product of owner types. Components can themselves be products. Parenthesize nested pairs explicitly. A constructor in a `linear` declaration can hide several independent owners behind a single name.
+
+```v
+linear Bundle { Both(array, array); }
+
+own fn pack(array, array) returns Bundle {
+  wrap Bundle.Both;
+}
+
+own fn unpack(Bundle) returns (array, array) {
+  match { Both {} }
+}
+```
+
+In a pool, `let bundle = call pack(a, b);` consumes both names. The caller can later write `let (a, b) = call unpack(bundle);`. A pair introduces no additional cell. Each array still has its own header, capacity and contents. A nominal wrapper remains a single handle even when its private payload contains a product.
+
+[Binding patterns](../V/OwnerPattern.lean) check the public shape even in a skipped branch. On the selected path, the checker takes the leaves from left to right, so a repeated input has already been consumed. Output bindings must be distinct and fresh in the residual store. Reusing an input name is fine. The [transfer](../V/LinearTransfer.lean) proves that successful installation replaces just these leaves and includes temporary storage in the peak.
+
+`first { ... }` and `second { ... }` run a block on one component. Each costs one step plus its body and adds no frame. The block can change the selected type. [The framing proofs](../V/LinearPair.lean) keep the sibling unchanged, including its cells and private credits. The estimate uses the whole incoming footprint minus one as its capacity variable. For two arrays that is the sum of both capacities plus one header. This can overestimate a single component's cost. The concrete operation still sees only the space left after accounting for both owners.
+
+Use `reorder (x, (y, z)) to ((z, x), y);` to regroup a product. The source pattern names each leaf of the current product once. The target must use those names exactly once each. Names are local to the instruction. A nominal owner moves intact, even if it hides a pair. The [compiler](../V/LinearReorder.lean) checks a permutation of the named bindings and derives preservation of cells and held credits. Rearrangement costs one step, zero extra cells and no additional frame. The [reservation test](../tests/focus.py) swaps a live ticket with another array and spends its three private credits after the swap.
+
+`match first` and `match second` inspect a tag for one step. Each arm receives the selected payload paired with the other owner in its original position. The [distribution rule](../V/LinearDistribute.lean) preserves both resources and records the possible tags of the selected row up to the flow limit. Larger rows use a conservative summary. Private constructors remain private when nested.
+
+The [stereo library](../examples/library/duplex.vlib) uses this distinction to acquire two channels. If the left request fails it skips the right. If only the right fails it cancels the left. Both refusals preserve the initialized samples. Cancellation can keep the larger allocation acquired on the left. For two one-word arrays at capacity one and a request for two new samples per channel, the [tests](../tests/duplex.py) observe the following.
+
+| Available pool cells | Reservation outcome | Liquid grant | Spent | Returned | Held | Peak cells |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 6 | Left refused | 7 | 6 | 1 | 0 | 4 |
+| 8 | Right refused, left cancelled | 14 | 12 | 2 | 0 | 7 |
+| 9 | Both ready | 17 | 11 | 0 | 6 | 9 |
+
+The [print client](../examples/library/spool.v) uses a nested product for three outstanding requests. It releases the original first, retracts the spare, then finishes the archive. Held credits fall from nine to six, three and zero.
+
+## Borrowing an array function
+
+Inside an `own fn`, `borrow encode(previous);` lends the current array to a fixed-length helper. The owner gets the edited array back at the same length and capacity. The bare form discards any returned scalar. The helper cannot retain a reference or suspend the loan. Fixed-length calls preserve existing facts about spare capacity. The [Lean receipt](../V/LinearLoan.lean) covers the returned buffer, frame depth, exact refund and zero extra cells.
+
+### Keeping a returned word
+
+`borrow helper(args) into name;` requires a fixed-length helper declared `returns word`. It binds the exact returned word in the remainder of the current block. The edited array is available immediately. The helper evaluates once. The full loan grant comes first, then the guaranteed refund can pay for the one-step binding and later instructions. The binding shares the enclosing frame and occupies no owned cells. Shadowing a parameter or local is rejected. A binding inside a focus or match arm ends with that block. Growing and stream helpers have distinct failure exits and cannot supply a word through this form.
+
+The [checksum repair](../examples/library/checksum-repair.vlib) passes a wrapping residual to a second helper. The [signal review](../examples/library/signal-review.vlib) uses a zero test to select a private constructor. Two reviews coexist until a background value arrives. Finishing one costs 25 steps to subtract the background. Finishing the other costs two to return a saturated block unchanged. Cancellation of either variant costs two steps in one frame. The decision persists in the tag. The word itself expires when the block ends.
+
+A reading can also control how much storage a caller requests. The [test](../tests/loan_results.py) uses the first word as a repetition count. The fixed-length helper returns zero for an empty array.
+
+```v
+own fn expand(array, word limit, word sample) returns array
+prove { grant <= capacity + limit + 14, frames <= 2; } {
+  borrow firstValue() into value;
+  word count = min(value, limit);
+  reserve count;
+  match { ready { fill sample; } refused {} }
+}
+```
+
+The general grant covers even a header of 4,294,967,295. Both orders of the minimum prove the same limit. With a limit of three and a single maximum header, six pool cells admit the three extra samples. Five cells cause refusal and leave the array intact. Without a clamp, a returned word can request the entire word range, and the same proof clause fails.
+
+### Stream loans
+
+An appending stream takes the pair `(destination, reader)`. It must have a checked preallocation before edits, one shared reader, at most one output per input word and no extra emissions. A [relay](../examples/library/relay.vlib) can return the resulting built-in `loan` directly.
+
+```v
+own fn relaySamples(array, array, word offset) returns loan {
+  borrow copyReadings(offset);
+}
+
+own fn collectRelay(loan) returns (array, array) {
+  match { ok {} full {} }
+}
+```
+
+Only a stream loan can produce a fresh `loan`. The type name is reserved and `wrap loan.ok;` is rejected. Both arms regain the two arrays in the same order. The [stream proof](../V/LinearStreamLoan.lean) returns the original reader on both paths. On `full` the destination also stays unchanged and there is no extra storage. On `ok` the peak includes the old allocation while copying. Other components remain live, including their held credits.
+
+A call with `j` word operands needs one dispatch step, `j` operand steps and the helper's grant before entry. The enclosing function also pays its own dispatch. A short work budget rejects the program before entering the helper. A short allocation can instead return `full` and release unused work. Pool arguments written as `word name` add one read each outside the ownership grant. Ordinary literal pool arguments add no reads.
+
+In the [log policy](../examples/library/log-policy.vlib), the nine-cell run starts with 57 free steps after setup. The preferred and compact requests each quote 46 body steps. The first spends three and returns 43. The second spends 38. Dispatch, operands, matches and wrapping cost ten more steps. The operation spends 51 and returns six. Across all inputs the inferred grant is at most `15*capacity + 16`. Even two refusals debit at most 16 steps and add zero cells. [Tests](../tests/loan.py) check all three exits and the cost of reducing the grant by one.
+
+### Report loans
+
+A non-emitting two-reader cursor with an unconditional final `commit` can borrow `(array, (array, array))`. The destination goes first. An earlier guard that can return before committing disqualifies the helper. Only a checked report loan can construct the built-in `commit` result. Exhaustive matching recovers all three arrays on either exit.
+
+```v
+own fn auditParcels(array, (array, array), word tolerance) returns (array, (array, array)) {
+  call summarize(tolerance);
+  match { ok {} short {} }
+}
+```
+
+The [cursor proof](../V/Cursor.lean) checks the initialized length before the walk. On `ok` it writes the indicated fields in order, preserving the suffix, length and capacity. On `short` it leaves the entire destination unchanged and spends two body steps. The [ownership receipt](../V/LinearCommit.lean) proves both readers return in the same order, the operation uses zero scratch, and the grant covers dispatch, operands and body. It also proves that a denied grant prevents entry.
+
+The [parcel scan](../examples/library/parcel-report.vlib) needs two fields. With one word operand and an inferred plan a short call to `summarize` needs five steps including both dispatches. A declared `steps at_most` still requires the published grant before entry. In the [padded test](../tests/loan.py), the zero-operand call on three empty arrays needs 101 steps, spends four and returns 97. The [heartbeat monitor](../examples/library/heartbeat.v) commits four fields. Its [tests](../tests/heartbeat.py) cover unequal readers, ties, empty inputs and short reports with spare capacity.
+
+The [combined audit](../examples/library/audit.vlib) takes `((low, weights), (high, report))` and returns `((report, (low, high)), weights)` on every exit. Callers supply empty shortlists and compute `min(k, len(weights) / 2)`. Those are algorithm preconditions, currently unchecked by the type. The [example](../examples/library/audit.v) keeps a count word live alongside the four arrays.
+
+| Pool cells available | Outcome | Returned shortlists | Report |
+| ---: | --- | --- | --- |
+| 15 | LowFull | Both empty | [91, 42] |
+| 18 | HighFull | Low only | [91, 42] |
+| 21 | Ready | Both | [2, 23] |
+| 21 with one report word popped | Short | Both | [91] |
+
+Even on early exit, peak credit demand and total work differ. With 15 cells the heap call must enter with 4,575 steps and spends ten. With 18 cells it requires 9,151 and spends 395. Requesting zero pairs on the same seven weights leaves both shortlists empty and spends 41 steps, yet requires 9,179. Both selector calls still reserve the public price. The [regression](../tests/audit.py) lowers each grant by one and checks that entry fails.
+
+The [trace](../examples/library/audit.out) shows a 9,446-step call grant on success. Both selectors require their public grants in sequence on success. The heap spends 1,077 steps inside the call and returns 8,369. The insertion provider spends 1,028 and returns 8,418. The enclosing pool needs 9,487 steps with either provider. The [general price for each exit](ResourceFlow.md) preserves the cheaper `Short` scan through the pair. The `LowFull` exit has a net debit of at most ten and uses zero additional cells. A focused call can still be priced against the whole product, so concrete preflight can be tighter.
+
+### Local words and scratch storage
+
+The [two-owner interface](../examples/library/parcel-audit.vlib) takes care of both preconditions of the four-array audit above. Its input is `(weights, report)`. Each of `Ready`, `Short`, `LowFull` and `HighFull` returns that same pair of owners. The caller can keep the tag or match it. The example unpacks all four the same way to inspect the arrays.
+
+```v
+own fn auditWeights(array, array, word k, word tolerance) returns ParcelAudit
+prove { when k == 0 grant <= 17, extra_cells <= 0, frames <= 1; } {
+  word count = min(k, len(first) / 2);
+  if count == 0 {
+    second { commit(0, 0); }
+    match second {
+      ok { wrap ParcelAudit.Ready; }
+      short { wrap ParcelAudit.Short; }
+    }
+  } else {
+    // Acquire two work arrays and run the four-array audit.
+    …
+  }
+}
+```
+
+**Reading a length.** Use `len(self)` on an array or follow the current product with `len(first)`, `len(second)` or a longer path such as `len(first.second)`. The path ends at a visible array. Only an authorized match can open a named alternative. The value is the initialized length when the statement runs. Later changes to the array leave the word unchanged.
+
+**Binding and testing.** A local word lasts for the rest of its block. It can be passed into calls and used in nested blocks. There is no shadowing or assignment. The binding costs one step plus the expression. Each literal, word read and length costs one, a minimum adds one and division by a positive literal adds two. The local lives with immutable arguments in the abstract frame. An `if` costs one step, compares a word operand to zero, and requires an `else` with the same output type. Only the chosen arm runs.
+
+[Count compilation](../V/LinearCount.lean) uses exact natural intermediates. A word argument or a literal within word range supplies a ceiling. Division preserves a ceiling and either side of `min` can supply one. A bare length has no word bound in the abstract machine. For a saturating conversion write `min(4294967295, len(self))`. When the compiler cannot derive a ceiling it rejects the binding.
+
+**Writing a prefix.** On a single array, `commit(a, b)` takes one or more word operands and returns `patch`. Its `short` exit costs two and changes nothing, even if unused capacity would suffice. Its `ok` exit costs two plus two per field, preserving the suffix, length and capacity. The [proof](../V/LinearPatch.lean) shares the cursor's field writer. In the example, dispatch, binding, test, focus, two stores with their reads and length check, match and wrap cost `1 + 6 + 1 + 1 + 6 + 1 + 1 = 17`. A short report takes 13.
+
+**Acquiring temporary storage.** A `scratch` block with input `A` tries to acquire one cell for an empty array header. The attempt costs one step. Its success arm starts with `(array, A)` and must return `(array, B)`. The scope spends one step to release the leading array and returns `B`. When no header fits, the mandatory `else` arm runs directly from `A` to `B`. A subsequent allocation refusal inside the block is handled inside that block. Insufficient steps fail the gate, including at cleanup. Neither a local binding nor a scratch block opens a dispatch frame.
+
+```v
+own fn replaceIfPossible(array) returns array {
+  scratch {
+    reorder (fresh, old) to (old, fresh);
+  } else {}
+}
+```
+
+This example releases the old array and returns the new one. The [retained storage check](ResourceFlow.md#which-cells-survive-a-scratch-scope) accounts for the returned component. A grown replacement can escape the scope. The type checks the position and ownership of the array being released. It does not enforce allocation identity. In the parcel library `restoreScratch` puts the two work arrays back in reverse acquisition order. A second header refusal still releases the first. Header and selector refusals use the corresponding `LowFull` or `HighFull` exit. Both preserve the report.
+
+The [trace](../examples/library/parcel-audit.out) starts the call with 12 live cells, reaches 20 and returns to 12. Its 9,465-step grant covers 1,096 steps of heap work and returns 8,369 at settlement. The [tests](../tests/parcel_audit.py) also load the seven weights at exact capacity, reducing peak cells to 19. With a positive limit and a singleton input, execution takes the empty path. Frame admission may still require five frames because it uses only input tags and word facts before reading the length.
+
+### Nested calls through a contract
+
+An ownership function can `borrow` a capped stream using the public name. The [recording library](../examples/library/contract-log.vlib) imports a concrete implementation and publishes its price in the same file. The linker checks the contract before compiling the ownership functions.
+
+```v
+own fn recordAttempt(array, array, word limit) returns loan {
+  borrow appendLog(limit, 1);
+}
+
+contract fn appendLog(mut array log, array samples, word limit, word weight)
+  steps at_most 18*n + 3 frames 2 append capped limit on full steps at_most 3 = record_samples;
+```
+
+In the [client](../examples/library/contract-log.v), `recordBatch` calls `recordAttempt` twice. The first call refuses a four-word allocation. Its public grant is 75 body steps, of which at least 72 return. The second call uses that refund to try a two-word log. The price of the retry includes the first refusal's debit. It needs the full second grant before entry.
+
+| Nine-cell run | Steps admitted | Steps spent | Returned at settlement |
+| --- | ---: | ---: | ---: |
+| `recordBatch` with the original provider | 90 | 53 | 37 |
+| `recordBatch` without the zero-limit check | 90 | 51 | 39 |
+| `recordBatch` with a slower overflow calculation | 90 | 57 | 33 |
+
+The 13 setup steps and four cleanup steps bring the pool budget to 107. All three implementations return the log `[80, 20]` with all three input samples intact. A client with only 106 fails at the last drop. Increasing the published refusal cap to four also breaks the 107-step client, even with unchanged code behind the contract. [Recorded trace](../examples/library/contract-log.out) · [Provider swap and boundary tests](../tests/nested.py)
+
+[Ownership receipts](../V/Owned.lean) keep the preflight debit in `work`, the guaranteed refund in `give` and the additional saving in `extra`. A continuation's gate sees only `give`. The extra savings add across sequential and paired calls. Dispatch, matching and focusing keep the savings with the active receipt. The [pool transfer](../V/LinearTransfer.lean) reports the actual amounts at settlement.
+
+```text
+need(f then g) = need(f) + max(0, need(g) - give(f))
+spent          = work - extra
+returned       = give + extra
+held(input) + need = held(output) + spent + returned
+```
+
+[Lean proves](../V/NestedSubstitution.lean) that for a fixed entry, changing the provider preserves the gate error or the loan's public exit, grant, guaranteed refund, debit, frame count, final capacity and peak. A later call that depends on the exact output length or contents may still behave differently. The contract bounds the length and makes no promises about the values written.
+
+### Quadratic time after growth
+
+The [ranking library](../examples/library/ranked.vlib) uses two [public selectors](../examples/library/shortlist.vlib) with the same body grant, `77*n*n + 113*n + 7`. The input size `n` sums initialized lengths. A refusal spends at most three body steps and preserves both inputs. Only refusal reaches the second selector, so the [inferred grant](../examples/library/ranked.v) includes one quadratic term plus the retry overhead.
+
+```text
+rankJobs grant <= 77*capacity*capacity + 113*capacity + 19
+both refused net debit <= 15
+```
+
+The general bound uses the incoming ownership footprint minus one. Concrete preflight still uses the helper's length price or the stream's reservation plan. Four jobs and an empty report give `n = 4`, so each selector needs 1,691 body steps at entry. The compact retry needs 1,703 in total. The [heap trace](../examples/library/ranked.out) spends 190 of these. With insertion the same operation spends 160. Both callers must still fund the published grant.
+
+The [forecast library](../examples/library/forecast.vlib) first reserves and fills `count` jobs. Let `c` be the incoming footprint minus one. Keeping the two growth policies separate gives selector size bounds of `2*c` and `c + count`. The checker takes the maximum of the resulting prices. Both fit the following single polynomial. The second clause specializes the calculation to two additional jobs.
+
+```v
+prove {
+  grant <= 308*capacity*capacity + 154*count*capacity + 77*count*count + 227*capacity + 114*count + 17;
+  when count == 2 grant <= 308*capacity*capacity + 422*capacity + 553;
+}
+```
+
+The earlier analysis combined both policies before squaring, using `2*c + count`. The mixed coefficient fell from 308 to 154 when the alternatives were kept separate. The [regression](../tests/ranked.py) checks both the old and new caps and requires rejection when the new mixed coefficient drops to 153. For two additional jobs, the linear coefficient falls from 843 to 422. These thresholds describe the current coefficient comparison. In the [example](../examples/library/forecast.v), `c = 3` and `count = 2`. The two size bounds are six and five. The actual selector receives four initialized words, so pool preflight uses a smaller grant.
+
+[Loan pricing](../V/LoanPrice.lean) uses `bits(n + k) ≤ n + k + 1` and keeps the resulting coefficients through degree two. [Substitution](../V/LinearTime.lean) replaces each variable in a product with an affine form. Capacity growth stays affine, so repeated calls keep the same maximum degree. [Like terms](../V/TimeTerms.lean) merge, including products in reversed order or with two arguments mapped to the same word. The [compactness test](../Workloads/Hints.lean) doubles a bound 256 times and checks that its six products remain six, then three after identifying two parameters. Costs above degree two are rejected at this boundary. An explicit cap cannot bypass the missing derivation.
+
+### Pricing independent components
+
+For adjacent `first` and `second` blocks in either order, each component uses only its share of the incoming capacity. If those shares are `x` and `y`, then `a*x + b*y ≤ max(a,b)*capacity`. The same argument applies to squares because `x*x + y*y ≤ (x+y)*(x+y)`, and to products of capacity with a shared parameter. Constants and products involving only word parameters still add. [The combined estimate](../V/PairPrice.lean) cuts the [stereo encoder](../examples/library/stereo-codec.vlib) from `18*capacity + 10` to `9*capacity + 10`. Repeating a scan of the same component gets no such discount.
+
+The [compiler](../V/LinearTogether.lean) keeps the earlier sequential estimate if it cannot establish that grant, peak, debit and growth are all no larger with the combined estimate. [Lean proves](../V/PairEquivalence.lean) that the combined execution gives the same receipt or error as the two focused operations for any budget check. Both focus steps remain charged, and the second action sees the first action's returned credits and remaining space.
+
+## Saving words across calls
+
+A library can define its own paused state. Here is the entire lifetime of a single stored word, from the [forward walk](../examples/library/word-walk.vlib).
+
+```v
+linear WordWalk { At(cell, array); Done(array); }
+
+own fn startWordWalk(array) returns WordWalk
+prove { grant <= 5, extra_cells <= 1, frames <= 1; } {
+  save 0;
+  wrap WordWalk.At;
+}
+
+own fn advanceWordWalk(WordWalk, word delta) returns WordWalk
+prove { grant <= 30, extra_cells <= 0, frames <= 2; } {
+  match {
+    At {
+      take position;
+      borrow addAtPosition(position, delta) into next;
+      if next == 0 { wrap WordWalk.Done; } else {
+        save next;
+        wrap WordWalk.At;
+      }
+    }
+    Done { wrap WordWalk.Done; }
+  }
+}
+
+own fn finishWordWalk(WordWalk) returns array
+prove { grant <= 2, extra_cells <= 0, frames <= 1; } {
+  match { At { take position; } Done {} }
+}
+```
+
+| Operation | Owner before and after | Fresh grant | Work | Change in held credits | Change in cells |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `save value;` | `A → (cell, A)` | 3 | 2 | +1 | +1 |
+| `take name;` | `(cell, A) → A` | 0 | 1 | −1 | −1 |
+
+These prices exclude surrounding calls and constructors. Saving reads one literal, parameter or local word and initializes one new cell. The third credit pays for consuming it. A missing cell fails pool preflight. There is no refusal branch on `save`. Use a local `word` for an intermediate expression. A stored word can travel independently in a product or inside a private constructor. A pool cannot drop it. Pair it with another owner to consume it.
+
+Taking the cell binds the exact word as an immutable local until the end of the current block. The checker prices uses of an unknown value with the full word range. The [receipt proof](../V/LinearSaved.lean) releases storage before pricing the rest of that block. For instance, two takes followed by two saves can run with zero free cells. The checker subtracts one from the constant part of each storage bound when possible. It conservatively forgets room tests when the owner changes.
+
+The walk starts at position zero. Its helper edits just the checked position and returns the next position on a hit. A miss returns zero. A command after the last edit can discover exhaustion. Finishing earlier consumes the cursor and keeps exactly the edits so far. The walk assumes a word can address the data. Incrementing the largest word wraps to the zero completion signal. The built-in walk below also has a refusal path on opening and uses a native position. For the [same two edits](../examples/library/word-walk.v), the library's advance costs up to 30 credits and two frames versus 11 credits and one frame in the built-in wrapper.
+
+[Segmented delta encoding](../examples/library/segmented-delta.vlib) saves both the position and the preceding original sample. A nonzero command resets the baseline before differencing the next sample. [Telemetry](../trials/06-telemetry/private/README.md) instead saves a pending value so it can mark the preceding slot without loading it again. Both policies live entirely in V. Their invariants are arguments about the library code checked against examples. The compiler proves resource coverage and checked access safety.
+
+## Resumable walks
+
+A `walk` owns one buffer and a position in its initialized range, including the end. The saved position occupies one extra cell and holds one cleanup credit. A paused walk occupies no task slot or call frame. It progresses only when its owner supplies a new call.
+
+```v
+own fn openStrip(array) returns opening { start; }
+own fn adjust(walk, word delta) returns progress {
+  advance level = level + delta;
+}
+own fn stopStrip(walk) returns array { cancel; }
+```
+
+The compiler supplies the `opening` and `progress` alternatives. Only their primitives can construct them. They must be matched before the caller can use the payload. The table gives primitive costs before dispatch, matches, focus or wrapping. Here `e` is the checked cost of the edit expression.
+
+| Operation and result | Grant | Work | Change in held credits | Change in live cells |
+| --- | ---: | ---: | ---: | ---: |
+| `start` succeeds with `ready(walk)` | 2 | 1 | +1 | +1 |
+| `start` returns `refused(array)` unchanged | 2 | 1 | 0 | 0 |
+| `advance` returns `yielded(walk)` | 4 + e | 4 + e | 0 | 0 |
+| `advance` at the end returns `done(array)` | 1 | 2 | −1 | −1 |
+| `cancel` returns the current array | 0 | 1 | −1 | −1 |
+
+Refusal returns one liquid credit. An advance tests the position, loads the word, evaluates the expression, stores the result and increments the position. Even the last edit yields. One further advance observes the end. Cancellation needs no spare storage or liquid credit at the primitive level. Calling a cleanup function and reaching its cancellation instruction still needs a grant.
+
+[Walk.advance_spec](../V/Walk.lean) proves that each edit decreases the remaining length by one. For a fixed edit, `Walk.prefix_spec` proves that cancelling after any number of edits returns exactly the mapped prefix and untouched suffix with capacity preserved. `Walk.complete` proves that a length-`n` buffer finishes after `n+1` advances, given a successful start. [Compiled steps](../V/LinearWalk.lean) reuse ordinary V word expressions. Edits may change between calls. Only the buffer, position and credit persist.
+
+The [lighting library](../examples/library/lights.vlib) packages two strips in one opaque value. Each can finish while its sibling remains paused. Its `powerOff` contract proves that eight liquid steps, two frames and zero extra cells suffice. The [trace](../examples/library/lights.out) shows nine steps spent with one still-active strip. Its held credit pays for the ninth step. [Tests](../tests/walk.py) check cancellation at every prefix for lengths zero through six and sixteen, as well as refusal, completion, wraparound and invalid resolution.
+
+## What does the caller have to supply?
+
+The checker prints the following inferred bounds. For the single buffers below, `c` is incoming capacity, including spare slots and excluding the header. A grant counts liquid credits supplied by the caller. Additional cells include temporary storage during copying.
+
+| Library call | Grant at most | Additional cells at most | Frames |
+| --- | ---: | ---: | ---: |
+| `begin(array, n)` | c + n + 6 | max(2c, c + n) | 1 |
+| `acquireThree(array)` | c + 10 | max(2c, c + 3) | 2 |
+| `commit(Ticket, x)` | 2 | 0 | 1 |
+| `abort(Ticket)` | 2 | 0 | 1 |
+
+Each dispatched call costs one step and occupies one frame. Each match or wrap costs one step. Tags and immutable word arguments occupy no separately metered cells. A successful reservation holds `n+1` credits for the primitive fill or cancellation. The call and match that reach that primitive still require liquid steps. On a ticket for three words, `abort` draws two liquid steps, spends three steps in total and returns three. The private balance falls from four to zero.
+
+[Compiled bodies](../V/Linear.lean) carry proofs that every returned receipt follows a permitted path and fits its bounds. Pool preflight specializes the flow with the incoming owner's tags and the concrete word arguments. For instance, `record` needs one frame on refusal and two when ready. The pool checks the liquid grant at each prefix, reusing refunds. A shortage of cells can select refusal. The [pool transfer](../V/LinearTransfer.lean) proves that the result replaces only the extracted owner and that simultaneous storage equals entry occupancy plus the receipt's peak. The [ledger](Resources.md) tracks all unspent private credits.
+
+## How control flow changes a price
+
+The [flow analysis](../V/LinearFlow.lean) pairs each resource estimate with a transformation of a partial tree of [constructor tags](../V/LinearPath.lean). A match removes a tag and a wrap adds one. A product carries both subtrees. Selecting one side leaves the sibling's observations intact, including nested tags. A permutation moves the observations with the owners. When known tags disagree, the compiler rules out the composition. [Product tests](../tests/focus.py) cover a nested match after reordering and an input pair that needs only one frame on the fast path. See [resource flow through sums and products](ResourceFlow.md) for the proof boundaries and limits.
+
+A caller can request the overall price with `v check`. The same report shows `from` rows for public input tags and `on` rows for public result tags. Private cases stay hidden. For example, the two exits of `begin(array, n)` at capacity `c` have these bounds.
+
+| Exit | Grant | Net debit | Peak extra cells | Retained growth | Frames |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ready | c + n + 6 | c + n + 6 | max(2c, c + n) | c + n | 1 |
+| Refused | max(c + n + 3, 5) | 5 | 0 | 0 | 1 |
+
+Net debit bounds the grant minus the refund. It includes newly held credits. For instance, a refused request at capacity one and count four may require eight credits to enter. After wrapping the refusal, at most five of those credits remain spent. A continuation can use the difference. Neither a peak nor a grant says how much is still tied up at return.
+
+For consecutive operations `f` and `g`, evaluate `g` at the incoming capacity plus the growth bound of `f`. Then apply the same [composition rule](../V/LinearEffect.lean) to each compatible pair of paths.
+
+```text
+grant  = max(f.grant, f.debit  + g.grant)
+debit  =     f.debit  + g.debit
+peak   = max(f.peak,  f.growth + g.peak)
+growth =     f.growth + g.growth
+frames = max(f.frames, g.frames)
+```
+
+Each call adds a dispatch step and one frame around the body. The [bound representation](../V/LinearUpper.lean) keeps maxima of quadratic time bounds and affine storage bounds and discards terms dominated at all nonnegative inputs. A sequence or branch that produces more than 16 paths or more than 16 terms for a single path's grant or peak falls back to one conservative bound. This implementation choice controls analysis cost and can lose correlations. The proof covers that fallback too.
+
+Paths also track whether a word is zero or positive and whether a reservation fits or is refused. When the room available to the owner stays the same, the checker can combine the reservation facts across calls. Substituting known words or identifying equal parameters can make two facts incompatible and remove a path. Focusing on one component keeps word tests and discards its room tests because different components can have different spare capacity. Each composed fact list retains up to 16 entries. Dropping facts can make a bound looser. [Path facts](../V/LinearFacts.lean)
+
+### Ownership proof clauses
+
+An `own fn` can put a `prove` block between its result type and body. A `when` guard equates one word parameter to a word literal (`when width == 0`) or to another word parameter (`when fallback == width`). An unguarded clause applies to every input. The linker checks each explicit cap independently for all matching inputs, including when nobody calls the function. The function still accepts all its ordinary inputs, and the clauses add no runtime assertions.
+
+For example, `prove { when count == 0 infer; }` publishes the inferred price for the zero case. The [padding function](../examples/library/padding.v) needs three frames in general because its refusal arm can call a marker helper. Zero always fits, so the specialized price needs two frames. Pool preflight uses the known count and tags even when the function has no `prove` block. [Padding trace](../examples/library/padding.out)
+
+Explicit caps can check `grant`, `extra_cells`, and `frames`, including dispatch. Both caps support natural literals, entry `capacity`, word parameters, addition and scaling by literals. A grant can also multiply two affine expressions. Extra-cell caps stay affine. A frame cap is a natural literal. After substituting the guard, the checker requires the cap's coefficients to dominate those of each inferred term. This conservative comparison can reject a valid cap. [Cap checker](../V/LinearHint.lean)
+
+The [routing client](../examples/library/ticket-routing.v) uses one equality for every possible request size.
+
+```text
+own fn routeAndWrite(array, word width, word fallback, word value) returns array
+prove { when fallback == width grant <= capacity + fallback + 18; } {
+  call route(width);
+  call forward();
+  call write(fallback, value);
+}
+```
+
+A refused request leaves the owner unchanged. An equal retry must also fail. At capacity zero and widths five and five, the general grant bound is 26, the declared ceiling is 23 and the inferred bound for this case is 20. The [call](../examples/library/ticket-routing.out) needs 20 credits, spends 18 and returns two. Removing the equality makes the ceiling invalid. For example, capacity one and widths five and two need 24 credits and the ceiling would allow only 21.
+
+### Retry experiment
+
+The [retry client](../examples/library/tickets-retry.v) needs a second reservation only if the first one leaves the array unchanged. Its old price allowed growth on both requests and charged both full grants. The new price uses the refusal's zero growth and five-step net debit for the retry. Let `w` be the requested width.
+
+| Measure | Previous bound | Flow bound | At c = 1, w = 4 |
+| --- | --- | --- | --- |
+| Grant | 4c + 2w + 18 | max(c + 17, c + w + 10) | 30 → 18 |
+| Peak extra cells | 8c + 3w + 1 | max(2c, c + w, c + 1) | 21 → 5 |
+
+For width zero, the initial reservation always fits. For width one, the first refusal leaves the same room for another one-word request, which must also be refused. The retry client checks explicit caps for both cases and a grant and frame cap for all inputs. The [example trace](../examples/library/tickets-retry.out) shows a 10-credit zero call and a 13-credit one-word call with ballast occupying the spare cell. The five-cell peak in the table requires enough room for the full request. The maxima can come from different paths.
+
+The [regression sweep](../Workloads/Flow.lean) varies starting capacity from zero through six, width from zero through ten, initialized length from zero through capacity, and spare space from zero through one above the largest possible request. It checks 3,711 concrete executions and compares each price with the largest observed use for each of the 77 capacity and width pairs. The general bound is tight for 48 grants and 70 peaks. Specializing width zero and one makes the grant tight for 62 pairs and the peak tight for all 77. Pricing with concrete widths also reaches those counts. The safety proof applies to every input.
+
+All 15 remaining loose grants in the sweep occur at `2 ≤ w ≤ c`. A copy for either request would need exactly `2c` spare cells. If the first request fails, the marker can still fit in an existing slot, but it cannot trigger a successful copy. The current analysis charges for that copy. A useful next hint would relate the requested width to capacity and distinguish in-place success from growth.
+
+## Settlement and the next request
+
+The [settlement library](../examples/library/exchange.vlib) accepts two `Attempt` values from the [ticket library](../examples/library/tickets.vlib). It commits both if both succeeded, otherwise it aborts whichever succeeded. It cannot inspect the private representation of `Ticket`. Its public clause verifies a grant of at most nine steps, zero extra cells and two frames.
+
+The [funded example](../examples/library/settlement.v) acquires two tickets for 33 words each. The caller supplies exactly nine fresh credits to `settle` and delays the final two drop credits until afterward. Each input carries 34 credits. The [trace](../examples/library/settlement.out) spends 77 inside the call and returns no obligations. The [regression](../tests/settlement.py) withholds one fresh credit and checks that both check and trace reject dispatch.
+
+The more discriminating test starts with two single-word arrays and an eight-cell pool. The first reservation of two additional words grows its allocation from one to three. The second cannot fit the replacement alongside the old allocation. Cancellation preserves that first allocation.
+
+| Observation after settlement | [A acquired first](../examples/library/settlement-a.out) | [B acquired first](../examples/library/settlement-b.out) |
+| --- | --- | --- |
+| Initialized data | A = [9], B = [2] | A = [9], B = [2] |
+| Free steps, held steps | 76, 0 | 76, 0 |
+| Occupied cells | 6 | 6 |
+| Capacities of A and B | 3, 1 | 1, 3 |
+| Retry on A for two words | Succeeds in place | Refused |
+
+In the second run two pool cells are free, but a replacement for A needs three cells at once. Dropping B before retrying makes both orders succeed. This control separates the location of spare capacity from the total number of occupied cells.
+
+The [Lean results](../V/OwnerObservations.lean) characterize successful reservation by the available room of that particular buffer. They also prove a stronger postcondition for cancellation. If a reservation of `n` succeeds, cancel preserves the data and leaves at least `n` spare slots on the returned buffer. Every subsequent request of size `m ≤ n` on that unchanged buffer succeeds with no growth, zero extra cells and a primitive grant of `2 + m`, even with no unallocated cells. Wrapper and dispatch costs are separate.
+
+This theorem lives at the primitive level. A V author still cannot publish that postcondition on an opaque ticket or name the result component in a `prove` clause. A useful next contract would tie a minimum spare count to the returned owner and its exit. In this example the owner whose attempt was ready should retain that guarantee after abort. A permutation must move the guarantee with the owner. Filling the buffer consumes it. Summing the two spare counts would erase precisely the distinction the retry observes.
+
+## What the clients show
+
+In the [two-ticket trace](../examples/tickets.out), the two original arrays and pushes cost six steps. Both requests succeed. The older request finishes first, and the newer one is cancelled.
+
+| Pool call | Liquid grant | Work | Held across both owners afterwards | Refund |
+| --- | ---: | ---: | ---: | ---: |
+| `begin(a, 2)` | 9 | 6 | 3 | 0 |
+| `acquireThree(b)` | 11 | 7 | 7 | 0 |
+| `record(older, 5)` | 4 | 7 | 4 | 0 |
+| `rollback(newer)` | 4 | 5 | 0 | 3 |
+
+Four reads and two drops bring total work to 37 steps. Peak occupancy is ten cells and two frames. The final arrays are `[9, 5, 5]` and `[2]`. Cancellation preserves the second array's enlarged capacity of four.
+
+The retry client matches `Attempt` outside the library. It asks for a run, then tries to write a single zero marker on refusal. With one spare cell the zero-width call leaves `[9]`, and the one-word and four-word runs both refuse their initial request and their retry. Dropping the ballast makes two cells available. The next four-word run refuses its initial request, then writes the marker to produce `[9, 0]`. An empty destination with three spare cells takes the direct path and produces `[7, 7, 7]`. The public tag is enough to express the policy. The unchanged-on-refusal guarantee comes from the library implementation and its primitive semantics.
+
+The [routing client](../examples/library/ticket-routing.v) reverses the declaration order and renames both exits. It forwards the result unchanged to another handler. At capacity one with width five and fallback width two, the combined function infers a grant of 24. The [observed fallback](../examples/library/ticket-routing.out) uses all 24. A separate regression routes a nested three-way sum without any reservation. The local route needs two frames. The remote route would need three, but its input tag is unreachable from the local entry point.
+
+[Source-level tests](../Workloads/Linear.lean) compare the linked library against the original Lean actions over five input capacities, seven space allowances, two acquisition forms and two closing operations. They check contents, grants, credits, overlap, frames and the extra cost of a forwarding call. Negative cases cover private construction and matching, invalid joins, stale handles, double resolution, unfunded calls and stranded obligations.
+
+Two further regressions isolate the accounting rules.
+
+- A local ticket implementation reserves two words, immediately cancels and drops the array. The complete run spends nine steps. With nine supplied, cancellation has only one free step and requires two. With ten supplied, the refund arrives after the match and the program ends with one step left.
+- Forty nested types each offer two cases carrying the previous type. The checker shares their declarations and follows the active payload when measuring it. The client wraps and unwraps a single array in 84 steps including allocation, calls and disposal. Expanding every possible tag sequence would visit more than a trillion leaves.
+
+## The original Lean model
+
+
+An [action](../V/Owned.lean) transforms its entire input ownership context into its output context. A product represents simultaneous owners. A sum represents alternative exits. The sequential composition rule requires the entire output type to match the next input type. `first` and `second` lift an action over an untouched owner. They preserve its contents and keep its private credits unavailable to the other action. `branch` requires a continuation for each alternative.
+
+| Operation | Input | Output | Resource promise |
+| --- | --- | --- | --- |
+| `reserve n` | Buffer | Pending or original buffer | On success the reservation holds `n+1` credits. On refusal the original owner is returned and two credits are spent. |
+| `acquire n` | Buffer | Same alternatives | A separate call adds one dispatch step and one frame. |
+| `finish x` | Pending | Buffer | Append `n` copies of `x`. Spend all `n+1` held credits. |
+| `cancel` | Pending | Buffer | Preserve the initialized prefix and acquired capacity. Spend one credit and return `n`. |
+| `resolve x` or `release` | Pending or original buffer | Buffer | Finish or cancel the successful case. Pass the refused owner through unchanged. |
+
+The capacity policy is a library choice. If the spare slots suffice, the library keeps the existing allocation. Otherwise it requests the larger of twice the original capacity and the length plus `n`. The old allocation stays live during the copy. On success it charges one setup step and one per copied word. On refusal it copies nothing. Cancellation restores the original contents and retains any new capacity. A client requiring the old capacity on cancellation would need a different contract.
+
+Each receipt proves the following credit equation and an upper bound on live storage. The grant is the amount needed before the action. Returned credits become available to the next action.
+
+```text
+held(input) + need = held(output) + work + give
+need(f then g) = need(f) + max(0, need(g) - give(f))
+```
+
+`Action.settle` accepts only closed input and output types with zero held credits. It checks the grant and frame limit. Space is supplied separately, so a shortage can select the refusal path. The negative tests reject resolving a reservation twice, treating a transferred buffer as available again, and settling a program that might still own a reservation.
+
+### Two live reservations in the model
+
+The [Lean client](../Workloads/Ownership.lean) uses the primitives directly, omitting source-level tag operations, pool setup, reads and drops. Start with `[9]` and `[2]`, each at capacity one. Reserve two and three new words respectively. The two separate calls use one reusable frame. At the second resize, two additional slots from the first growth remain live and four new slots are acquired. Peak additional storage is six cells.
+
+| Step | Work | Credits held afterwards | Credits returned |
+| --- | ---: | ---: | ---: |
+| First acquisition | 3 | 3 | 0 |
+| Second acquisition | 3 | 7 | 0 |
+| Finish the first with 5 | 3 | 4 | 0 |
+| Cancel the second | 1 | 0 | 3 |
+
+A grant of 13 is sufficient. A grant of 12 fails even though final work is ten. The owners return as `[9,5,5]` at capacity three and `[2]` at capacity four. With five spare cells, the second request is refused and the first can still finish. The second buffer then has its original capacity one. The client also compares separate and inline acquisition over four capacities and six storage allowances.
+
+## Connection to the existing compiler
+
+[OwnerBridge.lean](../V/OwnerBridge.lean) uses the action library as an independent interpretation of this declaration.
+
+```text
+fn append(mut array b, word x) steps infer {
+  try reserve b else return;
+  push b x;
+  return;
+}
+```
+
+`compile_append` proves that the corresponding `ArrayFn` syntax tree compiles, and that the returned implementation agrees with the library for every buffer, word and amount of spare storage. Observations include refusal, all initialized words, final capacity, work, peak additional storage and nested frame depth. The explicit `return;` pays the final step. The two-stage model assigns that step to closing the reservation. The proof compares spending rather than the size of the grant. An up-front estimate can legitimately leave slack.
+
+`forward_equivalent` proves that removing the forwarding dispatch around any fixed fallible callee preserves its result, owner and scratch, saving one step and one frame. It assumes the same callee on each side. General equivalence of independently recompiled callees remains open.
+
+## Limits of the evidence
+
+V supports structural products, nominal alternatives and a suspended single-buffer walk. A walk saves a position at an element boundary. General continuations and direct access to private fields remain open. Owned functions can borrow concrete and contracted streams under the restrictions above. Their inferred time bounds must fit the quadratic ownership model. A report loan currently requires exactly two readers. A block can compute local counts, borrow a scalar and allocate scoped scratch arrays. An opaque owner can retain word cells across calls. Each cell must be consumed to read it. A library defines the policy for refusal and cancellation. In particular, it must decide whether completed edits or enlarged allocations should remain visible.
+
+The proofs cover compiled resource receipts and admitted pool transitions. Parsing, file visibility and the connection between source intent and compiled behavior rely on the checker and tests. The model excludes host memory, physical timing and scheduler progress. The printed bounds describe resource use, with no source-level clause yet for specifying or proving that a particular exit preserves every input word.
+
+The recording experiment used known providers and a client developed alongside the checker. A future blind trial should freeze a public contract and try an unseen retry client against two implementations. An unchanged refusal permits a safe retry. A partial write would require an explicit progress value or rollback. Compare the caller's decisions against the facts available in the published interface, and measure how much the remaining arithmetic uncertainty affects the storage bound.

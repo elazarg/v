@@ -1,0 +1,9 @@
+# First library trial
+
+This plan predates the task reveal. The selector is a separate Sol session without project history, instructed to avoid the repository and choose a useful versioned API over words and arrays. This is an agent-selected trial. No independent human evaluator is involved. One draw, no replacement on difficulty or failure.
+
+The evaluator is the main Codex session. Allow up to 30 minutes from reading the specification to sealing the translation. Stop earlier if complete or if all remaining operations have a documented language barrier. Use the frozen V CLI, V source and standard Python for fixture generation, invocation, trace parsing, validation and reporting. Use no implementation dependencies or host-side computation of results. Translate from the specification and public samples. Seal the V library and clients by digest before opening hidden inputs and reference answers. Keep first failures and distinguish rejected source from behavior mismatches. Do not tune the submitted translation on hidden cases.
+
+An operation must implement the specified domain including edge cases, be admitted, pass every reference case, meet the specified resource criteria and be usable through the shared source. Count missing operations and their cases in the denominators. Use two clients importing the same library. Check a deliberately insufficient resource grant for each admitted operation. Record the step contract, charged steps, frame commitment and peak cells separately. A frame reservation is an upper bound. A pool peak includes client setup and teardown. Report any tighter measurement limitations. Save the first report before adjusting the language, examples, or evaluation protocol.
+
+The baseline manifest is before.json, SHA-256 c00e1c23341586ba91c2bbcafb23d43f269003c539fc260c349b617f2244a15c. The CLI copy has SHA-256 dc84a743fecda82a02172feddb36ed640f88c8e2fdc104ceabec4ccc941e68f4. The pretrial build and test passed.

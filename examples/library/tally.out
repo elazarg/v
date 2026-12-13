@@ -1,0 +1,33 @@
+draw 192 | work=0 host=0 free=192 held=0 cells=0 slots=0 burned=0
+array home length=0 capacity=0 words=[] | work=1 host=0 free=191 held=0 cells=1 slots=0 burned=0
+push home 2 length=1 capacity=1 words=[2] | work=2 host=0 free=189 held=0 cells=2 slots=0 burned=0
+push home 4 length=2 capacity=2 words=[2, 4] | work=3 host=0 free=186 held=0 cells=3 during=4 slots=0 burned=0
+push home 7 length=3 capacity=4 words=[2, 4, 7] | work=4 host=0 free=182 held=0 cells=5 during=7 slots=0 burned=0
+array away length=0 capacity=0 words=[] | work=1 host=0 free=181 held=0 cells=6 slots=0 burned=0
+push away 6 length=1 capacity=1 words=[6] | work=2 host=0 free=179 held=0 cells=7 slots=0 burned=0
+push away 8 length=2 capacity=2 words=[6, 8] | work=3 host=0 free=176 held=0 cells=8 during=9 slots=0 burned=0
+array rules length=0 capacity=0 words=[] | work=1 host=0 free=175 held=0 cells=9 slots=0 burned=0
+push rules 4 length=1 capacity=1 words=[4] | work=2 host=0 free=173 held=0 cells=10 slots=0 burned=0
+array report length=0 capacity=0 words=[] | work=1 host=0 free=172 held=0 cells=11 slots=0 burned=0
+push report 0 length=1 capacity=1 words=[0] | work=2 host=0 free=170 held=0 cells=12 slots=0 burned=0
+push report 0 length=2 capacity=2 words=[0, 0] | work=3 host=0 free=167 held=0 cells=13 during=14 slots=0 burned=0
+push report 9001 length=3 capacity=4 words=[0, 0, 9001] | work=4 host=0 free=163 held=0 cells=15 during=17 slots=0 burned=0
+word status value=0 | work=2 host=0 free=161 held=0 cells=16 slots=0 burned=0
+call first(rules, 0) -> ok result=4 reserved=4 spent=4 returned=0 length=1 capacity=1 words=[4] | work=5 host=0 free=156 held=0 cells=16 slots=0 burned=0
+word minimum value=4 | work=1 host=0 free=155 held=0 cells=17 slots=0 burned=0
+if 4 == 0 -> false | work=2 host=0 free=153 held=0 cells=17 slots=0 burned=0
+call tally(report, home, away, 4, 0) -> ok reserved=102 spent=102 returned=0 length=3 capacity=4 words=[4, 25, 9001] reads=1 | work=104 host=0 free=49 held=0 cells=17 slots=0 burned=0
+set status value=1 | work=2 host=0 free=47 held=0 cells=17 slots=0 burned=0
+drop minimum value=4 | work=1 host=0 free=46 held=0 cells=16 slots=0 burned=0
+drop rules length=1 capacity=1 words=[4] | work=1 host=0 free=45 held=0 cells=14 slots=0 burned=0
+if 1 == 1 -> true | work=2 host=0 free=43 held=0 cells=14 slots=0 burned=0
+queue announcements | work=1 host=0 free=42 held=0 cells=15 slots=0 burned=0
+call first(report, 0) -> ok result=4 reserved=4 spent=4 returned=0 length=3 capacity=4 words=[4, 25, 9001] | work=5 host=0 free=37 held=0 cells=15 slots=0 burned=0
+push announcements 4 | work=1 host=0 free=34 held=2 cells=16 slots=0 burned=0
+pop announcements -> 4 | work=3 host=0 free=33 held=0 cells=15 slots=0 burned=0
+drop announcements returned=0 | work=1 host=0 free=32 held=0 cells=14 slots=0 burned=0
+drop status value=1 | work=1 host=0 free=31 held=0 cells=13 slots=0 burned=0
+drop report length=3 capacity=4 words=[4, 25, 9001] | work=1 host=0 free=30 held=0 cells=8 slots=0 burned=0
+drop home length=3 capacity=4 words=[2, 4, 7] | work=1 host=0 free=29 held=0 cells=3 slots=0 burned=0
+drop away length=2 capacity=2 words=[6, 8] | work=1 host=0 free=28 held=0 cells=0 slots=0 burned=0
+total host=0 free=28 work=164 burned=0

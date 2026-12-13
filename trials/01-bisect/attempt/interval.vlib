@@ -1,0 +1,9 @@
+use "bisect.vlib";
+
+fn closed_interval_count(mut array sorted_words, word lower, word upper) returns word steps infer {
+  let left = 0;
+  let right = 0;
+  call bisect_left(sorted_words, lower) into left;
+  call bisect_right(sorted_words, upper) into right;
+  return right - left;
+}

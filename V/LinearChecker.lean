@@ -1,0 +1,340 @@
+import V.LinearDistribute
+import V.LinearTogether
+import V.LinearWalk
+import V.LinearLoan
+import V.LinearStreamLoan
+import V.LinearCommit
+import V.LinearReorder
+import V.LinearCount
+import V.LinearBind
+import V.LinearScratch
+import V.LinearSaved
+import V.LinearRetention
+import V.LinearPatch
+import V.LoanPrice
+
+namespace V.Linear
+
+private structure Types where
+  ports : List Port := primitives
+  decls : List LinearType := []
+
+private def Types.lookup (ts : Types) (name : String) : Except String Port :=
+  match ts.ports.find? (·.name == name) with
+  | some p => .ok p
+  | none => .error s!"unknown linear type '{name}'"
+
+private def Types.resolveShape (ts : Types) : OwnShape → Except String Port
+  | .name name => ts.lookup name
+  | .pair left right => return .pair (← ts.resolveShape left) (← ts.resolveShape right)
+
+private def Types.checkAccess (ts : Types) (origin name : String) (matching : Bool) :
+    Except String Unit := do
+  if let some d := ts.decls.find? (·.name == name) then
+    unless d.origin == origin || (matching && d.publicCases) do
+      throw s!"constructors of '{name}' are private to its defining module"
+
+private def elaborateTypes (decls : List LinearType) : Except String Types := do
+  let mut ts : Types := {}
+  for d in decls do
+    if ts.ports.any (·.name == d.name) then throw s!"duplicate linear type '{d.name}'"
+    if d.cases.isEmpty then throw s!"linear type '{d.name}' has no constructors"
+    unless (d.cases.map Prod.fst).Nodup do throw s!"duplicate constructor in '{d.name}'"
+    let mut row := Port.void
+    for (tag, name) in d.cases.reverse do
+      row := .choice d.name tag (← ts.resolveShape name) row
+    ts := ⟨row :: ts.ports, d :: ts.decls⟩
+  return ts
+
+private def arguments (name : String) (arity : Nat) (args : List α) :
+    Except String (Vector α arity) := do
+  if h : args.toArray.size = arity then return ⟨args.toArray, h⟩
+  else throw s!"'{name}' expects {arity} word arguments, got {args.length}"
+
+private def target (fs : List Function) (name : String) : Except String Function := do
+  let some f := fs.find? (·.decl.name == name) | throw s!"unknown ownership function '{name}'"
+  return f
+
+def resolve (fs : List Function) (name : String) (args : List Nat) :
+    Except String ((f : Function) × Vector Word f.decl.params.length) := do
+  let f ← target fs name
+  return ⟨f, ← arguments name f.decl.params.length (← args.mapM Operand.literal)⟩
+
+private def expect (actual expected : Port) : Except String (PLift (actual = expected)) :=
+  if h : actual = expected then .ok ⟨h⟩
+  else .error s!"expected '{expected.name}', found '{actual.name}'"
+
+private def inject (k : Nat) (a : Port) (tag : String) : (p : Port) → Except String (Body k a p)
+  | .choice _ label b rest => do
+    if tag == label then
+      let ⟨eq⟩ ← expect a b
+      return eq.symm ▸ Code.left
+    return (← inject k a tag rest).seq Code.right
+  | _ => .error s!"unknown constructor '{tag}'"
+
+private def payload (tag : String) : Port → Except String Port
+  | .choice _ name a rest => if tag == name then .ok a else payload tag rest
+  | _ => .error s!"unexpected match arm '{tag}'"
+
+private structure Arm (k : Nat) where
+  tag : String
+  input : Port
+  output : Port
+  body : Body k input output
+
+/-- Assemble alternatives in declaration order. Each branch receives only
+    its own payload, and the join requires a common nominal result. -/
+private def dispatch (arms : List (Arm k)) (out : Port) :
+    (p : Port) → Except String (Body k p out)
+  | .choice _ label a rest => do
+    let some arm := arms.find? (·.tag == label) | throw s!"missing match arm '{label}'"
+    let ⟨hin⟩ ← expect arm.input a
+    let ⟨hout⟩ ← expect arm.output out
+    let body : Body k a out := hin ▸ hout ▸ arm.body
+    return Code.branch body (← dispatch arms out rest)
+  | .void => .ok Code.absurd
+  | _ => .error "expected a sum type"
+
+private abbrev Result (k : Nat) (a : Port) := (b : Port) × Body k a b
+
+/-- A side match distributes the sibling into every arm. The selected
+    type still controls visibility, even under several layers of pairs. -/
+private def prepareMatch (ts : Types) (origin : String) (k : Nat) (a : Port)
+    (side : Option Bool) : Except String (Result k a) := do
+  match side, h : a with
+  | none, p =>
+    ts.checkAccess origin p.name true
+    return ⟨p, h.symm ▸ (Code.skip : Body k p p)⟩
+  | some false, .pair left right =>
+    ts.checkAccess origin left.name true
+    let step ← Code.distributeFirst (k := k) left right
+    return ⟨left.distribute right false, h.symm ▸ step⟩
+  | some true, .pair left right =>
+    ts.checkAccess origin right.name true
+    let step ← Code.distributeSecond (k := k) right left
+    return ⟨right.distribute left true, h.symm ▸ step⟩
+  | some _, _ => throw "a side match requires a pair of owners"
+
+private def loanOperands (params : List String) (name : String) (args : List OwnArg)
+    (arity : Nat) : Except String (Vector (Operand params.length) arity) := do
+  arguments name arity (← args.mapM (Operand.compile params))
+
+private def priceLoan (k : Nat) (name : String) (c : Cost) :=
+  (loanPrice k c).mapError fun msg => s!"borrowing '{name}': {msg}"
+
+/-- Array bodies are linked first. This one-way dependency lets a loan
+    call a local helper without allowing a callback into an owned context. -/
+private def loan (arrays : Borrow.Table) (a : Port) (params : List String) (name : String)
+    (args : List OwnArg) : Except String (Result params.length a) := do
+  let operands := loanOperands params name args
+  let priceFor := priceLoan params.length name
+  if let some g := arrays.functions.find? (·.decl.name == name) then
+    let ⟨eq⟩ ← expect a .array
+    let words ← operands g.decl.params.length
+    let .fixed p := g.impl
+      | throw s!"borrow requires a fixed-length array helper, '{name}' may grow"
+    let ⟨price, sound⟩ ← priceFor p.bound
+    return ⟨.array, eq.symm ▸ Code.borrowFixed p words price sound⟩
+  let some g := arrays.streams.find? (·.decl.name == name)
+    | throw s!"unknown array function '{name}'"
+  if let some cert := g.commit then
+    unless g.decl.inputs.length == 2 do throw s!"commit '{name}' requires two readers"
+    let ⟨eq⟩ ← expect a reportInput
+    let words ← operands g.decl.params.length
+    let ⟨price, sound⟩ ← priceFor g.bound
+    return ⟨commitResult, eq.symm ▸ Code.borrowCommit g cert words price sound⟩
+  unless g.decl.inputs.length == 1 do
+    throw s!"borrowing '{name}' requires one shared input or an unguarded two-reader cursor ending in commit"
+  let ⟨eq⟩ ← expect a (.pair .array .array)
+  let words ← operands g.decl.params.length
+  let checked : { cert // g.admission = some cert } ← match h : g.admission with
+    | some cert => pure ⟨cert, h⟩
+    | none => throw s!"borrowing '{name}' requires a single preallocation before edits"
+  if form : g.markers = 0 ∧ g.emits = [1] then
+    let ⟨price, sound⟩ ← priceFor g.bound
+    let code := Code.borrowStream g checked.val checked.property form.1 form.2 words price sound
+    return ⟨loanResult, eq.symm ▸ code⟩
+  throw s!"borrowing '{name}' requires at most one new word per input and no extra output"
+
+private def checkLocalWord (params : List String) (name : String) : Except String Unit := do
+  if params.contains name then throw s!"duplicate word '{name}'"
+
+/-- Consecutive opposite focuses have disjoint inputs. Normalize their
+    roles, never their execution order. Both focus ticks remain charged. -/
+private def consecutive (x y : Port) (reverse : Bool)
+    (first : Result k (if reverse then y else x))
+    (second : Result k (if reverse then x else y)) : Result k (.pair x y) := by
+  cases reverse
+  · exact ⟨.pair first.1 second.1, Code.together (first.2.charge 0) (second.2.charge 0)⟩
+  · let pair := Code.together (first.2.charge 0) (second.2.charge 0)
+    exact ⟨.pair second.1 first.1, Code.swap.seq (pair.seq Code.swap)⟩
+
+/-- Track which locals will lose their bound at scope exit. This guides
+    selection between proven upper bounds, never the runtime calculation. -/
+private structure Scope where
+  origin : String
+  params : List String
+  fullRange : Fin params.length → Bool
+
+private def Scope.uninformative (f : Scope) : Operand f.params.length → Bool
+  | .lit w => w.val == radix - 1
+  | .param i => f.fullRange i
+
+private def Scope.bind (f : Scope) (name : String) (wide : Bool) : Scope :=
+  ⟨f.origin, name :: f.params, Fin.cases wide f.fullRange⟩
+
+private def compileBlock (arrays : Borrow.Table) (ts : Types) (fs : List Function) (f : Scope)
+    (a : Port) (body : List OwnStmt) : Except String (Result f.params.length a) := do
+  if let .focus right leftBlock :: .focus other rightBlock :: rest := body then
+    if right != other then
+      match eq : a with
+      | .pair x y =>
+        let l ← compileBlock arrays ts fs f (if right then y else x) leftBlock
+        let r ← compileBlock arrays ts fs f (if right then x else y) rightBlock
+        let ⟨b, step⟩ := consecutive x y right l r
+        let ⟨c, tail⟩ ← compileBlock arrays ts fs f b rest
+        return ⟨c, eq.symm ▸ step.seq tail⟩
+      | _ => throw "first and second require a pair of owners"
+  let stmt :: tail := body | return ⟨a, Code.skip⟩
+  let finish (first : Result f.params.length a) : Except String (Result f.params.length a) := do
+    let ⟨b, step⟩ := first
+    let ⟨c, rest⟩ ← compileBlock arrays ts fs f b tail
+    return ⟨c, step.seq rest⟩
+  match stmt with
+    | .save value =>
+      finish ⟨.pair .cell a, Code.save (← Operand.compile f.params value)⟩
+    | .take name =>
+      checkLocalWord f.params name
+      match h : a with
+      | .pair .cell inner =>
+        let ⟨dest, code⟩ ← compileBlock arrays ts fs (f.bind name true) inner tail
+        return ⟨dest, h.symm ▸ Code.takeWord code⟩
+      | _ => throw "take requires a leading cell paired with an owner"
+    | .word name expr =>
+      checkLocalWord f.params name
+      let value ← LocalWord.compile f.params a expr f.uninformative
+      let inner := f.bind name (f.uninformative value.cap)
+      let ⟨b, code⟩ ← compileBlock arrays ts fs inner a tail
+      return ⟨b, Code.bindWord value.read value.cap value.bound (expr.cost + 1) code⟩
+    | .ifZero arg yes no =>
+      let op ← Operand.compile f.params arg
+      let ⟨b, l⟩ ← compileBlock arrays ts fs f a yes
+      let ⟨c, r⟩ ← compileBlock arrays ts fs f a no
+      let ⟨eq⟩ ← expect c b
+      finish ⟨b, Code.ifZero op l (eq ▸ r)⟩
+    | .scratch block refused =>
+      let ⟨b, fallback⟩ ← compileBlock arrays ts fs f a refused
+      let ⟨c, code⟩ ← compileBlock arrays ts fs f (.pair .array a) block
+      let ⟨eq⟩ ← expect c (.pair .array b)
+      finish ⟨b, Code.reclaim (Code.scratch (eq ▸ code) fallback)⟩
+    | .commit values =>
+      let ⟨eq⟩ ← expect a .array
+      if values.isEmpty then throw "commit requires at least one field"
+      let args ← values.mapM (Operand.compile f.params)
+      finish ⟨patchResult, eq.symm ▸ Code.patch args⟩
+    | .start => do
+      let ⟨eq⟩ ← expect a .array
+      finish ⟨opening, eq.symm ▸ Code.start⟩
+    | .advance item edit => do
+      let ⟨eq⟩ ← expect a .walk
+      let formula ← compileEdit f.params item edit
+      finish ⟨progress, eq.symm ▸ Code.advance formula⟩
+    | .reserve n => do
+      let ⟨eq⟩ ← expect a .array
+      finish ⟨reservation, eq.symm ▸ Code.reserve (← Operand.compile f.params n)⟩
+    | .fill x => do
+      let ⟨eq⟩ ← expect a .pending
+      finish ⟨.array, eq.symm ▸ Code.fill (← Operand.compile f.params x)⟩
+    | .cancel => do
+      if eq : a = .walk then
+        finish ⟨.array, eq.symm ▸ Code.cancelWalk⟩
+      else
+        let ⟨eq⟩ ← expect a .pending
+        finish ⟨.array, eq.symm ▸ Code.cancel⟩
+    | .wrap name tag => do
+      let p ← ts.lookup name
+      ts.checkAccess f.origin name false
+      if name == "reservation" then throw "use reserve to construct a reservation"
+      if name == "opening" then throw "use start to construct an opening"
+      if name == "progress" then throw "use advance to construct progress"
+      if name == "loan" then throw "use borrow to construct a loan"
+      if name == "commit" then throw "use borrow to construct a commit"
+      if name == "patch" then throw "use commit(...) to construct a patch"
+      finish ⟨p, (← inject f.params.length a tag p).charge 0⟩
+    | .reorder source target => do
+      let ⟨out, code⟩ ← Code.reorder f.params.length a source target
+      finish ⟨out, code.charge 0⟩
+    | .borrow name args => loan arrays a f.params name args >>= finish
+    | .borrowInto name args dest => do
+      checkLocalWord f.params dest
+      let some g := arrays.functions.find? (·.decl.name == name) | do
+        if arrays.streams.any (·.decl.name == name) then
+          throw s!"borrow into requires a fixed-length array helper, '{name}' is a stream helper"
+        throw s!"unknown array function '{name}'"
+      let .fixed p := g.impl
+        | throw s!"borrow into requires a fixed-length array helper, '{name}' may grow"
+      let p : Borrow.Tail g.decl.params.length false true ←
+        if returns : g.decl.returnsWord = true then pure (returns ▸ p)
+        else throw s!"borrow into requires 'returns word', '{name}' does not return a word"
+      let ⟨eq⟩ ← expect a .array
+      let words ← loanOperands f.params name args g.decl.params.length
+      let ⟨price, sound⟩ ← priceLoan f.params.length name p.bound
+      let inner := f.bind dest true
+      let ⟨b, code⟩ ← compileBlock arrays ts fs inner .array tail
+      return ⟨b, eq.symm ▸ Code.borrowFixedInto p words price sound code⟩
+    | .call name args => do
+      let g ← target fs name
+      let ⟨eq⟩ ← expect a g.input
+      let getters ← arguments name g.decl.params.length (← args.mapM (Operand.compile f.params))
+      let code : Body f.params.length g.input g.output :=
+        g.body.call getters
+      finish ⟨g.output, eq.symm ▸ code⟩
+    | .focus right block => do
+      match eq : a with
+      | .pair x y =>
+        if right then
+          let ⟨out, code⟩ ← compileBlock arrays ts fs f y block
+          finish ⟨.pair x out, eq.symm ▸ (Code.second (c := x) code).charge 0⟩
+        else
+          let ⟨out, code⟩ ← compileBlock arrays ts fs f x block
+          finish ⟨.pair out y, eq.symm ▸ (Code.first (c := y) code).charge 0⟩
+      | _ => throw "first and second require a pair of owners"
+    | .cases side arms => do
+      let ⟨row, prepare⟩ ← prepareMatch ts f.origin f.params.length a side
+      unless (arms.map Prod.fst).Nodup do throw "duplicate match arm"
+      let mut compiled := []
+      for _h : arm in arms do
+        let input ← payload arm.1 row
+        let ⟨output, code⟩ ← compileBlock arrays ts fs f input arm.2
+        compiled := (Arm.mk arm.1 input output code) :: compiled
+      let top :: _ := compiled | throw "empty match"
+      finish ⟨top.output, (prepare.seq (← dispatch compiled top.output row)).charge 0⟩
+termination_by sizeOf body
+decreasing_by
+  all_goals first | (simp; omega) | skip
+  · have := List.sizeOf_lt_of_mem _h
+    cases arm
+    simp_all
+    omega
+
+private def elaborate (arrays : Borrow.Table) (ts : Types) (fs : List Function) (f : OwnFn) : Except String Function := do
+  unless f.params.Nodup do throw "duplicate word parameter"
+  let a ← ts.resolveShape f.input
+  let b ← ts.resolveShape f.output
+  let ⟨result, code⟩ ← compileBlock arrays ts fs ⟨f.origin, f.params, fun _ => false⟩ a f.body
+  let ⟨eq⟩ ← expect result b
+  let body : Body f.params.length a b := eq ▸ code
+  let certificates ← Certificate.checkAll f.params (body.flow.charge 1) f.hints
+  return ⟨f, a, b, body, certificates⟩
+
+def compile (types : List LinearType) (owners : List OwnFn) (arrays : Borrow.Table := {}) :
+    Except String (List Function) := do
+  let ts ← elaborateTypes types
+  unless (owners.map OwnFn.name).Nodup do throw "duplicate ownership function"
+  let mut fs := []
+  for f in owners do
+    let impl ← (elaborate arrays ts fs f).mapError fun msg => s!"in {f.name}: {msg}"
+    fs := impl :: fs
+  return fs.reverse
+
+end V.Linear

@@ -1,0 +1,21 @@
+draw 65 | work=0 host=0 free=65 held=0 cells=0 slots=0 burned=0
+array readings length=0 capacity=0 words=[] | work=1 host=0 free=64 held=0 cells=1 slots=0 burned=0
+push readings 8 length=1 capacity=1 words=[8] | work=2 host=0 free=62 held=0 cells=2 slots=0 burned=0
+push readings 4294967295 length=2 capacity=2 words=[8, 4294967295] | work=3 host=0 free=59 held=0 cells=3 during=4 slots=0 burned=0
+push readings 3 length=3 capacity=4 words=[8, 4294967295, 3] | work=4 host=0 free=55 held=0 cells=5 during=7 slots=0 burned=0
+array outbound length=0 capacity=0 words=[] | work=1 host=0 free=54 held=0 cells=6 slots=0 burned=0
+push outbound 40 length=1 capacity=1 words=[40] | work=2 host=0 free=52 held=0 cells=7 slots=0 burned=0
+array acknowledged length=0 capacity=0 words=[] | work=1 host=0 free=51 held=0 cells=8 slots=0 burned=0
+push acknowledged 5 length=1 capacity=1 words=[5] | work=2 host=0 free=49 held=0 cells=9 slots=0 burned=0
+push acknowledged 9 length=2 capacity=2 words=[5, 9] | work=3 host=0 free=46 held=0 cells=10 during=11 slots=0 burned=0
+word offset value=2 | work=2 host=0 free=44 held=0 cells=11 slots=0 burned=0
+call relaySamples((outbound, readings), 2) -> result loan need=27 spent=5 returned=22 held=0 reads=1 | work=6 host=0 free=38 held=0 cells=11 slots=0 burned=0
+call collectRelay(result) -> (outbound, readings) (array, array) need=2 spent=2 returned=0 held=0 | work=2 host=0 free=36 held=0 cells=11 slots=0 burned=0
+drop acknowledged length=2 capacity=2 words=[5, 9] | work=1 host=0 free=35 held=0 cells=8 slots=0 burned=0
+if 1 == 1 -> true | work=2 host=0 free=33 held=0 cells=8 slots=0 burned=0
+call relaySamples((outbound, readings), 2) -> result loan need=27 spent=27 returned=0 held=0 reads=1 | work=28 host=0 free=5 held=0 cells=11 during=12 slots=0 burned=0
+call collectRelay(result) -> (outbound, readings) (array, array) need=2 spent=2 returned=0 held=0 | work=2 host=0 free=3 held=0 cells=11 slots=0 burned=0
+drop offset value=2 | work=1 host=0 free=2 held=0 cells=10 slots=0 burned=0
+drop outbound length=4 capacity=4 words=[40, 10, 1, 5] | work=1 host=0 free=1 held=0 cells=5 slots=0 burned=0
+drop readings length=3 capacity=4 words=[8, 4294967295, 3] | work=1 host=0 free=0 held=0 cells=0 slots=0 burned=0
+total host=0 free=0 work=65 burned=0

@@ -1,0 +1,120 @@
+import V.IndexProof
+import V.Borrow
+
+namespace V.Borrow.Indexed
+
+/-- Only the initialized prefix is visible. Neither stores nor swaps can
+    invalidate a checked index or change the length of the loan. -/
+structure State (k n : Nat) where
+  data : Vector Word n
+  vars : Vector Word k
+
+/-- Straight-line instructions share one semantics for a counted cursor
+    and the scoped addresses of a data-dependent descent. -/
+structure Action (k : Nat) (scope : Nat → Type) where
+  cost : Nat
+  run : {n : Nat} → scope n → State k n → State k n
+
+namespace Action
+
+variable {k : Nat} {scope : Nat → Type}
+
+def skip : Action k scope := ⟨0, fun _ s => s⟩
+
+def seq (a b : Action k scope) : Action k scope :=
+  ⟨a.cost + b.cost, fun i s => b.run i (a.run i s)⟩
+
+def load (a : Location scope) (dest : Fin k) : Action k scope :=
+  ⟨a.cost + 1, fun i s =>
+    { s with vars := s.vars.set dest.val s.data[a.read i] dest.isLt }⟩
+
+def store (a : Location scope) (value : Vector Word k → Word) (cost : Nat) : Action k scope :=
+  ⟨a.cost + cost + 1, fun i s =>
+    let j := a.read i
+    { s with data := s.data.set j.val (value s.vars) j.isLt }⟩
+
+def swap (a b : Location scope) : Action k scope :=
+  ⟨a.cost + b.cost + 4, fun i s =>
+    let j := a.read i
+    let l := b.read i
+    { s with data := s.data.swap j.val l.val j.isLt l.isLt }⟩
+
+def assign (dest : Fin k) (value : Vector Word k → Word) (cost : Nat) : Action k scope :=
+  ⟨cost + 1, fun _ s => { s with vars := s.vars.set dest.val (value s.vars) dest.isLt }⟩
+
+end Action
+
+abbrev Block (k d : Nat) := Action k (fun n => Fin (n / d))
+
+namespace Block
+
+variable {k d n : Nat}
+
+/-- Count down the unvisited suffix while exposing an increasing cursor.
+    Each iteration pays for the successful test and the advance. -/
+def go (body : Block k d) (s : State k n) (work : Nat) :
+    (left : Nat) → left ≤ n / d → State k n × Nat
+  | 0, _ => (s, work + 1)
+  | left + 1, h =>
+    let i : Fin (n / d) := ⟨n / d - (left + 1), by omega⟩
+    go body (body.run i s) (work + (body.cost + 2)) left (by omega)
+
+private theorem go_work (body : Block k d) (s : State k n) (work left : Nat) (h : left ≤ n / d) :
+    (go body s work left h).2 = work + 1 + left * (body.cost + 2) := by
+  induction left generalizing s work with
+  | zero => simp [go]
+  | succ left ih => rw [go, ih, Nat.succ_mul]; omega
+
+/-- One length/quotient setup and one initialization tick. The last
+    unsuccessful test is charged even on the empty input. -/
+def scan (body : Block k d) (s : State k n) := go body s 2 (n / d) (Nat.le_refl _)
+
+theorem scan_work (body : Block k d) (s : State k n) :
+    (body.scan s).2 = 3 + n / d * (body.cost + 2) :=
+  go_work ..
+
+/-- Round the per-word coefficient up once so that the public price
+    composes with the existing polynomial cost language. -/
+def rate (body : Block k d) := (body.cost + 2 + d - 1) / d
+
+theorem scan_paid (body : Block k d) (pos : 0 < d) (s : State k n) :
+    (body.scan s).2 ≤ 3 + n * body.rate := by
+  rw [scan_work]
+  have large : body.cost + 2 ≤ d * body.rate := by
+    unfold rate
+    have := Nat.div_add_mod (body.cost + 2 + d - 1) d
+    have := Nat.mod_lt (body.cost + 2 + d - 1) pos
+    omega
+  have bound := Nat.mul_le_mul_left (n / d) large
+  rw [← Nat.mul_assoc] at bound
+  exact Nat.add_le_add_left (Nat.le_trans bound
+    (Nat.mul_le_mul_right body.rate (Nat.div_mul_le_self n d))) 3
+
+end Block
+
+end V.Borrow.Indexed
+
+namespace V.Borrow
+
+def Tail.withIndices {k : Nat} {room r : Bool} (price : Cost)
+    (scan : {n : Nat} → Indexed.State k n → Indexed.State k n × Nat)
+    (safe : ∀ {n : Nat} (s : Indexed.State k n), (scan s).2 ≤ price.eval n)
+    (rest : Tail k room r) : Tail k room r where
+  bound := .add price rest.bound
+  depth := rest.depth
+  run b args spare :=
+    let start : Indexed.State k b.data.size := ⟨b.data.toVector, args⟩
+    let pass := scan start
+    let mid : Buffer := ⟨pass.1.data.toArray, b.capacity, by simpa using b.fits⟩
+    have len : mid.data.size = b.data.size := pass.1.data.size_toArray
+    let out := rest.run mid pass.1.vars (by rw [len]; exact spare)
+    have paid : out.work ≤ rest.bound.eval b.data.size := by rw [← len]; exact out.paid
+    ⟨out.result, out.after, pass.2 + out.work, Nat.add_le_add (safe start) paid,
+      out.capacity, by rw [← len]; exact out.length, out.peak⟩
+
+def Tail.indexed {k d : Nat} {room r : Bool} (body : Indexed.Block k d) (pos : 0 < d)
+    (rest : Tail k room r) : Tail k room r :=
+  Tail.withIndices (.add (.lit 3) (.mul .param (.lit body.rate))) body.scan
+    (body.scan_paid pos) rest
+
+end V.Borrow

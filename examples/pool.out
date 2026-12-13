@@ -1,0 +1,10 @@
+draw 20 | work=0 host=5 free=20 held=0 cells=0 slots=0 burned=0
+queue q | work=1 host=5 free=19 held=0 cells=1 slots=0 burned=0
+push q 5 | work=1 host=5 free=16 held=2 cells=2 slots=0 burned=0
+push q 8 | work=1 host=5 free=13 held=4 cells=3 slots=0 burned=0
+pop q -> 5 | work=5 host=5 free=12 held=0 cells=2 slots=0 burned=0
+move q r | work=1 host=5 free=11 held=0 cells=2 slots=0 burned=0
+drop r returned=0 | work=2 host=5 free=9 held=0 cells=0 slots=0 burned=0
+release 2 | work=0 host=7 free=7 held=0 cells=0 slots=0 burned=0
+burn 1 | work=0 host=7 free=6 held=0 cells=0 slots=0 burned=1
+total host=7 free=6 work=11 burned=1

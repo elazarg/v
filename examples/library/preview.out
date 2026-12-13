@@ -1,0 +1,15 @@
+draw 2000 | work=0 host=0 free=2000 held=0 cells=0 slots=0 burned=0
+array jobs length=0 capacity=0 words=[] | work=1 host=0 free=1999 held=0 cells=1 slots=0 burned=0
+push jobs 19 length=1 capacity=1 words=[19] | work=2 host=0 free=1997 held=0 cells=2 slots=0 burned=0
+push jobs 2 length=2 capacity=2 words=[19, 2] | work=3 host=0 free=1994 held=0 cells=3 during=4 slots=0 burned=0
+push jobs 8 length=3 capacity=4 words=[19, 2, 8] | work=4 host=0 free=1990 held=0 cells=5 during=7 slots=0 burned=0
+push jobs 5 length=4 capacity=4 words=[19, 2, 8, 5] | work=1 host=0 free=1989 held=0 cells=5 slots=0 burned=0
+array report length=0 capacity=0 words=[] | work=1 host=0 free=1988 held=0 cells=6 slots=0 burned=0
+push report 901 length=1 capacity=1 words=[901] | work=2 host=0 free=1986 held=0 cells=7 slots=0 burned=0
+call previewJobs((jobs, report), 8) -> attempt Preview need=1762 spent=249 returned=1513 held=0 | work=249 host=0 free=1737 held=0 cells=9 during=13 slots=0 burned=0
+call releasePreview(attempt) -> (jobs, report) (array, array) need=2 spent=2 returned=0 held=0 | work=2 host=0 free=1735 held=0 cells=9 slots=0 burned=0
+read report 1 -> 2 length=3 capacity=3 words=[901, 2, 7] | work=1 host=0 free=1734 held=0 cells=9 slots=0 burned=0
+read report 2 -> 7 length=3 capacity=3 words=[901, 2, 7] | work=1 host=0 free=1733 held=0 cells=9 slots=0 burned=0
+drop report length=3 capacity=3 words=[901, 2, 7] | work=1 host=0 free=1732 held=0 cells=5 slots=0 burned=0
+drop jobs length=4 capacity=4 words=[19, 2, 8, 5] | work=1 host=0 free=1731 held=0 cells=0 slots=0 burned=0
+total host=0 free=1731 work=269 burned=0

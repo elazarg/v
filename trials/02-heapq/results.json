@@ -1,0 +1,316 @@
+{
+  "operations": {
+    "nsmallest": {
+      "cases": 42,
+      "admitted": 42,
+      "matched": 42,
+      "ranges": {
+        "charged_calls": [
+          3,
+          172227
+        ],
+        "quoted_calls": [
+          3,
+          180355
+        ],
+        "pool_work": [
+          7,
+          172494
+        ],
+        "pool_peak_cells": [
+          2,
+          258
+        ],
+        "frames": [
+          2,
+          2
+        ],
+        "output_capacity": [
+          0,
+          128
+        ],
+        "output_length": [
+          0,
+          128
+        ]
+      }
+    },
+    "nlargest": {
+      "cases": 42,
+      "admitted": 42,
+      "matched": 42,
+      "ranges": {
+        "charged_calls": [
+          3,
+          172227
+        ],
+        "quoted_calls": [
+          3,
+          180355
+        ],
+        "pool_work": [
+          7,
+          172494
+        ],
+        "pool_peak_cells": [
+          2,
+          258
+        ],
+        "frames": [
+          2,
+          2
+        ],
+        "output_capacity": [
+          0,
+          128
+        ],
+        "output_length": [
+          0,
+          128
+        ]
+      }
+    },
+    "highest_readings": {
+      "cases": 42,
+      "admitted": 42,
+      "matched": 42,
+      "ranges": {
+        "charged_calls": [
+          3,
+          172227
+        ],
+        "quoted_calls": [
+          3,
+          180355
+        ],
+        "pool_work": [
+          7,
+          172494
+        ],
+        "pool_peak_cells": [
+          2,
+          258
+        ],
+        "frames": [
+          2,
+          2
+        ],
+        "output_capacity": [
+          0,
+          128
+        ],
+        "output_length": [
+          0,
+          128
+        ]
+      }
+    },
+    "merge": {
+      "cases": 40,
+      "admitted": 40,
+      "matched": 40,
+      "ranges": {
+        "charged_calls": [
+          11,
+          172249
+        ],
+        "quoted_calls": [
+          12,
+          180380
+        ],
+        "pool_work": [
+          17,
+          172519
+        ],
+        "pool_peak_cells": [
+          3,
+          387
+        ],
+        "frames": [
+          2,
+          2
+        ],
+        "output_capacity": [
+          0,
+          128
+        ],
+        "output_length": [
+          0,
+          128
+        ]
+      }
+    },
+    "cheapest_quotes": {
+      "cases": 39,
+      "admitted": 39,
+      "matched": 39,
+      "ranges": {
+        "charged_calls": [
+          25,
+          869863
+        ],
+        "quoted_calls": [
+          27,
+          912027
+        ],
+        "pool_work": [
+          37,
+          870401
+        ],
+        "pool_peak_cells": [
+          6,
+          966
+        ],
+        "frames": [
+          2,
+          2
+        ],
+        "output_capacity": [
+          0,
+          128
+        ],
+        "output_length": [
+          0,
+          128
+        ]
+      }
+    }
+  },
+  "scaling": {
+    "8": {
+      "zero": [
+        99,
+        715,
+        8
+      ],
+      "one": [
+        246,
+        715,
+        8
+      ],
+      "all": [
+        687,
+        715,
+        8
+      ],
+      "merge": [
+        695,
+        724,
+        8
+      ],
+      "two_lists": [
+        3995,
+        4227,
+        8
+      ]
+    },
+    "16": {
+      "zero": [
+        195,
+        2835,
+        16
+      ],
+      "one": [
+        510,
+        2835,
+        16
+      ],
+      "all": [
+        2715,
+        2835,
+        16
+      ],
+      "merge": [
+        2723,
+        2844,
+        16
+      ],
+      "two_lists": [
+        14681,
+        15467,
+        16
+      ]
+    },
+    "32": {
+      "zero": [
+        387,
+        11299,
+        32
+      ],
+      "one": [
+        1038,
+        11299,
+        32
+      ],
+      "all": [
+        10803,
+        11299,
+        32
+      ],
+      "merge": [
+        10811,
+        11308,
+        32
+      ],
+      "two_lists": [
+        56211,
+        59067,
+        32
+      ]
+    },
+    "64": {
+      "zero": [
+        771,
+        45123,
+        64
+      ],
+      "one": [
+        2094,
+        45123,
+        64
+      ],
+      "all": [
+        43107,
+        45123,
+        64
+      ],
+      "merge": [
+        43115,
+        45132,
+        64
+      ],
+      "two_lists": [
+        219909,
+        230747,
+        64
+      ]
+    },
+    "128": {
+      "zero": [
+        1539,
+        180355,
+        128
+      ],
+      "one": [
+        4206,
+        180355,
+        128
+      ],
+      "all": [
+        172227,
+        180355,
+        128
+      ],
+      "merge": [
+        172235,
+        180364,
+        128
+      ],
+      "two_lists": [
+        869863,
+        912027,
+        128
+      ]
+    }
+  }
+}

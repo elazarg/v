@@ -1,0 +1,100 @@
+# Evaluating V on an unseen library
+
+**Six trials completed.** Separate Sol sessions proposed tasks without project history. The main session implemented the first two. Fresh Sol sessions wrote the next three clients and the sixth trial’s library using public documentation. The main session evaluated all six. These are tests of the language on unseen tasks. Human usability remains unmeasured.
+
+| Trial | Frozen result | Development result |
+| --- | --- | --- |
+| [Sorted arrays](../trials/01-bisect/README.md) | 310/354 cases. One client could not call an insertion helper in a loop. | 354/354 on the same source after adding batch calls. |
+| [Bounded selection and merge](../trials/02-heapq/README.md) | 205/205 matching outputs. All five entries exceeded their required time complexity. | [Heap selection and merge](../trials/02-heapq/README.md#development-replay-with-heaps) match 205/205 and meet all five time and storage requirements in the abstract model. |
+| [Parcel audit](../trials/03-parcel-audit/REPORT.md) | 13/14 cases with each provider. Pool calls could not accept a computed count. | [New V client](../trials/03-parcel-audit/DEVELOPMENT.md) passes 14/14 plus four regression cases per provider. The frozen attempt needed Python to pass all 14. |
+| [Latency review](../trials/04-latency/REPORT.md) | 18/18 cases per provider, identical public preflight and correct acquisition order including ties. | The unchanged client passed another 109 cases per provider. The budget probe distinguishes required funding from reported work. |
+| [Sensor clipping](../trials/05-clipping/REPORT.md) | 22/22 per provider including both selectors, clipped data and the earliest longest run of changes. | 260/260 more per provider. One fewer step, cell or frame failed on the boundary case. |
+| [Resumable telemetry](../trials/06-telemetry/REPORT.md) | **Both partial.** Both returned 20/20 correct arrays with cleanup. One reread consumed data. The other scanned at close and exceeded its grant in 15 cases. | A [prefix probe](../trials/06-telemetry/contrast.json) distinguishes sessions which agree if closed immediately. [Scalar loans](Ownership.md#keeping-a-returned-word) now resolve the first diagnostic. A [changed layout](../trials/06-telemetry/development/README.md) matched all 238 prefix runs but needed too much space in three fixtures. A [private-state replay](../trials/06-telemetry/private/README.md) passed all 238 prefixes with the original layout and limits. It checked indexed access sequences independently of returned values. |
+
+All [example libraries](../examples/library) and all six trials now count as development material. Future trials must use fresh material. The prediction below records the state before the first trial.
+
+## Question and prediction
+
+Can a programmer implement a previously unseen library against a frozen V toolchain, preserving its behavior, sharing its implementation across clients and checking its resource contracts?
+
+The prediction before trial 01 was that libraries based on sequential buffer passes, local word state and bounded output per input can be implemented directly. Record failures even when there is a workaround.
+
+| Library requirement | Development evidence | Limits to test |
+| --- | --- | --- |
+| Share helpers across clients | The codec works unchanged in two clients. | Imports share one namespace. |
+| Return a word with possible allocation failure | Journal clients distinguish a valid zero from refusal and retry. | Results carry at most one word. |
+| Continue after growth | [Verification](../examples/library/continued.vlib) scans the new length after a successful child. | The child can append once. The continuation must preserve length and capacity. |
+| Read several arrays | [Concatenation](../examples/library/concatenate.vlib) appends two inputs and computes a checksum. | One destination, sequential source scans, no indexed join or lockstep merge. |
+| Produce variable-length output | [Framing](../examples/library/framing.vlib) escapes words and appends a terminator under one capacity check. | Streams start at the pool. Emissions per visit have a static ceiling. |
+| Keep private state | Private linear objects carry owners and obligations across calls. | No direct private word field for a reading returned by a loan. |
+| Meet a target budget | Both array and register functions have direct and inline prices. | Array equivalence has differential tests. Register lowering has a general proof. |
+
+Selecting an unseen task by these rows would bias the experiment.
+
+The [logarithmic search rewrite](../trials/01-bisect/README.md#separate-lengths-and-logarithmic-search) and the separate-length reservation rule both pass all first-trial cases. These changes address the first trial’s measured shortcomings.
+
+The first trial exposed a gap in task selection. A positional search implemented by a linear scan met a specification that required only a finite upper bound. Trial 02 [specified time and storage ceilings](../trials/02-heapq/task/spec.md) before implementation. Its [report](../trials/02-heapq/REPORT.md) derives the violation from loop counts and checks the trend with scaling probes. The compiler accepted valid upper bounds for the submitted code. Comparing those bounds and the actual algorithm to the requested complexity was a separate evaluation step.
+
+The development replays isolate successive changes. [Independent cursors](../trials/02-heapq/development.json) remove the repeated insertion loop in merge. [Scalar guards](../trials/02-heapq/guards.json) eliminate the scan and reservation when a selector receives a zero count. [Bounded growth](../trials/02-heapq/bounded.json) caps the slot allowance before a scan. In the [space probe](../tests/selection_baseline.py) both selectors now admit all 34 exact-space calls. A 128-word input with a one-word result needs one slot. Its direct call uses three frames, up from two. That version still scans each shortlist.
+
+The [spare-slot replay](../trials/02-heapq/README.md#development-replay-with-spare-slot-pricing) separates a better grant from a faster algorithm. Requesting all 128 words now reserves 140,228 steps including dispatch, down from 148,356. Both versions spend 140,228. [Sorted arrays](../trials/01-bisect/search-spare.json) and [bounded selection](../trials/02-heapq/bounded-spare.json) still match all reference cases.
+
+[Heap selection](../trials/02-heapq/heap.json) changes the algorithm while retaining the same task and oracle. All 205 answers still match. On 128 ascending words, taking all of them now costs 37,480 charged steps. Taking one now costs 4,473, up from 3,957. The [derivation](../trials/02-heapq/README.md#deriving-the-bounds) explains the asymptotic guarantees independently of these probes. Comparing the [initial heap grant](../trials/02-heapq/heap-before-pricing.json) with the revised one separately measures a proof improvement.
+
+## Client trial protocol
+
+Freeze the toolchain, [shortlist interface](../examples/library/shortlist.vlib), both providers, their dependencies, README and resource documentation before selecting the next client. Give a fresh task author the public behavior and resource terms. Use a separate implementer with no project history. The implementer may use the public notes, V language documentation and frozen CLI. Record any implementation inspection, edits outside the client, or provider-specific assumptions. Keep the task and client outside the repository through the first scoring pass.
+
+Both public calls require an empty destination for their selection semantics. They return the smallest words in ascending order or the largest in descending order, retaining duplicates. The result length is the smaller of the input length and the requested count. Treat those as functional promises supplied by the author. Only the resource receipt and growth interval are certified. Run identical clients against both providers, switching only the import in a temporary copy of the interface. Compare results, preflight requirements, actual charges and rejected boundary cases separately. A client that needs an unstated implementation fact counts as an abstraction failure even if both executions pass.
+
+## Before opening the task
+
+1. Have an independent person or isolated agent select the task from outside the development examples. Before revealing it, they should record its version, public operations, inputs, edge cases, reference outputs and whether asymptotic bounds are required. When relevant, include pairs with equal total size but different input lengths. Keep reference cases separate from examples used to develop the translation. Select by the intended use of V, without filtering for the features currently supported.
+2. Run the commands below from the repository root. The baseline tool uses Python 3.11 or later. Save the baseline outside the source tree. Keep the binary and source snapshot if the evaluation will run on another machine. The digest identifies exact files and cannot reconstruct them.
+3. Record the task version or digest, baseline digest, evaluator, time allowance and allowed dependencies. Fix the required behavior and limits before seeing results. Keep trial files outside the development corpus until the first result has been recorded.
+
+```sh
+lake build
+lake test
+python3 tests/freeze_trial.py record /tmp/v-before.json
+python3 tests/freeze_trial.py verify /tmp/v-before.json
+```
+
+For a test of library abstraction, freeze the library source and public interface alongside the language before choosing a fresh client. Measure which facts the client had to learn from the implementation, which bounds it could establish from the interface and any changes required outside the library. The [reservation study](Ownership.md) supplies a development example. It is outside the blind trials.
+
+## First attempt
+
+Allow V source, library declarations, client programs and test fixtures. Use the frozen binary. Keep the reference calculation outside the V implementation. A wrapper that computes an answer in the host or specializes a function to known inputs does not implement that operation.
+
+For each required operation, record whether it can be expressed, whether the checker admits it and whether its outputs match the independent reference. Keep the first diagnostic and smallest failing input. Exercise the unchanged library through two clients when the interface admits two uses. Check the boundary cases defined by the task, including deliberately insufficient budgets where the required limit is known. Record the advertised and observed steps, frames and cells separately. A conservative bound need not be attained by the observed cases.
+
+```sh
+.lake/build/bin/v check /path/to/library.vlib
+.lake/build/bin/v check /path/to/client.v
+.lake/build/bin/v trace /path/to/client.v
+python3 tests/freeze_trial.py verify /tmp/v-before.json
+```
+
+| Record for each operation | Evidence |
+| --- | --- |
+| Coverage | Required, implemented, admitted, correct on all reference cases |
+| Reuse | Which clients shared the source and whether any code was duplicated |
+| Cost | Exported formulas, observed charges and peaks, rejected limits |
+| Friction | First failure, host workarounds, annotations, manual proofs and time spent |
+
+Report a full pass only if all required operations and cases succeed with the frozen implementation, resource limits hold, and the reuse requirement is met. Report partial results with denominators. Classify blockers separately as missing expressiveness, failure to establish a valid bound, incorrect behavior, excessive resource demand or tooling friction. A changed baseline invalidates a frozen run. A single pass supports a claim about that task alone.
+
+After the first report, move counterexamples into the regression suite and improve V. Label subsequent reruns on that library as development results. Use fresh unseen material to evaluate generalization again.
+
+## Development rehearsal
+
+Two clients use one [codec](../examples/library/codec.vlib). The [counter](../examples/library/counter.v) uses a nonzero checkpoint and takes 104 steps, 13 peak cells and one frame. The [accelerometer](../examples/library/accelerometer.v) uses second differences and takes 194 steps, 13 peak cells and two frames. The tests check all 216 triples over six boundary words, the empty buffer, two singletons and one longer sequence. Each of these 220 inputs is checked against six starting values for first differences and one zero-based second-difference calculation.
+
+This exposed two requirements during development. Word arithmetic must wrap at every operator so that a negative delta can be represented. A caller that continues after a helper needs evidence that the initialized length and capacity survive the call. The [call implementation](../V/Borrow.lean) carries that evidence. The [workload suite](../Workloads.lean) compares intermediate encodings with a separate calculation and checks the final words, exact costs and stack depths.
+
+
+The first rehearsal suggested that passing a scalar between calls would be a limitation. The second used encoder calibration to test that prediction during development. It led to typed word results and a tighter bound for loops that always return. On the five-word capture the inferred reservation fell from 61 to 43 steps, with 34 steps spent in both versions. For the empty capture it rose from 11 to 13, with 11 spent. These observations concern the development examples only.
+
+The third rehearsal combined a word result with fallible growth. In the journal, an earlier restriction forced every client to pass the initial sum. A forwarding wrapper now supplies that default. Its refusal costs six steps instead of the underlying two. A client still owns the policy of which storage to release and when to retry. See the [workload measurements](workloads.md#append-to-a-journal-and-return-a-checksum).
+
+The next rehearsal exercised [continuation, concatenation and framing](workloads.md#continuation-concatenation-and-framing). Two issues surfaced. Charging every loop for all input words inflated the concatenation bound to `43*n + 15`. Grouping rates by formal reduced it to `21*n + 15`. Placing the end marker in the client could leave an incomplete frame if the last resize failed. A stream can now include the marker in its checked operation.

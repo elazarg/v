@@ -1,0 +1,2354 @@
+{
+  "cases": 22,
+  "counts": {
+    "heap": {
+      "admitted": 22,
+      "correct": 22,
+      "pass": 22,
+      "within_limits": 22
+    },
+    "selection": {
+      "admitted": 22,
+      "correct": 22,
+      "pass": 22,
+      "within_limits": 22
+    }
+  },
+  "results": [
+    {
+      "heap": {
+        "admitted": true,
+        "budget": {
+          "cells": 32,
+          "frames": 8,
+          "slots": 0,
+          "steps": 176
+        },
+        "calls": [
+          "call sensorRank(clipped, 0, 0) -> ok result=0 reserved=20 spent=20 returned=0",
+          "call sensorClip(clipped, 0, 0) -> ok result=0 reserved=26 spent=26 returned=0",
+          "call sensorRunLength(clipped, 0) -> ok result=0 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [],
+          "lower": 0,
+          "run_length": 0,
+          "run_start": 0,
+          "upper": 0
+        },
+        "pass": true,
+        "preflight": "pool work<=85 host=0 free>=91 burned=0 peak cells=6 slots=0 frames=1",
+        "settled": true,
+        "total": "total host=0 free=91 work=85 burned=0",
+        "within_limits": true
+      },
+      "id": "empty_zero",
+      "program_sha256": "90156308e715db19e258a5276811e0355e2cb27c7f09220c068e16cf0e62ea33",
+      "same_preflight": true,
+      "selection": {
+        "admitted": true,
+        "budget": {
+          "cells": 32,
+          "frames": 8,
+          "slots": 0,
+          "steps": 176
+        },
+        "calls": [
+          "call sensorRank(clipped, 0, 0) -> ok result=0 reserved=20 spent=20 returned=0",
+          "call sensorClip(clipped, 0, 0) -> ok result=0 reserved=26 spent=26 returned=0",
+          "call sensorRunLength(clipped, 0) -> ok result=0 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [],
+          "lower": 0,
+          "run_length": 0,
+          "run_start": 0,
+          "upper": 0
+        },
+        "pass": true,
+        "preflight": "pool work<=85 host=0 free>=91 burned=0 peak cells=6 slots=0 frames=1",
+        "settled": true,
+        "total": "total host=0 free=91 work=85 burned=0",
+        "within_limits": true
+      }
+    },
+    {
+      "heap": {
+        "admitted": true,
+        "budget": {
+          "cells": 32,
+          "frames": 8,
+          "slots": 0,
+          "steps": 176
+        },
+        "calls": [
+          "call sensorRank(clipped, 0, 4294967295) -> ok result=0 reserved=20 spent=20 returned=0",
+          "call sensorClip(clipped, 0, 0) -> ok result=0 reserved=26 spent=26 returned=0",
+          "call sensorRunLength(clipped, 0) -> ok result=0 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [],
+          "lower": 0,
+          "run_length": 0,
+          "run_start": 0,
+          "upper": 0
+        },
+        "pass": true,
+        "preflight": "pool work<=85 host=0 free>=91 burned=0 peak cells=6 slots=0 frames=1",
+        "settled": true,
+        "total": "total host=0 free=91 work=85 burned=0",
+        "within_limits": true
+      },
+      "id": "empty_max_tail",
+      "program_sha256": "6fef93bfb1084b08d66ed779e193f07bfb214d4f9434abbbab22d90f3c95686c",
+      "same_preflight": true,
+      "selection": {
+        "admitted": true,
+        "budget": {
+          "cells": 32,
+          "frames": 8,
+          "slots": 0,
+          "steps": 176
+        },
+        "calls": [
+          "call sensorRank(clipped, 0, 4294967295) -> ok result=0 reserved=20 spent=20 returned=0",
+          "call sensorClip(clipped, 0, 0) -> ok result=0 reserved=26 spent=26 returned=0",
+          "call sensorRunLength(clipped, 0) -> ok result=0 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [],
+          "lower": 0,
+          "run_length": 0,
+          "run_start": 0,
+          "upper": 0
+        },
+        "pass": true,
+        "preflight": "pool work<=85 host=0 free>=91 burned=0 peak cells=6 slots=0 frames=1",
+        "settled": true,
+        "total": "total host=0 free=91 work=85 burned=0",
+        "within_limits": true
+      }
+    },
+    {
+      "heap": {
+        "admitted": true,
+        "budget": {
+          "cells": 36,
+          "frames": 8,
+          "slots": 0,
+          "steps": 652
+        },
+        "calls": [
+          "call sensorRank(clipped, 1, 4294967295) -> ok result=1 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 1) -> ok reserved=197 spent=27 returned=170",
+          "call sensorLast(selected) -> ok result=4294967295 reserved=8 spent=8 returned=0",
+          "call largest(selected, clipped, 1) -> ok reserved=197 spent=27 returned=170",
+          "call sensorLast(selected) -> ok result=4294967295 reserved=8 spent=8 returned=0",
+          "call sensorClip(clipped, 4294967295, 4294967295) -> ok result=128 reserved=68 spent=68 returned=0",
+          "call sensorRunLength(clipped, 128) -> ok result=0 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            4294967295
+          ],
+          "lower": 4294967295,
+          "run_length": 0,
+          "run_start": 1,
+          "upper": 4294967295
+        },
+        "pass": true,
+        "preflight": "pool work<=547 host=0 free>=105 burned=0 peak cells=7 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=445 work=207 burned=0",
+        "within_limits": true
+      },
+      "id": "singleton_max_reading",
+      "program_sha256": "563a713d672fe252c7c361d2fee650f5c02bdd9a8f73e9f120ad6ecad1c70b1c",
+      "same_preflight": true,
+      "selection": {
+        "admitted": true,
+        "budget": {
+          "cells": 36,
+          "frames": 8,
+          "slots": 0,
+          "steps": 652
+        },
+        "calls": [
+          "call sensorRank(clipped, 1, 4294967295) -> ok result=1 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 1) -> ok reserved=197 spent=19 returned=178",
+          "call sensorLast(selected) -> ok result=4294967295 reserved=8 spent=8 returned=0",
+          "call largest(selected, clipped, 1) -> ok reserved=197 spent=19 returned=178",
+          "call sensorLast(selected) -> ok result=4294967295 reserved=8 spent=8 returned=0",
+          "call sensorClip(clipped, 4294967295, 4294967295) -> ok result=128 reserved=68 spent=68 returned=0",
+          "call sensorRunLength(clipped, 128) -> ok result=0 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            4294967295
+          ],
+          "lower": 4294967295,
+          "run_length": 0,
+          "run_start": 1,
+          "upper": 4294967295
+        },
+        "pass": true,
+        "preflight": "pool work<=547 host=0 free>=105 burned=0 peak cells=7 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=461 work=191 burned=0",
+        "within_limits": true
+      }
+    },
+    {
+      "heap": {
+        "admitted": true,
+        "budget": {
+          "cells": 38,
+          "frames": 8,
+          "slots": 0,
+          "steps": 1436
+        },
+        "calls": [
+          "call sensorRank(clipped, 2, 4294967295) -> ok result=1 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 1) -> ok reserved=541 spent=62 returned=479",
+          "call sensorLast(selected) -> ok result=0 reserved=8 spent=8 returned=0",
+          "call largest(selected, clipped, 1) -> ok reserved=541 spent=62 returned=479",
+          "call sensorLast(selected) -> ok result=4294967295 reserved=8 spent=8 returned=0",
+          "call sensorClip(clipped, 0, 4294967295) -> ok result=256 reserved=110 spent=110 returned=0",
+          "call sensorRunLength(clipped, 256) -> ok result=0 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            4294967295,
+            0
+          ],
+          "lower": 0,
+          "run_length": 0,
+          "run_start": 2,
+          "upper": 4294967295
+        },
+        "pass": true,
+        "preflight": "pool work<=1280 host=0 free>=156 burned=0 peak cells=8 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=1114 work=322 burned=0",
+        "within_limits": true
+      },
+      "id": "pair_reversed",
+      "program_sha256": "e7dcdf3884a23d3b179cf214e5c8c55ae3a7e27842266172756b4a2be46831ec",
+      "same_preflight": true,
+      "selection": {
+        "admitted": true,
+        "budget": {
+          "cells": 38,
+          "frames": 8,
+          "slots": 0,
+          "steps": 1436
+        },
+        "calls": [
+          "call sensorRank(clipped, 2, 4294967295) -> ok result=1 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 1) -> ok reserved=541 spent=50 returned=491",
+          "call sensorLast(selected) -> ok result=0 reserved=8 spent=8 returned=0",
+          "call largest(selected, clipped, 1) -> ok reserved=541 spent=50 returned=491",
+          "call sensorLast(selected) -> ok result=4294967295 reserved=8 spent=8 returned=0",
+          "call sensorClip(clipped, 0, 4294967295) -> ok result=256 reserved=110 spent=110 returned=0",
+          "call sensorRunLength(clipped, 256) -> ok result=0 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            4294967295,
+            0
+          ],
+          "lower": 0,
+          "run_length": 0,
+          "run_start": 2,
+          "upper": 4294967295
+        },
+        "pass": true,
+        "preflight": "pool work<=1280 host=0 free>=156 burned=0 peak cells=8 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=1138 work=298 burned=0",
+        "within_limits": true
+      }
+    },
+    {
+      "heap": {
+        "admitted": true,
+        "budget": {
+          "cells": 50,
+          "frames": 8,
+          "slots": 0,
+          "steps": 7652
+        },
+        "calls": [
+          "call sensorRank(clipped, 6, 6) -> ok result=3 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 3) -> ok reserved=3457 spent=312 returned=3145",
+          "call sensorLast(selected) -> ok result=17 reserved=14 spent=14 returned=0",
+          "call largest(selected, clipped, 3) -> ok reserved=3457 spent=312 returned=3145",
+          "call sensorLast(selected) -> ok result=17 reserved=14 spent=14 returned=0",
+          "call sensorClip(clipped, 17, 17) -> ok result=768 reserved=278 spent=278 returned=0",
+          "call sensorRunLength(clipped, 768) -> ok result=0 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            17,
+            17,
+            17,
+            17,
+            17,
+            17
+          ],
+          "lower": 17,
+          "run_length": 0,
+          "run_start": 6,
+          "upper": 17
+        },
+        "pass": true,
+        "preflight": "pool work<=7304 host=0 free>=348 burned=0 peak cells=16 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=6638 work=1014 burned=0",
+        "within_limits": true
+      },
+      "id": "constant_six",
+      "program_sha256": "2aadd7354c22090c740bcf7a475450ebba48678095777657ac7115860cd25d77",
+      "same_preflight": true,
+      "selection": {
+        "admitted": true,
+        "budget": {
+          "cells": 50,
+          "frames": 8,
+          "slots": 0,
+          "steps": 7652
+        },
+        "calls": [
+          "call sensorRank(clipped, 6, 6) -> ok result=3 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 3) -> ok reserved=3457 spent=297 returned=3160",
+          "call sensorLast(selected) -> ok result=17 reserved=14 spent=14 returned=0",
+          "call largest(selected, clipped, 3) -> ok reserved=3457 spent=297 returned=3160",
+          "call sensorLast(selected) -> ok result=17 reserved=14 spent=14 returned=0",
+          "call sensorClip(clipped, 17, 17) -> ok result=768 reserved=278 spent=278 returned=0",
+          "call sensorRunLength(clipped, 768) -> ok result=0 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            17,
+            17,
+            17,
+            17,
+            17,
+            17
+          ],
+          "lower": 17,
+          "run_length": 0,
+          "run_start": 6,
+          "upper": 17
+        },
+        "pass": true,
+        "preflight": "pool work<=7304 host=0 free>=348 burned=0 peak cells=16 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=6668 work=984 burned=0",
+        "within_limits": true
+      }
+    },
+    {
+      "heap": {
+        "admitted": true,
+        "budget": {
+          "cells": 50,
+          "frames": 8,
+          "slots": 0,
+          "steps": 7652
+        },
+        "calls": [
+          "call sensorRank(clipped, 6, 0) -> ok result=1 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 1) -> ok reserved=3457 spent=202 returned=3255",
+          "call sensorLast(selected) -> ok result=0 reserved=8 spent=8 returned=0",
+          "call largest(selected, clipped, 1) -> ok reserved=3457 spent=202 returned=3255",
+          "call sensorLast(selected) -> ok result=4294967295 reserved=8 spent=8 returned=0",
+          "call sensorClip(clipped, 0, 4294967295) -> ok result=768 reserved=278 spent=278 returned=0",
+          "call sensorRunLength(clipped, 768) -> ok result=0 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            17,
+            0,
+            4294967295,
+            5,
+            9,
+            11
+          ],
+          "lower": 0,
+          "run_length": 0,
+          "run_start": 6,
+          "upper": 4294967295
+        },
+        "pass": true,
+        "preflight": "pool work<=7292 host=0 free>=360 burned=0 peak cells=14 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=6870 work=782 burned=0",
+        "within_limits": true
+      },
+      "id": "zero_rank_six",
+      "program_sha256": "7741f8d314b52760a027daa68db80e1392d8187988d6719b315ac91db06305f3",
+      "same_preflight": true,
+      "selection": {
+        "admitted": true,
+        "budget": {
+          "cells": 50,
+          "frames": 8,
+          "slots": 0,
+          "steps": 7652
+        },
+        "calls": [
+          "call sensorRank(clipped, 6, 0) -> ok result=1 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 1) -> ok reserved=3457 spent=174 returned=3283",
+          "call sensorLast(selected) -> ok result=0 reserved=8 spent=8 returned=0",
+          "call largest(selected, clipped, 1) -> ok reserved=3457 spent=174 returned=3283",
+          "call sensorLast(selected) -> ok result=4294967295 reserved=8 spent=8 returned=0",
+          "call sensorClip(clipped, 0, 4294967295) -> ok result=768 reserved=278 spent=278 returned=0",
+          "call sensorRunLength(clipped, 768) -> ok result=0 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            17,
+            0,
+            4294967295,
+            5,
+            9,
+            11
+          ],
+          "lower": 0,
+          "run_length": 0,
+          "run_start": 6,
+          "upper": 4294967295
+        },
+        "pass": true,
+        "preflight": "pool work<=7292 host=0 free>=360 burned=0 peak cells=14 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=6926 work=726 burned=0",
+        "within_limits": true
+      }
+    },
+    {
+      "heap": {
+        "admitted": true,
+        "budget": {
+          "cells": 54,
+          "frames": 8,
+          "slots": 0,
+          "steps": 9976
+        },
+        "calls": [
+          "call sensorRank(clipped, 7, 3) -> ok result=3 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 3) -> ok reserved=4571 spent=380 returned=4191",
+          "call sensorLast(selected) -> ok result=2 reserved=14 spent=14 returned=0",
+          "call largest(selected, clipped, 3) -> ok reserved=4571 spent=419 returned=4152",
+          "call sensorLast(selected) -> ok result=8 reserved=14 spent=14 returned=0",
+          "call sensorClip(clipped, 2, 8) -> ok result=1 reserved=320 spent=320 returned=0",
+          "call sensorRunLength(clipped, 1) -> ok result=1 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            2,
+            2,
+            2,
+            5,
+            8,
+            8,
+            8
+          ],
+          "lower": 2,
+          "run_length": 1,
+          "run_start": 0,
+          "upper": 8
+        },
+        "pass": true,
+        "preflight": "pool work<=9575 host=0 free>=401 burned=0 peak cells=16 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=8744 work=1232 burned=0",
+        "within_limits": true
+      },
+      "id": "many_duplicates_at_bounds",
+      "program_sha256": "01e0f9900f77988c54165483c8009a8d659f53baaf3eb6b571e14f35b8d17212",
+      "same_preflight": true,
+      "selection": {
+        "admitted": true,
+        "budget": {
+          "cells": 54,
+          "frames": 8,
+          "slots": 0,
+          "steps": 9976
+        },
+        "calls": [
+          "call sensorRank(clipped, 7, 3) -> ok result=3 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 3) -> ok reserved=4571 spent=362 returned=4209",
+          "call sensorLast(selected) -> ok result=2 reserved=14 spent=14 returned=0",
+          "call largest(selected, clipped, 3) -> ok reserved=4571 spent=362 returned=4209",
+          "call sensorLast(selected) -> ok result=8 reserved=14 spent=14 returned=0",
+          "call sensorClip(clipped, 2, 8) -> ok result=1 reserved=320 spent=320 returned=0",
+          "call sensorRunLength(clipped, 1) -> ok result=1 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            2,
+            2,
+            2,
+            5,
+            8,
+            8,
+            8
+          ],
+          "lower": 2,
+          "run_length": 1,
+          "run_start": 0,
+          "upper": 8
+        },
+        "pass": true,
+        "preflight": "pool work<=9575 host=0 free>=401 burned=0 peak cells=16 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=8819 work=1157 burned=0",
+        "within_limits": true
+      }
+    },
+    {
+      "heap": {
+        "admitted": true,
+        "budget": {
+          "cells": 54,
+          "frames": 8,
+          "slots": 0,
+          "steps": 9976
+        },
+        "calls": [
+          "call sensorRank(clipped, 7, 3) -> ok result=3 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 3) -> ok reserved=4571 spent=380 returned=4191",
+          "call sensorLast(selected) -> ok result=7 reserved=14 spent=14 returned=0",
+          "call largest(selected, clipped, 3) -> ok reserved=4571 spent=380 returned=4191",
+          "call sensorLast(selected) -> ok result=7 reserved=14 spent=14 returned=0",
+          "call sensorClip(clipped, 7, 7) -> ok result=1 reserved=320 spent=320 returned=0",
+          "call sensorRunLength(clipped, 1) -> ok result=1 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            7,
+            7,
+            7,
+            7,
+            7,
+            7,
+            7
+          ],
+          "lower": 7,
+          "run_length": 1,
+          "run_start": 0,
+          "upper": 7
+        },
+        "pass": true,
+        "preflight": "pool work<=9575 host=0 free>=401 burned=0 peak cells=16 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=8783 work=1193 burned=0",
+        "within_limits": true
+      },
+      "id": "duplicates_set_same_bound",
+      "program_sha256": "88a6ce529788a4fc1193328edf14b7d4d53574c3caaeab58273974b48253fbf2",
+      "same_preflight": true,
+      "selection": {
+        "admitted": true,
+        "budget": {
+          "cells": 54,
+          "frames": 8,
+          "slots": 0,
+          "steps": 9976
+        },
+        "calls": [
+          "call sensorRank(clipped, 7, 3) -> ok result=3 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 3) -> ok reserved=4571 spent=362 returned=4209",
+          "call sensorLast(selected) -> ok result=7 reserved=14 spent=14 returned=0",
+          "call largest(selected, clipped, 3) -> ok reserved=4571 spent=362 returned=4209",
+          "call sensorLast(selected) -> ok result=7 reserved=14 spent=14 returned=0",
+          "call sensorClip(clipped, 7, 7) -> ok result=1 reserved=320 spent=320 returned=0",
+          "call sensorRunLength(clipped, 1) -> ok result=1 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            7,
+            7,
+            7,
+            7,
+            7,
+            7,
+            7
+          ],
+          "lower": 7,
+          "run_length": 1,
+          "run_start": 0,
+          "upper": 7
+        },
+        "pass": true,
+        "preflight": "pool work<=9575 host=0 free>=401 burned=0 peak cells=16 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=8819 work=1157 burned=0",
+        "within_limits": true
+      }
+    },
+    {
+      "heap": {
+        "admitted": true,
+        "budget": {
+          "cells": 54,
+          "frames": 8,
+          "slots": 0,
+          "steps": 9976
+        },
+        "calls": [
+          "call sensorRank(clipped, 7, 3) -> ok result=3 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 3) -> ok reserved=4571 spent=393 returned=4178",
+          "call sensorLast(selected) -> ok result=3 reserved=14 spent=14 returned=0",
+          "call largest(selected, clipped, 3) -> ok reserved=4571 spent=419 returned=4152",
+          "call sensorLast(selected) -> ok result=5 reserved=14 spent=14 returned=0",
+          "call sensorClip(clipped, 3, 5) -> ok result=515 reserved=320 spent=320 returned=0",
+          "call sensorRunLength(clipped, 515) -> ok result=3 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            3,
+            4,
+            3,
+            5,
+            3,
+            5,
+            5
+          ],
+          "lower": 3,
+          "run_length": 3,
+          "run_start": 4,
+          "upper": 5
+        },
+        "pass": true,
+        "preflight": "pool work<=9575 host=0 free>=401 burned=0 peak cells=16 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=8731 work=1245 burned=0",
+        "within_limits": true
+      },
+      "id": "last_run_wins",
+      "program_sha256": "ab242cf7c3a080a6ff65c7521891ea9ab2d85dbee526dfd69458309848c0774e",
+      "same_preflight": true,
+      "selection": {
+        "admitted": true,
+        "budget": {
+          "cells": 54,
+          "frames": 8,
+          "slots": 0,
+          "steps": 9976
+        },
+        "calls": [
+          "call sensorRank(clipped, 7, 3) -> ok result=3 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 3) -> ok reserved=4571 spent=362 returned=4209",
+          "call sensorLast(selected) -> ok result=3 reserved=14 spent=14 returned=0",
+          "call largest(selected, clipped, 3) -> ok reserved=4571 spent=362 returned=4209",
+          "call sensorLast(selected) -> ok result=5 reserved=14 spent=14 returned=0",
+          "call sensorClip(clipped, 3, 5) -> ok result=515 reserved=320 spent=320 returned=0",
+          "call sensorRunLength(clipped, 515) -> ok result=3 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            3,
+            4,
+            3,
+            5,
+            3,
+            5,
+            5
+          ],
+          "lower": 3,
+          "run_length": 3,
+          "run_start": 4,
+          "upper": 5
+        },
+        "pass": true,
+        "preflight": "pool work<=9575 host=0 free>=401 burned=0 peak cells=16 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=8819 work=1157 burned=0",
+        "within_limits": true
+      }
+    },
+    {
+      "heap": {
+        "admitted": true,
+        "budget": {
+          "cells": 54,
+          "frames": 8,
+          "slots": 0,
+          "steps": 9976
+        },
+        "calls": [
+          "call sensorRank(clipped, 7, 3) -> ok result=3 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 3) -> ok reserved=4571 spent=393 returned=4178",
+          "call sensorLast(selected) -> ok result=5 reserved=14 spent=14 returned=0",
+          "call largest(selected, clipped, 3) -> ok reserved=4571 spent=380 returned=4191",
+          "call sensorLast(selected) -> ok result=5 reserved=14 spent=14 returned=0",
+          "call sensorClip(clipped, 5, 5) -> ok result=2 reserved=320 spent=320 returned=0",
+          "call sensorRunLength(clipped, 2) -> ok result=2 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5
+          ],
+          "lower": 5,
+          "run_length": 2,
+          "run_start": 0,
+          "upper": 5
+        },
+        "pass": true,
+        "preflight": "pool work<=9575 host=0 free>=401 burned=0 peak cells=16 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=8770 work=1206 burned=0",
+        "within_limits": true
+      },
+      "id": "first_run_wins_tie",
+      "program_sha256": "b3d1f4114843a40ed694148ee616204b20649161901198be69dc9bf2bb1f88ed",
+      "same_preflight": true,
+      "selection": {
+        "admitted": true,
+        "budget": {
+          "cells": 54,
+          "frames": 8,
+          "slots": 0,
+          "steps": 9976
+        },
+        "calls": [
+          "call sensorRank(clipped, 7, 3) -> ok result=3 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 3) -> ok reserved=4571 spent=362 returned=4209",
+          "call sensorLast(selected) -> ok result=5 reserved=14 spent=14 returned=0",
+          "call largest(selected, clipped, 3) -> ok reserved=4571 spent=362 returned=4209",
+          "call sensorLast(selected) -> ok result=5 reserved=14 spent=14 returned=0",
+          "call sensorClip(clipped, 5, 5) -> ok result=2 reserved=320 spent=320 returned=0",
+          "call sensorRunLength(clipped, 2) -> ok result=2 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            5,
+            5,
+            5,
+            5,
+            5,
+            5,
+            5
+          ],
+          "lower": 5,
+          "run_length": 2,
+          "run_start": 0,
+          "upper": 5
+        },
+        "pass": true,
+        "preflight": "pool work<=9575 host=0 free>=401 burned=0 peak cells=16 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=8819 work=1157 burned=0",
+        "within_limits": true
+      }
+    },
+    {
+      "heap": {
+        "admitted": true,
+        "budget": {
+          "cells": 60,
+          "frames": 8,
+          "slots": 0,
+          "steps": 15548
+        },
+        "calls": [
+          "call sensorRank(clipped, 9, 5) -> ok result=5 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 5) -> ok reserved=7261 spent=659 returned=6602",
+          "call sensorLast(selected) -> ok result=45 reserved=20 spent=20 returned=0",
+          "call largest(selected, clipped, 5) -> ok reserved=7261 spent=653 returned=6608",
+          "call sensorLast(selected) -> ok result=45 reserved=20 spent=20 returned=0",
+          "call sensorClip(clipped, 45, 45) -> ok result=6 reserved=404 spent=404 returned=0",
+          "call sensorRunLength(clipped, 6) -> ok result=6 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            45,
+            45,
+            45,
+            45,
+            45,
+            45,
+            45,
+            45,
+            45
+          ],
+          "lower": 45,
+          "run_length": 6,
+          "run_start": 0,
+          "upper": 45
+        },
+        "pass": true,
+        "preflight": "pool work<=15062 host=0 free>=486 burned=0 peak cells=26 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=13696 work=1852 burned=0",
+        "within_limits": true
+      },
+      "id": "adjacent_opposite_tails",
+      "program_sha256": "425629968c06fa67223ad91d91d1907f14899c045e07665258df92fea57c58b0",
+      "same_preflight": true,
+      "selection": {
+        "admitted": true,
+        "budget": {
+          "cells": 60,
+          "frames": 8,
+          "slots": 0,
+          "steps": 15548
+        },
+        "calls": [
+          "call sensorRank(clipped, 9, 5) -> ok result=5 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 5) -> ok reserved=7261 spent=649 returned=6612",
+          "call sensorLast(selected) -> ok result=45 reserved=20 spent=20 returned=0",
+          "call largest(selected, clipped, 5) -> ok reserved=7261 spent=649 returned=6612",
+          "call sensorLast(selected) -> ok result=45 reserved=20 spent=20 returned=0",
+          "call sensorClip(clipped, 45, 45) -> ok result=6 reserved=404 spent=404 returned=0",
+          "call sensorRunLength(clipped, 6) -> ok result=6 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            45,
+            45,
+            45,
+            45,
+            45,
+            45,
+            45,
+            45,
+            45
+          ],
+          "lower": 45,
+          "run_length": 6,
+          "run_start": 0,
+          "upper": 45
+        },
+        "pass": true,
+        "preflight": "pool work<=15062 host=0 free>=486 burned=0 peak cells=26 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=13710 work=1838 burned=0",
+        "within_limits": true
+      }
+    },
+    {
+      "heap": {
+        "admitted": true,
+        "budget": {
+          "cells": 54,
+          "frames": 8,
+          "slots": 0,
+          "steps": 9976
+        },
+        "calls": [
+          "call sensorRank(clipped, 7, 4294967295) -> ok result=4 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 4) -> ok reserved=4571 spent=424 returned=4147",
+          "call sensorLast(selected) -> ok result=65 reserved=17 spent=17 returned=0",
+          "call largest(selected, clipped, 4) -> ok reserved=4571 spent=498 returned=4073",
+          "call sensorLast(selected) -> ok result=65 reserved=17 spent=17 returned=0",
+          "call sensorClip(clipped, 65, 65) -> ok result=388 reserved=320 spent=320 returned=0",
+          "call sensorRunLength(clipped, 388) -> ok result=4 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            65,
+            65,
+            65,
+            65,
+            65,
+            65,
+            65
+          ],
+          "lower": 65,
+          "run_length": 4,
+          "run_start": 3,
+          "upper": 65
+        },
+        "pass": true,
+        "preflight": "pool work<=9581 host=0 free>=395 burned=0 peak cells=17 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=8615 work=1361 burned=0",
+        "within_limits": true
+      },
+      "id": "equal_bound_across_odd_stream",
+      "program_sha256": "4dfd27e9848d721ade79a772737e07250930629d67f77297163204d104f96d7c",
+      "same_preflight": true,
+      "selection": {
+        "admitted": true,
+        "budget": {
+          "cells": 54,
+          "frames": 8,
+          "slots": 0,
+          "steps": 9976
+        },
+        "calls": [
+          "call sensorRank(clipped, 7, 4294967295) -> ok result=4 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 4) -> ok reserved=4571 spent=415 returned=4156",
+          "call sensorLast(selected) -> ok result=65 reserved=17 spent=17 returned=0",
+          "call largest(selected, clipped, 4) -> ok reserved=4571 spent=415 returned=4156",
+          "call sensorLast(selected) -> ok result=65 reserved=17 spent=17 returned=0",
+          "call sensorClip(clipped, 65, 65) -> ok result=388 reserved=320 spent=320 returned=0",
+          "call sensorRunLength(clipped, 388) -> ok result=4 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            65,
+            65,
+            65,
+            65,
+            65,
+            65,
+            65
+          ],
+          "lower": 65,
+          "run_length": 4,
+          "run_start": 3,
+          "upper": 65
+        },
+        "pass": true,
+        "preflight": "pool work<=9581 host=0 free>=395 burned=0 peak cells=17 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=8707 work=1269 burned=0",
+        "within_limits": true
+      }
+    },
+    {
+      "heap": {
+        "admitted": true,
+        "budget": {
+          "cells": 50,
+          "frames": 8,
+          "slots": 0,
+          "steps": 7652
+        },
+        "calls": [
+          "call sensorRank(clipped, 6, 99) -> ok result=3 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 3) -> ok reserved=3457 spent=325 returned=3132",
+          "call sensorLast(selected) -> ok result=33 reserved=14 spent=14 returned=0",
+          "call largest(selected, clipped, 3) -> ok reserved=3457 spent=364 returned=3093",
+          "call sensorLast(selected) -> ok result=44 reserved=14 spent=14 returned=0",
+          "call sensorClip(clipped, 33, 44) -> ok result=2 reserved=278 spent=278 returned=0",
+          "call sensorRunLength(clipped, 2) -> ok result=2 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            44,
+            33,
+            33,
+            44,
+            33,
+            44
+          ],
+          "lower": 33,
+          "run_length": 2,
+          "run_start": 0,
+          "upper": 44
+        },
+        "pass": true,
+        "preflight": "pool work<=7304 host=0 free>=348 burned=0 peak cells=16 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=6573 work=1079 burned=0",
+        "within_limits": true
+      },
+      "id": "even_bounds_stay_distinct",
+      "program_sha256": "8ea940efe971f9eadc9b41190ec82aceb4386e66bde344e64df33b884169c37b",
+      "same_preflight": true,
+      "selection": {
+        "admitted": true,
+        "budget": {
+          "cells": 50,
+          "frames": 8,
+          "slots": 0,
+          "steps": 7652
+        },
+        "calls": [
+          "call sensorRank(clipped, 6, 99) -> ok result=3 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 3) -> ok reserved=3457 spent=297 returned=3160",
+          "call sensorLast(selected) -> ok result=33 reserved=14 spent=14 returned=0",
+          "call largest(selected, clipped, 3) -> ok reserved=3457 spent=297 returned=3160",
+          "call sensorLast(selected) -> ok result=44 reserved=14 spent=14 returned=0",
+          "call sensorClip(clipped, 33, 44) -> ok result=2 reserved=278 spent=278 returned=0",
+          "call sensorRunLength(clipped, 2) -> ok result=2 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            44,
+            33,
+            33,
+            44,
+            33,
+            44
+          ],
+          "lower": 33,
+          "run_length": 2,
+          "run_start": 0,
+          "upper": 44
+        },
+        "pass": true,
+        "preflight": "pool work<=7304 host=0 free>=348 burned=0 peak cells=16 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=6668 work=984 burned=0",
+        "within_limits": true
+      }
+    },
+    {
+      "heap": {
+        "admitted": true,
+        "budget": {
+          "cells": 56,
+          "frames": 8,
+          "slots": 0,
+          "steps": 12608
+        },
+        "calls": [
+          "call sensorRank(clipped, 8, 4) -> ok result=4 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 4) -> ok reserved=5839 spent=453 returned=5386",
+          "call sensorLast(selected) -> ok result=3 reserved=17 spent=17 returned=0",
+          "call largest(selected, clipped, 4) -> ok reserved=5839 spent=573 returned=5266",
+          "call sensorLast(selected) -> ok result=4 reserved=17 spent=17 returned=0",
+          "call sensorClip(clipped, 3, 4) -> ok result=770 reserved=362 spent=362 returned=0",
+          "call sensorRunLength(clipped, 770) -> ok result=2 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            3,
+            3,
+            4,
+            3,
+            3,
+            4,
+            4,
+            4
+          ],
+          "lower": 3,
+          "run_length": 2,
+          "run_start": 6,
+          "upper": 4
+        },
+        "pass": true,
+        "preflight": "pool work<=12160 host=0 free>=448 burned=0 peak cells=17 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=11100 work=1508 burned=0",
+        "within_limits": true
+      },
+      "id": "only_upper_clips",
+      "program_sha256": "c01a1fa16974242b153a98c186732079b637c63936052b188cf98f6422224351",
+      "same_preflight": true,
+      "selection": {
+        "admitted": true,
+        "budget": {
+          "cells": 56,
+          "frames": 8,
+          "slots": 0,
+          "steps": 12608
+        },
+        "calls": [
+          "call sensorRank(clipped, 8, 4) -> ok result=4 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 4) -> ok reserved=5839 spent=497 returned=5342",
+          "call sensorLast(selected) -> ok result=3 reserved=17 spent=17 returned=0",
+          "call largest(selected, clipped, 4) -> ok reserved=5839 spent=497 returned=5342",
+          "call sensorLast(selected) -> ok result=4 reserved=17 spent=17 returned=0",
+          "call sensorClip(clipped, 3, 4) -> ok result=770 reserved=362 spent=362 returned=0",
+          "call sensorRunLength(clipped, 770) -> ok result=2 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            3,
+            3,
+            4,
+            3,
+            3,
+            4,
+            4,
+            4
+          ],
+          "lower": 3,
+          "run_length": 2,
+          "run_start": 6,
+          "upper": 4
+        },
+        "pass": true,
+        "preflight": "pool work<=12160 host=0 free>=448 burned=0 peak cells=17 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=11132 work=1476 burned=0",
+        "within_limits": true
+      }
+    },
+    {
+      "heap": {
+        "admitted": true,
+        "budget": {
+          "cells": 56,
+          "frames": 8,
+          "slots": 0,
+          "steps": 12608
+        },
+        "calls": [
+          "call sensorRank(clipped, 8, 4) -> ok result=4 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 4) -> ok reserved=5839 spent=527 returned=5312",
+          "call sensorLast(selected) -> ok result=60 reserved=17 spent=17 returned=0",
+          "call largest(selected, clipped, 4) -> ok reserved=5839 spent=467 returned=5372",
+          "call sensorLast(selected) -> ok result=60 reserved=17 spent=17 returned=0",
+          "call sensorClip(clipped, 60, 60) -> ok result=2 reserved=362 spent=362 returned=0",
+          "call sensorRunLength(clipped, 2) -> ok result=2 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            60,
+            60,
+            60,
+            60,
+            60,
+            60,
+            60,
+            60
+          ],
+          "lower": 60,
+          "run_length": 2,
+          "run_start": 0,
+          "upper": 60
+        },
+        "pass": true,
+        "preflight": "pool work<=12160 host=0 free>=448 burned=0 peak cells=17 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=11132 work=1476 burned=0",
+        "within_limits": true
+      },
+      "id": "only_lower_clips",
+      "program_sha256": "0d056c678509ea6401a24d27d7632dddea63df7b7528dccb234b038b876f688d",
+      "same_preflight": true,
+      "selection": {
+        "admitted": true,
+        "budget": {
+          "cells": 56,
+          "frames": 8,
+          "slots": 0,
+          "steps": 12608
+        },
+        "calls": [
+          "call sensorRank(clipped, 8, 4) -> ok result=4 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 4) -> ok reserved=5839 spent=497 returned=5342",
+          "call sensorLast(selected) -> ok result=60 reserved=17 spent=17 returned=0",
+          "call largest(selected, clipped, 4) -> ok reserved=5839 spent=497 returned=5342",
+          "call sensorLast(selected) -> ok result=60 reserved=17 spent=17 returned=0",
+          "call sensorClip(clipped, 60, 60) -> ok result=2 reserved=362 spent=362 returned=0",
+          "call sensorRunLength(clipped, 2) -> ok result=2 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            60,
+            60,
+            60,
+            60,
+            60,
+            60,
+            60,
+            60
+          ],
+          "lower": 60,
+          "run_length": 2,
+          "run_start": 0,
+          "upper": 60
+        },
+        "pass": true,
+        "preflight": "pool work<=12160 host=0 free>=448 burned=0 peak cells=17 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=11132 work=1476 burned=0",
+        "within_limits": true
+      }
+    },
+    {
+      "heap": {
+        "admitted": true,
+        "budget": {
+          "cells": 56,
+          "frames": 8,
+          "slots": 0,
+          "steps": 12608
+        },
+        "calls": [
+          "call sensorRank(clipped, 8, 3) -> ok result=3 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 3) -> ok reserved=5839 spent=435 returned=5404",
+          "call sensorLast(selected) -> ok result=1 reserved=14 spent=14 returned=0",
+          "call largest(selected, clipped, 3) -> ok reserved=5839 spent=461 returned=5378",
+          "call sensorLast(selected) -> ok result=4294967294 reserved=14 spent=14 returned=0",
+          "call sensorClip(clipped, 1, 4294967294) -> ok result=2 reserved=362 spent=362 returned=0",
+          "call sensorRunLength(clipped, 2) -> ok result=2 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            4294967294,
+            1,
+            1,
+            4294967294,
+            2,
+            4294967293,
+            1,
+            4294967294
+          ],
+          "lower": 1,
+          "run_length": 2,
+          "run_start": 0,
+          "upper": 4294967294
+        },
+        "pass": true,
+        "preflight": "pool work<=12154 host=0 free>=454 burned=0 peak cells=16 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=11236 work=1372 burned=0",
+        "within_limits": true
+      },
+      "id": "near_word_limits",
+      "program_sha256": "502c859028591236c595bda16e4a125441f0ae28717efc5b703c573b6d6544a5",
+      "same_preflight": true,
+      "selection": {
+        "admitted": true,
+        "budget": {
+          "cells": 56,
+          "frames": 8,
+          "slots": 0,
+          "steps": 12608
+        },
+        "calls": [
+          "call sensorRank(clipped, 8, 3) -> ok result=3 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 3) -> ok reserved=5839 spent=427 returned=5412",
+          "call sensorLast(selected) -> ok result=1 reserved=14 spent=14 returned=0",
+          "call largest(selected, clipped, 3) -> ok reserved=5839 spent=427 returned=5412",
+          "call sensorLast(selected) -> ok result=4294967294 reserved=14 spent=14 returned=0",
+          "call sensorClip(clipped, 1, 4294967294) -> ok result=2 reserved=362 spent=362 returned=0",
+          "call sensorRunLength(clipped, 2) -> ok result=2 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            4294967294,
+            1,
+            1,
+            4294967294,
+            2,
+            4294967293,
+            1,
+            4294967294
+          ],
+          "lower": 1,
+          "run_length": 2,
+          "run_start": 0,
+          "upper": 4294967294
+        },
+        "pass": true,
+        "preflight": "pool work<=12154 host=0 free>=454 burned=0 peak cells=16 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=11278 work=1330 burned=0",
+        "within_limits": true
+      }
+    },
+    {
+      "heap": {
+        "admitted": true,
+        "budget": {
+          "cells": 60,
+          "frames": 8,
+          "slots": 0,
+          "steps": 15548
+        },
+        "calls": [
+          "call sensorRank(clipped, 9, 5) -> ok result=5 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 5) -> ok reserved=7261 spent=717 returned=6544",
+          "call sensorLast(selected) -> ok result=12 reserved=20 spent=20 returned=0",
+          "call largest(selected, clipped, 5) -> ok reserved=7261 spent=647 returned=6614",
+          "call sensorLast(selected) -> ok result=12 reserved=20 spent=20 returned=0",
+          "call sensorClip(clipped, 12, 12) -> ok result=4 reserved=404 spent=404 returned=0",
+          "call sensorRunLength(clipped, 4) -> ok result=4 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            12,
+            12,
+            12,
+            12,
+            12,
+            12,
+            12,
+            12,
+            12
+          ],
+          "lower": 12,
+          "run_length": 4,
+          "run_start": 0,
+          "upper": 12
+        },
+        "pass": true,
+        "preflight": "pool work<=15062 host=0 free>=486 burned=0 peak cells=26 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=13644 work=1904 burned=0",
+        "within_limits": true
+      },
+      "id": "rank_at_small_cap",
+      "program_sha256": "1f88391e9611c21ea310148ab8e06fdde201436db9038de442a324b7f2e5b551",
+      "same_preflight": true,
+      "selection": {
+        "admitted": true,
+        "budget": {
+          "cells": 60,
+          "frames": 8,
+          "slots": 0,
+          "steps": 15548
+        },
+        "calls": [
+          "call sensorRank(clipped, 9, 5) -> ok result=5 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 5) -> ok reserved=7261 spent=649 returned=6612",
+          "call sensorLast(selected) -> ok result=12 reserved=20 spent=20 returned=0",
+          "call largest(selected, clipped, 5) -> ok reserved=7261 spent=649 returned=6612",
+          "call sensorLast(selected) -> ok result=12 reserved=20 spent=20 returned=0",
+          "call sensorClip(clipped, 12, 12) -> ok result=4 reserved=404 spent=404 returned=0",
+          "call sensorRunLength(clipped, 4) -> ok result=4 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            12,
+            12,
+            12,
+            12,
+            12,
+            12,
+            12,
+            12,
+            12
+          ],
+          "lower": 12,
+          "run_length": 4,
+          "run_start": 0,
+          "upper": 12
+        },
+        "pass": true,
+        "preflight": "pool work<=15062 host=0 free>=486 burned=0 peak cells=26 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=13710 work=1838 burned=0",
+        "within_limits": true
+      }
+    },
+    {
+      "heap": {
+        "admitted": true,
+        "budget": {
+          "cells": 224,
+          "frames": 8,
+          "slots": 0,
+          "steps": 651568
+        },
+        "calls": [
+          "call sensorRank(clipped, 64, 1) -> ok result=1 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 1) -> ok reserved=322631 spent=2232 returned=320399",
+          "call sensorLast(selected) -> ok result=0 reserved=8 spent=8 returned=0",
+          "call largest(selected, clipped, 1) -> ok reserved=322631 spent=2232 returned=320399",
+          "call sensorLast(selected) -> ok result=63 reserved=8 spent=8 returned=0",
+          "call sensorClip(clipped, 0, 63) -> ok result=8192 reserved=2714 spent=2714 returned=0",
+          "call sensorRunLength(clipped, 8192) -> ok result=0 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            63,
+            62,
+            61,
+            60,
+            59,
+            58,
+            57,
+            56,
+            55,
+            54,
+            53,
+            52,
+            51,
+            50,
+            49,
+            48,
+            47,
+            46,
+            45,
+            44,
+            43,
+            42,
+            41,
+            40,
+            39,
+            38,
+            37,
+            36,
+            35,
+            34,
+            33,
+            32,
+            31,
+            30,
+            29,
+            28,
+            27,
+            26,
+            25,
+            24,
+            23,
+            22,
+            21,
+            20,
+            19,
+            18,
+            17,
+            16,
+            15,
+            14,
+            13,
+            12,
+            11,
+            10,
+            9,
+            8,
+            7,
+            6,
+            5,
+            4,
+            3,
+            2,
+            1,
+            0
+          ],
+          "lower": 0,
+          "run_length": 0,
+          "run_start": 64,
+          "upper": 63
+        },
+        "pass": true,
+        "preflight": "pool work<=648193 host=0 free>=3375 burned=0 peak cells=97 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=644173 work=7395 burned=0",
+        "within_limits": true
+      },
+      "id": "max_size_tail_one",
+      "program_sha256": "42f6da86af567deb062af8bcea077cc716f9b8a49a171d5d6ea6332bbfd92fef",
+      "same_preflight": true,
+      "selection": {
+        "admitted": true,
+        "budget": {
+          "cells": 224,
+          "frames": 8,
+          "slots": 0,
+          "steps": 651568
+        },
+        "calls": [
+          "call sensorRank(clipped, 64, 1) -> ok result=1 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 1) -> ok reserved=322631 spent=1972 returned=320659",
+          "call sensorLast(selected) -> ok result=0 reserved=8 spent=8 returned=0",
+          "call largest(selected, clipped, 1) -> ok reserved=322631 spent=1972 returned=320659",
+          "call sensorLast(selected) -> ok result=63 reserved=8 spent=8 returned=0",
+          "call sensorClip(clipped, 0, 63) -> ok result=8192 reserved=2714 spent=2714 returned=0",
+          "call sensorRunLength(clipped, 8192) -> ok result=0 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            63,
+            62,
+            61,
+            60,
+            59,
+            58,
+            57,
+            56,
+            55,
+            54,
+            53,
+            52,
+            51,
+            50,
+            49,
+            48,
+            47,
+            46,
+            45,
+            44,
+            43,
+            42,
+            41,
+            40,
+            39,
+            38,
+            37,
+            36,
+            35,
+            34,
+            33,
+            32,
+            31,
+            30,
+            29,
+            28,
+            27,
+            26,
+            25,
+            24,
+            23,
+            22,
+            21,
+            20,
+            19,
+            18,
+            17,
+            16,
+            15,
+            14,
+            13,
+            12,
+            11,
+            10,
+            9,
+            8,
+            7,
+            6,
+            5,
+            4,
+            3,
+            2,
+            1,
+            0
+          ],
+          "lower": 0,
+          "run_length": 0,
+          "run_start": 64,
+          "upper": 63
+        },
+        "pass": true,
+        "preflight": "pool work<=648193 host=0 free>=3375 burned=0 peak cells=97 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=644693 work=6875 burned=0",
+        "within_limits": true
+      }
+    },
+    {
+      "heap": {
+        "admitted": true,
+        "budget": {
+          "cells": 224,
+          "frames": 8,
+          "slots": 0,
+          "steps": 651568
+        },
+        "calls": [
+          "call sensorRank(clipped, 64, 4294967295) -> ok result=32 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 32) -> ok reserved=322631 spent=8884 returned=313747",
+          "call sensorLast(selected) -> ok result=28 reserved=101 spent=101 returned=0",
+          "call largest(selected, clipped, 32) -> ok reserved=322631 spent=8632 returned=313999",
+          "call sensorLast(selected) -> ok result=29 reserved=101 spent=101 returned=0",
+          "call sensorClip(clipped, 28, 29) -> ok result=677 reserved=2714 spent=2714 returned=0",
+          "call sensorRunLength(clipped, 677) -> ok result=37 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            29,
+            29,
+            28,
+            28,
+            28,
+            29,
+            29,
+            28,
+            28,
+            29,
+            29,
+            28,
+            28,
+            29,
+            29,
+            28,
+            28,
+            29,
+            29,
+            28,
+            28,
+            29,
+            29,
+            29,
+            28,
+            28,
+            29,
+            29,
+            28,
+            28,
+            29,
+            29,
+            28,
+            28,
+            29,
+            29,
+            28,
+            28,
+            29,
+            29,
+            28,
+            28,
+            29,
+            29,
+            29,
+            28,
+            28,
+            29,
+            29,
+            28,
+            28,
+            29,
+            29,
+            28,
+            28,
+            29,
+            29,
+            28,
+            28,
+            29,
+            29,
+            28,
+            28,
+            28
+          ],
+          "lower": 28,
+          "run_length": 37,
+          "run_start": 5,
+          "upper": 29
+        },
+        "pass": true,
+        "preflight": "pool work<=648379 host=0 free>=3189 burned=0 peak cells=101 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=630935 work=20633 burned=0",
+        "within_limits": true
+      },
+      "id": "max_size_rank_capped",
+      "program_sha256": "8c04861a4e62ffbc04faa2fad0e6a4194abe02759537fb82e62cb7368103f053",
+      "same_preflight": true,
+      "selection": {
+        "admitted": true,
+        "budget": {
+          "cells": 224,
+          "frames": 8,
+          "slots": 0,
+          "steps": 651568
+        },
+        "calls": [
+          "call sensorRank(clipped, 64, 4294967295) -> ok result=32 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 32) -> ok reserved=322631 spent=26803 returned=295828",
+          "call sensorLast(selected) -> ok result=28 reserved=101 spent=101 returned=0",
+          "call largest(selected, clipped, 32) -> ok reserved=322631 spent=26803 returned=295828",
+          "call sensorLast(selected) -> ok result=29 reserved=101 spent=101 returned=0",
+          "call sensorClip(clipped, 28, 29) -> ok result=677 reserved=2714 spent=2714 returned=0",
+          "call sensorRunLength(clipped, 677) -> ok result=37 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            29,
+            29,
+            28,
+            28,
+            28,
+            29,
+            29,
+            28,
+            28,
+            29,
+            29,
+            28,
+            28,
+            29,
+            29,
+            28,
+            28,
+            29,
+            29,
+            28,
+            28,
+            29,
+            29,
+            29,
+            28,
+            28,
+            29,
+            29,
+            28,
+            28,
+            29,
+            29,
+            28,
+            28,
+            29,
+            29,
+            28,
+            28,
+            29,
+            29,
+            28,
+            28,
+            29,
+            29,
+            29,
+            28,
+            28,
+            29,
+            29,
+            28,
+            28,
+            29,
+            29,
+            28,
+            28,
+            29,
+            29,
+            28,
+            28,
+            29,
+            29,
+            28,
+            28,
+            28
+          ],
+          "lower": 28,
+          "run_length": 37,
+          "run_start": 5,
+          "upper": 29
+        },
+        "pass": true,
+        "preflight": "pool work<=648379 host=0 free>=3189 burned=0 peak cells=101 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=594845 work=56723 burned=0",
+        "within_limits": true
+      }
+    },
+    {
+      "heap": {
+        "admitted": true,
+        "budget": {
+          "cells": 224,
+          "frames": 8,
+          "slots": 0,
+          "steps": 651568
+        },
+        "calls": [
+          "call sensorRank(clipped, 64, 32) -> ok result=32 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 32) -> ok reserved=322631 spent=6785 returned=315846",
+          "call sensorLast(selected) -> ok result=21 reserved=101 spent=101 returned=0",
+          "call largest(selected, clipped, 32) -> ok reserved=322631 spent=6321 returned=316310",
+          "call sensorLast(selected) -> ok result=21 reserved=101 spent=101 returned=0",
+          "call sensorClip(clipped, 21, 21) -> ok result=30 reserved=2714 spent=2714 returned=0",
+          "call sensorRunLength(clipped, 30) -> ok result=30 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21
+          ],
+          "lower": 21,
+          "run_length": 30,
+          "run_start": 0,
+          "upper": 21
+        },
+        "pass": true,
+        "preflight": "pool work<=648379 host=0 free>=3189 burned=0 peak cells=101 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=635345 work=16223 burned=0",
+        "within_limits": true
+      },
+      "id": "max_size_boundary_blocks",
+      "program_sha256": "99a382642afed025d21e6003612e015d1066a1994a9c05a0fe9853696976a455",
+      "same_preflight": true,
+      "selection": {
+        "admitted": true,
+        "budget": {
+          "cells": 224,
+          "frames": 8,
+          "slots": 0,
+          "steps": 651568
+        },
+        "calls": [
+          "call sensorRank(clipped, 64, 32) -> ok result=32 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 32) -> ok reserved=322631 spent=26803 returned=295828",
+          "call sensorLast(selected) -> ok result=21 reserved=101 spent=101 returned=0",
+          "call largest(selected, clipped, 32) -> ok reserved=322631 spent=26803 returned=295828",
+          "call sensorLast(selected) -> ok result=21 reserved=101 spent=101 returned=0",
+          "call sensorClip(clipped, 21, 21) -> ok result=30 reserved=2714 spent=2714 returned=0",
+          "call sensorRunLength(clipped, 30) -> ok result=30 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21,
+            21
+          ],
+          "lower": 21,
+          "run_length": 30,
+          "run_start": 0,
+          "upper": 21
+        },
+        "pass": true,
+        "preflight": "pool work<=648379 host=0 free>=3189 burned=0 peak cells=101 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=594845 work=56723 burned=0",
+        "within_limits": true
+      }
+    },
+    {
+      "heap": {
+        "admitted": true,
+        "budget": {
+          "cells": 224,
+          "frames": 8,
+          "slots": 0,
+          "steps": 651568
+        },
+        "calls": [
+          "call sensorRank(clipped, 64, 23) -> ok result=23 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 23) -> ok reserved=322631 spent=7493 returned=315138",
+          "call sensorLast(selected) -> ok result=1429136553 reserved=74 spent=74 returned=0",
+          "call largest(selected, clipped, 23) -> ok reserved=322631 spent=7553 returned=315078",
+          "call sensorLast(selected) -> ok result=2683417571 reserved=74 spent=74 returned=0",
+          "call sensorClip(clipped, 1429136553, 2683417571) -> ok result=387 reserved=2714 spent=2714 returned=0",
+          "call sensorRunLength(clipped, 387) -> ok result=3 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            1429136553,
+            1429136553,
+            2207042835,
+            2683417571,
+            1429136553,
+            1429136553,
+            2326136519,
+            2683417571,
+            1429136553,
+            1429136553,
+            2445230203,
+            2683417571,
+            1429136553,
+            1460808642,
+            2564323887,
+            2683417571,
+            1429136553,
+            1579902326,
+            2683417571,
+            2683417571,
+            1429136553,
+            1698996010,
+            2683417571,
+            2683417571,
+            1429136553,
+            1818089694,
+            2683417571,
+            2683417571,
+            1429136553,
+            1937183378,
+            2683417571,
+            2683417571,
+            1429136553,
+            2056277062,
+            2683417571,
+            2683417571,
+            1429136553,
+            2175370746,
+            2683417571,
+            1429136553,
+            1429136553,
+            2294464430,
+            2683417571,
+            1429136553,
+            1429136553,
+            2413558114,
+            2683417571,
+            1429136553,
+            1429136553,
+            2532651798,
+            2683417571,
+            1429136553,
+            1548230237,
+            2651745482,
+            2683417571,
+            1429136553,
+            1667323921,
+            2683417571,
+            2683417571,
+            1429136553,
+            1786417605,
+            2683417571,
+            2683417571,
+            1429136553
+          ],
+          "lower": 1429136553,
+          "run_length": 3,
+          "run_start": 3,
+          "upper": 2683417571
+        },
+        "pass": true,
+        "preflight": "pool work<=648325 host=0 free>=3243 burned=0 peak cells=97 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=633459 work=18109 burned=0",
+        "within_limits": true
+      },
+      "id": "max_size_mixed_words",
+      "program_sha256": "fa3b64c7c5fadf12e703eab016c177a1d0f2c6b9b2f94d392b1b5a093b8e3475",
+      "same_preflight": true,
+      "selection": {
+        "admitted": true,
+        "budget": {
+          "cells": 224,
+          "frames": 8,
+          "slots": 0,
+          "steps": 651568
+        },
+        "calls": [
+          "call sensorRank(clipped, 64, 23) -> ok result=23 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 23) -> ok reserved=322631 spent=21277 returned=301354",
+          "call sensorLast(selected) -> ok result=1429136553 reserved=74 spent=74 returned=0",
+          "call largest(selected, clipped, 23) -> ok reserved=322631 spent=21277 returned=301354",
+          "call sensorLast(selected) -> ok result=2683417571 reserved=74 spent=74 returned=0",
+          "call sensorClip(clipped, 1429136553, 2683417571) -> ok result=387 reserved=2714 spent=2714 returned=0",
+          "call sensorRunLength(clipped, 387) -> ok result=3 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            1429136553,
+            1429136553,
+            2207042835,
+            2683417571,
+            1429136553,
+            1429136553,
+            2326136519,
+            2683417571,
+            1429136553,
+            1429136553,
+            2445230203,
+            2683417571,
+            1429136553,
+            1460808642,
+            2564323887,
+            2683417571,
+            1429136553,
+            1579902326,
+            2683417571,
+            2683417571,
+            1429136553,
+            1698996010,
+            2683417571,
+            2683417571,
+            1429136553,
+            1818089694,
+            2683417571,
+            2683417571,
+            1429136553,
+            1937183378,
+            2683417571,
+            2683417571,
+            1429136553,
+            2056277062,
+            2683417571,
+            2683417571,
+            1429136553,
+            2175370746,
+            2683417571,
+            1429136553,
+            1429136553,
+            2294464430,
+            2683417571,
+            1429136553,
+            1429136553,
+            2413558114,
+            2683417571,
+            1429136553,
+            1429136553,
+            2532651798,
+            2683417571,
+            1429136553,
+            1548230237,
+            2651745482,
+            2683417571,
+            1429136553,
+            1667323921,
+            2683417571,
+            2683417571,
+            1429136553,
+            1786417605,
+            2683417571,
+            2683417571,
+            1429136553
+          ],
+          "lower": 1429136553,
+          "run_length": 3,
+          "run_start": 3,
+          "upper": 2683417571
+        },
+        "pass": true,
+        "preflight": "pool work<=648325 host=0 free>=3243 burned=0 peak cells=97 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=605951 work=45617 burned=0",
+        "within_limits": true
+      }
+    },
+    {
+      "heap": {
+        "admitted": true,
+        "budget": {
+          "cells": 224,
+          "frames": 8,
+          "slots": 0,
+          "steps": 651568
+        },
+        "calls": [
+          "call sensorRank(clipped, 64, 12) -> ok result=12 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 12) -> ok reserved=322631 spent=4482 returned=318149",
+          "call sensorLast(selected) -> ok result=10 reserved=41 spent=41 returned=0",
+          "call largest(selected, clipped, 12) -> ok reserved=322631 spent=4565 returned=318066",
+          "call sensorLast(selected) -> ok result=30 reserved=41 spent=41 returned=0",
+          "call sensorClip(clipped, 10, 30) -> ok result=1 reserved=2714 spent=2714 returned=0",
+          "call sensorRunLength(clipped, 1) -> ok result=1 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            10,
+            10,
+            10,
+            30,
+            30,
+            30,
+            30,
+            10,
+            10,
+            10,
+            10,
+            30,
+            30,
+            30,
+            30,
+            10,
+            10,
+            10,
+            10,
+            30,
+            30,
+            30,
+            30,
+            10,
+            10,
+            10,
+            10,
+            30,
+            30,
+            30,
+            30,
+            10,
+            10,
+            10,
+            10,
+            30,
+            30,
+            30,
+            30,
+            10,
+            10,
+            10,
+            10,
+            30,
+            30,
+            30,
+            30,
+            10,
+            10,
+            10,
+            10,
+            30,
+            30,
+            30,
+            30,
+            10,
+            10,
+            10,
+            10,
+            30,
+            30,
+            30,
+            30,
+            10
+          ],
+          "lower": 10,
+          "run_length": 1,
+          "run_start": 0,
+          "upper": 30
+        },
+        "pass": true,
+        "preflight": "pool work<=648259 host=0 free>=3309 burned=0 peak cells=97 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=639524 work=12044 burned=0",
+        "within_limits": true
+      },
+      "id": "max_size_duplicate_bounds",
+      "program_sha256": "b52d2f03cdc9d65579dd5980dc79f4b60d0d3a139e2dd67a4cd76adf2ea0296b",
+      "same_preflight": true,
+      "selection": {
+        "admitted": true,
+        "budget": {
+          "cells": 224,
+          "frames": 8,
+          "slots": 0,
+          "steps": 651568
+        },
+        "calls": [
+          "call sensorRank(clipped, 64, 12) -> ok result=12 reserved=20 spent=20 returned=0",
+          "call smallest(selected, clipped, 12) -> ok reserved=322631 spent=12653 returned=309978",
+          "call sensorLast(selected) -> ok result=10 reserved=41 spent=41 returned=0",
+          "call largest(selected, clipped, 12) -> ok reserved=322631 spent=12653 returned=309978",
+          "call sensorLast(selected) -> ok result=30 reserved=41 spent=41 returned=0",
+          "call sensorClip(clipped, 10, 30) -> ok result=1 reserved=2714 spent=2714 returned=0",
+          "call sensorRunLength(clipped, 1) -> ok result=1 reserved=4 spent=4 returned=0"
+        ],
+        "correct": true,
+        "outputs": {
+          "clipped": [
+            10,
+            10,
+            10,
+            30,
+            30,
+            30,
+            30,
+            10,
+            10,
+            10,
+            10,
+            30,
+            30,
+            30,
+            30,
+            10,
+            10,
+            10,
+            10,
+            30,
+            30,
+            30,
+            30,
+            10,
+            10,
+            10,
+            10,
+            30,
+            30,
+            30,
+            30,
+            10,
+            10,
+            10,
+            10,
+            30,
+            30,
+            30,
+            30,
+            10,
+            10,
+            10,
+            10,
+            30,
+            30,
+            30,
+            30,
+            10,
+            10,
+            10,
+            10,
+            30,
+            30,
+            30,
+            30,
+            10,
+            10,
+            10,
+            10,
+            30,
+            30,
+            30,
+            30,
+            10
+          ],
+          "lower": 10,
+          "run_length": 1,
+          "run_start": 0,
+          "upper": 30
+        },
+        "pass": true,
+        "preflight": "pool work<=648259 host=0 free>=3309 burned=0 peak cells=97 slots=0 frames=3",
+        "settled": true,
+        "total": "total host=0 free=623265 work=28303 burned=0",
+        "within_limits": true
+      }
+    }
+  ],
+  "same_preflight": 22
+}

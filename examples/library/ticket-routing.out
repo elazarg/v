@@ -1,0 +1,20 @@
+draw 93 | work=0 host=0 free=93 held=0 cells=0 slots=0 burned=0
+array a length=0 capacity=0 words=[] | work=1 host=0 free=92 held=0 cells=1 slots=0 burned=0
+call route(a, 2) -> request Route need=11 spent=8 returned=0 held=3 | work=8 host=0 free=81 held=3 cells=3 slots=0 burned=0
+call forward(request) -> request Route need=1 spent=1 returned=0 held=3 | work=1 host=0 free=80 held=3 cells=3 slots=0 burned=0
+call write(request, 4, 7) -> a array need=4 spent=7 returned=0 held=0 | work=7 host=0 free=76 held=0 cells=3 slots=0 burned=0
+read a 1 -> 7 length=2 capacity=2 words=[7, 7] | work=1 host=0 free=75 held=0 cells=3 slots=0 burned=0
+drop a length=2 capacity=2 words=[7, 7] | work=1 host=0 free=74 held=0 cells=0 slots=0 burned=0
+array b length=0 capacity=0 words=[] | work=1 host=0 free=73 held=0 cells=1 slots=0 burned=0
+call routeAndWrite(b, 5, 5, 7) -> b array need=20 spent=18 returned=2 held=0 | work=18 host=0 free=55 held=0 cells=1 slots=0 burned=0
+call route(b, 5) -> request Route need=9 spent=8 returned=1 held=0 | work=8 host=0 free=47 held=0 cells=1 slots=0 burned=0
+call forward(request) -> request Route need=1 spent=1 returned=0 held=0 | work=1 host=0 free=46 held=0 cells=1 slots=0 burned=0
+call write(request, 4, 7) -> b array need=15 spent=15 returned=0 held=0 | work=15 host=0 free=31 held=0 cells=5 slots=0 burned=0
+read b 3 -> 0 length=4 capacity=4 words=[0, 0, 0, 0] | work=1 host=0 free=30 held=0 cells=5 slots=0 burned=0
+drop b length=4 capacity=4 words=[0, 0, 0, 0] | work=1 host=0 free=29 held=0 cells=0 slots=0 burned=0
+array c length=0 capacity=0 words=[] | work=1 host=0 free=28 held=0 cells=1 slots=0 burned=0
+push c 9 length=1 capacity=1 words=[9] | work=2 host=0 free=26 held=0 cells=2 slots=0 burned=0
+call routeAndWrite(c, 5, 2, 7) -> c array need=24 spent=24 returned=0 held=0 | work=24 host=0 free=2 held=0 cells=4 during=5 slots=0 burned=0
+read c 2 -> 0 length=3 capacity=3 words=[9, 0, 0] | work=1 host=0 free=1 held=0 cells=4 slots=0 burned=0
+drop c length=3 capacity=3 words=[9, 0, 0] | work=1 host=0 free=0 held=0 cells=0 slots=0 burned=0
+total host=0 free=0 work=93 burned=0

@@ -1,0 +1,19 @@
+draw 1712 | work=0 host=1696 free=1712 held=0 cells=0 slots=0 burned=0
+array samples length=0 capacity=0 words=[] | work=1 host=1696 free=1711 held=0 cells=1 slots=0 burned=0
+push samples 8 length=1 capacity=1 words=[8] | work=2 host=1696 free=1709 held=0 cells=2 slots=0 burned=0
+push samples 2 length=2 capacity=2 words=[8, 2] | work=3 host=1696 free=1706 held=0 cells=3 during=4 slots=0 burned=0
+push samples 8 length=3 capacity=4 words=[8, 2, 8] | work=4 host=1696 free=1702 held=0 cells=5 during=7 slots=0 burned=0
+push samples 4 length=4 capacity=4 words=[8, 2, 8, 4] | work=1 host=1696 free=1701 held=0 cells=5 slots=0 burned=0
+array cheapest length=0 capacity=0 words=[] | work=1 host=1696 free=1700 held=0 cells=6 slots=0 burned=0
+array ballast length=0 capacity=0 words=[] | work=1 host=1696 free=1699 held=0 cells=7 slots=0 burned=0
+push ballast 9 length=1 capacity=1 words=[9] | work=2 host=1696 free=1697 held=0 cells=8 slots=0 burned=0
+call smallest(cheapest, samples, 2) -> full reserved=1691 spent=3 returned=1688 length=0 capacity=0 words=[] | work=4 host=1696 free=1693 held=0 cells=8 slots=0 burned=0
+drop ballast length=1 capacity=1 words=[9] | work=1 host=1696 free=1692 held=0 cells=6 slots=0 burned=0
+call smallest(cheapest, samples, 2) -> ok reserved=1691 spent=178 returned=1513 length=2 capacity=2 words=[2, 4] | work=179 host=1696 free=1513 held=0 cells=8 slots=0 burned=0
+draw 1696 | work=0 host=0 free=3209 held=0 cells=8 slots=0 burned=0
+drop cheapest length=2 capacity=2 words=[2, 4] | work=1 host=0 free=3208 held=0 cells=5 slots=0 burned=0
+array best length=0 capacity=0 words=[] | work=1 host=0 free=3207 held=0 cells=6 slots=0 burned=0
+call largest(best, samples, 2) -> ok reserved=1691 spent=191 returned=1500 length=2 capacity=2 words=[8, 8] | work=192 host=0 free=3015 held=0 cells=8 slots=0 burned=0
+drop best length=2 capacity=2 words=[8, 8] | work=1 host=0 free=3014 held=0 cells=5 slots=0 burned=0
+drop samples length=4 capacity=4 words=[8, 2, 8, 4] | work=1 host=0 free=3013 held=0 cells=0 slots=0 burned=0
+total host=0 free=3013 work=395 burned=0

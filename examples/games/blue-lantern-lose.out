@@ -1,0 +1,17 @@
+Blue Lantern
+Collect samples at the kelp (1) and vent (2), then return to the hatch (0).
+Use go 0, go 1, or go 2 to swim to a site.
+Hatch to kelp costs 2 air, kelp to vent 3, vent to hatch 4, in either direction.
+Use go 3, go 4, or go 5 to jet to the hatch, kelp, or vent for 1 air.
+You have 7 air and one jet charge. Reaching 0 air loses. Enter status to check supplies.
+Air left: 6
+You collect the kelp sample.
+No jet charge remains. Choose a swimming route.
+Site (0 hatch, 1 kelp, 2 vent): 1
+Air left: 6
+Jet charges: 0
+Samples collected: 1
+Air left: 3
+You collect the vent sample.
+Air left: 0
+Your air runs out before you arrive. You lose.

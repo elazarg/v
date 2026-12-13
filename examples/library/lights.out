@@ -1,0 +1,16 @@
+draw 102 | work=0 host=0 free=102 held=0 cells=0 slots=0 burned=0
+array front length=0 capacity=0 words=[] | work=1 host=0 free=101 held=0 cells=1 slots=0 burned=0
+push front 5 length=1 capacity=1 words=[5] | work=2 host=0 free=99 held=0 cells=2 slots=0 burned=0
+push front 80 length=2 capacity=2 words=[5, 80] | work=3 host=0 free=96 held=0 cells=3 during=4 slots=0 burned=0
+push front 60 length=3 capacity=4 words=[5, 80, 60] | work=4 host=0 free=92 held=0 cells=5 during=7 slots=0 burned=0
+array back length=0 capacity=0 words=[] | work=1 host=0 free=91 held=0 cells=6 slots=0 burned=0
+push back 30 length=1 capacity=1 words=[30] | work=2 host=0 free=89 held=0 cells=7 slots=0 burned=0
+call powerOn((front, back)) -> lights Lights need=14 spent=12 returned=0 held=2 | work=12 host=0 free=75 held=2 cells=9 slots=0 burned=0
+call pulse(lights, 10) -> lights Lights need=37 spent=37 returned=0 held=2 | work=37 host=0 free=38 held=2 cells=9 slots=0 burned=0
+call pulse(lights, 20) -> lights Lights need=26 spent=27 returned=0 held=1 | work=27 host=0 free=12 held=1 cells=8 during=9 slots=0 burned=0
+call powerOff(lights) -> (front, back) (array, array) need=8 spent=9 returned=0 held=0 | work=9 host=0 free=4 held=0 cells=7 during=8 slots=0 burned=0
+read front 2 -> 60 length=3 capacity=4 words=[0, 60, 60] | work=1 host=0 free=3 held=0 cells=7 slots=0 burned=0
+read back 0 -> 20 length=1 capacity=1 words=[20] | work=1 host=0 free=2 held=0 cells=7 slots=0 burned=0
+drop front length=3 capacity=4 words=[0, 60, 60] | work=1 host=0 free=1 held=0 cells=2 slots=0 burned=0
+drop back length=1 capacity=1 words=[20] | work=1 host=0 free=0 held=0 cells=0 slots=0 burned=0
+total host=0 free=0 work=102 burned=0

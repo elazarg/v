@@ -1,0 +1,25 @@
+own fn summarize(array, (array, array), word tolerance) returns commit {
+  borrow audit_scan(tolerance);
+}
+
+fn audit_scan(mut array report, array low, array high, word tolerance) steps infer {
+  let have_light = 0;
+  let light = 0;
+  let width = 0;
+  let excess = 0;
+  let over_limit = 0;
+  let total_excess = 0;
+  let sum = 0;
+
+  // The two shortlists have equal length. Alternate light and heavy ranks.
+  for left in low, right in high prefer have_light == 0 as item {
+    set width = item - light;
+    set excess = select(have_light * (width > tolerance), width - tolerance, 0);
+    set over_limit = over_limit + (excess != 0);
+    set sum = total_excess + excess;
+    set total_excess = select(sum < total_excess, 4294967295, sum);
+    set light = select(have_light, light, item);
+    set have_light = 1 - have_light;
+  }
+  commit report(over_limit, total_excess);
+}

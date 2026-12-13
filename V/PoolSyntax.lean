@@ -1,0 +1,232 @@
+import V.Syntax
+
+namespace V
+
+inductive Bin where
+  | add | sub | mul | div | mod
+  deriving Repr, Inhabited
+
+inductive Cmp where
+  | eq | ne | lt | le | gt | ge
+  deriving Repr, Inhabited
+
+def Cmp.test : Cmp → Nat → Nat → Bool
+  | .eq => (· == ·)
+  | .ne => (· != ·)
+  | .lt => (· < ·)
+  | .le => (· ≤ ·)
+  | .gt => (· > ·)
+  | .ge => (· ≥ ·)
+
+inductive Expr where
+  | lit (k : Nat)
+  | var (name : String)
+  | bin (op : Bin) (a b : Expr)
+  | compare (op : Cmp) (a b : Expr)
+  | select (condition yes no : Expr)
+  deriving Repr, Inhabited
+
+inductive IndexExpr where
+  | lit (n : Nat)
+  | var (name : String)
+  | length (array : String)
+  | add (a b : IndexExpr)
+  | sub (a b : IndexExpr)
+  | mul (a b : IndexExpr)
+  | div (a : IndexExpr) (d : Nat)
+  deriving Repr, Inhabited
+
+inductive IndexStmt where
+  | load (array : String) (index : IndexExpr) (dest : String)
+  | store (array : String) (index : IndexExpr) (value : Expr)
+  | swap (left : String) (i : IndexExpr) (right : String) (j : IndexExpr)
+  | set (name : String) (value : Expr)
+  deriving Repr, Inhabited
+
+inductive DescentStmt where
+  | step (op : IndexStmt) (rest : DescentStmt)
+  | branch (test : Expr) (yes no : DescentStmt)
+  | probe (name : String) (index : IndexExpr) (yes no : DescentStmt)
+  | next (name : String)
+  | stop
+  deriving Repr, Inhabited
+
+inductive ArrayStmt where
+  | commit (array : String) (fields : List Expr)
+  | guardEq (word : String) (value : Nat) (result : Option Expr)
+  | ifLength (array limit : String) (below full : List ArrayStmt)
+  | reserve (array : String)
+  | each (item array : String) (body : List ArrayStmt)
+  | drain (x left y right : String) (predicate : Expr) (item : String) (body : List ArrayStmt)
+  | mac (item factor carry : String)
+  | push (array word : String)
+  | set (name : String) (value : Expr)
+  | call (fn array : String) (args : List Expr) (dest : Option String)
+  | tryCall (fn array : String) (args : List Expr) (dest : Option String)
+  | emit (array : String) (value : Expr) (condition : Option (String × Nat))
+  | forward (fn array : String) (args : List Expr)
+  | ret (value : Option Expr)
+  | partition (item array : String) (predicate : Expr) (dest : String)
+  | indexed (cursor array : String) (divisor : Nat) (body : List IndexStmt)
+  | descend (cursor array : String) (body : DescentStmt)
+  | ascend (cursor array : String) (body : DescentStmt)
+  | prefixes (cursor array : String) (body : List IndexStmt) (fn : String)
+  | atIndex (cursor array : String) (offset : Expr) (hit miss : List IndexStmt)
+  deriving Repr, Inhabited
+
+structure StreamContract where
+  target : String
+  frames : Nat
+  limit : String
+  refusal : Nat
+  deriving Repr, Inhabited
+
+structure ArrayFn where
+  name : String
+  array : String
+  params : List String
+  budget : Option Cost
+  body : List ArrayStmt
+  returnsWord : Bool := false
+  inputs : List String := []
+  locals : List (String × Expr) := []
+  contract : Option StreamContract := none
+  /-- Diagnostic flag set after loading, never by source syntax. -/
+  traceIndex : Bool := false
+  deriving Repr, Inhabited
+
+inductive OwnArg where
+  | lit (n : Nat)
+  | var (name : String)
+  deriving Repr, Inhabited
+
+/-- Product types and pool binding patterns share the same binary shape.
+    In a type the leaves are nominal names, in a pattern they are handles. -/
+inductive OwnShape where
+  | name (value : String)
+  | pair (left right : OwnShape)
+  deriving Repr, Inhabited, BEq
+
+instance : Coe String OwnShape := ⟨OwnShape.name⟩
+
+def OwnShape.pretty : OwnShape → String
+  | .name value => value
+  | .pair left right => s!"({left.pretty}, {right.pretty})"
+
+instance : ToString OwnShape := ⟨OwnShape.pretty⟩
+
+def OwnShape.names : OwnShape → List String
+  | .name value => [value]
+  | .pair left right => left.names ++ right.names
+
+/-- Lengths and their quotients stay natural until a word is stored. -/
+inductive PoolExpr where
+  | lit (value : Nat)
+  | var (name : String)
+  | length (array : String)
+  | min (left right : PoolExpr)
+  | div (value : PoolExpr) (divisor : Nat)
+  deriving Repr, Inhabited
+
+inductive OwnStmt where
+  | save (value : OwnArg)
+  | take (name : String)
+  | word (name : String) (expr : PoolExpr)
+  | ifZero (arg : OwnArg) (yes no : List OwnStmt)
+  | commit (values : List OwnArg)
+  | scratch (body refused : List OwnStmt)
+  | start
+  | advance (item : String) (edit : Expr)
+  | focus (right : Bool) (body : List OwnStmt)
+  | reserve (arg : OwnArg)
+  | fill (arg : OwnArg)
+  | cancel
+  | wrap (typeName tag : String)
+  | cases (side : Option Bool) (arms : List (String × List OwnStmt))
+  | call (fn : String) (args : List OwnArg)
+  | borrow (fn : String) (args : List OwnArg)
+  | borrowInto (fn : String) (args : List OwnArg) (dest : String)
+  | reorder (source target : OwnShape)
+  deriving Repr, Inhabited
+
+structure LinearType where
+  name : String
+  cases : List (String × OwnShape)
+  publicCases : Bool := false
+  origin : String := ""
+  deriving Repr, Inhabited
+
+structure OwnHint where
+  guard : Option (String × OwnArg) := none
+  grant : Option Expr := none
+  extra : Option Expr := none
+  frames : Option Nat := none
+  deriving Repr, Inhabited
+
+structure OwnFn where
+  name : String
+  input : OwnShape
+  output : OwnShape
+  params : List String
+  body : List OwnStmt
+  origin : String := ""
+  hints : List OwnHint := []
+  /-- Diagnostic flag set after loading, never by source syntax. -/
+  traceIndex : Bool := false
+  deriving Repr, Inhabited
+
+inductive PoolArg where
+  | lit (value : Nat)
+  | word (name : String)
+  deriving Repr, Inhabited
+
+inductive Delivery where
+  | discard
+  | push (dest : String)
+  | bind (dest : String)
+  deriving Repr, Inhabited
+
+/-- Commands at the host boundary. A pool is a finite, closed ownership scope. -/
+inductive Op where
+  | word (name : String) (value : PoolExpr)
+  | assign (name : String) (value : PoolExpr)
+  | branch (test : PoolExpr) (value : Nat) (yes no : List Op)
+  | apply (fn array : String) (inputs : List String) (args : List PoolArg)
+      (delivery : Delivery) (success : List Op) (fallback : Option (List Op))
+  | draw (amount : Nat)
+  | release (amount : Nat)
+  | burn (amount : Nat)
+  | queue (name : String)
+  | array (name : String)
+  | push (name : String) (value : Nat)
+  | pop (name : String)
+  | read (name : String) (index : Nat)
+  | write (name : String) (index value : Nat)
+  | muladd (name : String) (factor addend : Nat)
+  | move (name dest : String)
+  | drop (name : String)
+  | spawn (name fn : String) (n x : Nat)
+  | spawnFrom (name fn : String) (n : Nat) (queue : String)
+  | grant (name : String) (amount : Nat)
+  | dispatch (name : String)
+  | cancel (name : String)
+  | invoke (fn array : String) (args : List Nat) (fallback : Option (List Op))
+      (pushTo : Option String)
+  | stream (fn array : String) (inputs : List String) (args : List Nat)
+      (fallback : Option (List Op)) (pushTo : Option String)
+  | bindOwner (dest : OwnShape) (fn : String) (source : OwnShape) (args : List PoolArg)
+  deriving Repr, Inhabited
+
+structure Pool where
+  steps : Nat
+  cells : Nat
+  slots : Nat
+  frames : Nat
+  body : List Op
+  functions : List ArrayFn := []
+  imports : List String := []
+  types : List LinearType := []
+  owners : List OwnFn := []
+  deriving Repr, Inhabited
+
+end V

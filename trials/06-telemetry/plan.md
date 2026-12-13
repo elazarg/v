@@ -1,0 +1,7 @@
+# Trial 06 protocol
+
+The [freeze](before.json) has digest `c561b0abdea55825a00373f30a092e3e22f8c0f0263a293680d760dfda63630b`. We froze V, including its current compiler and tickets library, and fixed the [ownership interface](public/harness.md) before a fresh Sol 6.2 session chose a concrete traversal task. The author received that interface, the word width, a request for an application with an invariant, interruption and cleanup, and guidance to prefer bounded per-call work and space. No implementation or language examples were supplied. This is a directed expressiveness test, separate from the shortlist draw.
+
+The author seals the examples and hidden oracle before the implementer receives the problem. A second independent Sol 6.2 session has ten minutes from disclosure, using the frozen README, Resources, ResourceFlow, Ownership, public specification, interface and compiler wrapper. Both sessions use shared storage under access instructions. The main evaluator gives no hints. No compiler or implementation changes are permitted after submission and before scoring.
+
+The primary question excludes the built-in walk. A separately reported comparison may use it. A quantity in a public contract is recorded separately from what an actual execution requires. The evaluator checks all hidden fixtures, the observable return on interruption, cleanup, the required grants, operation bounds and generality. Any missing behavioral or resource requirement makes a submission partial. A failed encoding is evidence about that attempt, not an impossibility proof.

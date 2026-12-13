@@ -1,0 +1,20 @@
+{
+  "failed_runs": 0,
+  "first_failure": null,
+  "providers": {
+    "heap": {
+      "passed": 109,
+      "peak_cells": 231,
+      "peak_frames": 3,
+      "worst_work": 13748
+    },
+    "selection": {
+      "passed": 109,
+      "peak_cells": 231,
+      "peak_frames": 3,
+      "worst_work": 38112
+    }
+  },
+  "same_preflight": 109,
+  "samples": 109
+}

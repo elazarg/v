@@ -1,0 +1,12 @@
+draw 107 | work=0 host=0 free=107 held=0 cells=0 slots=0 burned=0
+array samples length=0 capacity=0 words=[] | work=1 host=0 free=106 held=0 cells=1 slots=0 burned=0
+push samples 20 length=1 capacity=1 words=[20] | work=2 host=0 free=104 held=0 cells=2 slots=0 burned=0
+push samples 30 length=2 capacity=2 words=[20, 30] | work=3 host=0 free=101 held=0 cells=3 during=4 slots=0 burned=0
+push samples 40 length=3 capacity=4 words=[20, 30, 40] | work=4 host=0 free=97 held=0 cells=5 during=7 slots=0 burned=0
+array log length=0 capacity=0 words=[] | work=1 host=0 free=96 held=0 cells=6 slots=0 burned=0
+push log 10 length=1 capacity=1 words=[10] | work=2 host=0 free=94 held=0 cells=7 slots=0 burned=0
+call recordBatch((log, samples), 4, 2) -> result ContractLog need=90 spent=53 returned=37 held=0 | work=53 host=0 free=41 held=0 cells=8 during=9 slots=0 burned=0
+call releaseBatch(result) -> (log, samples) (array, array) need=2 spent=2 returned=0 held=0 | work=2 host=0 free=39 held=0 cells=8 slots=0 burned=0
+drop log length=2 capacity=2 words=[80, 20] | work=1 host=0 free=38 held=0 cells=5 slots=0 burned=0
+drop samples length=3 capacity=4 words=[20, 30, 40] | work=1 host=0 free=37 held=0 cells=0 slots=0 burned=0
+total host=0 free=37 work=70 burned=0

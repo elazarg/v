@@ -1,0 +1,42 @@
+use "audit.vlib";
+
+exits ParcelAudit {
+  Ready(array, array);
+  Short(array, array);
+  LowFull(array, array);
+  HighFull(array, array);
+}
+
+// Return the work arrays to their scopes in reverse acquisition order.
+own fn restoreScratch((array, (array, array)), array) returns (array, (array, (array, array))) {
+  reorder ((report, (low, high)), weights) to (high, (low, (weights, report)));
+}
+
+own fn auditWeights(array, array, word k, word tolerance) returns ParcelAudit
+prove { when k == 0 grant <= 17, extra_cells <= 0, frames <= 1; } {
+  word count = min(k, len(first) / 2);
+  if count == 0 {
+    second { commit(0, 0); }
+    match second {
+      ok { wrap ParcelAudit.Ready; }
+      short { wrap ParcelAudit.Short; }
+    }
+  } else {
+    scratch {
+      scratch {
+        reorder (high, (low, (weights, report))) to ((low, weights), (high, report));
+        call audit(count, tolerance);
+        match {
+          Ready    { call restoreScratch(); second { second { wrap ParcelAudit.Ready; } } }
+          Short    { call restoreScratch(); second { second { wrap ParcelAudit.Short; } } }
+          LowFull  { call restoreScratch(); second { second { wrap ParcelAudit.LowFull; } } }
+          HighFull { call restoreScratch(); second { second { wrap ParcelAudit.HighFull; } } }
+        }
+      } else {
+        second { wrap ParcelAudit.HighFull; }
+      }
+    } else {
+      wrap ParcelAudit.LowFull;
+    }
+  }
+}

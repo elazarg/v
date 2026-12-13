@@ -1,0 +1,37 @@
+import V.Allocator
+import V.Credit
+
+namespace V.Pool
+
+/-- The part of a reserved charge returned at execution. Dispatch and calls
+    through an interface may return more than the guaranteed refund. -/
+structure Settlement (bound : Nat) where
+  message : String
+  extra : Nat
+  spent : Nat
+  accounted : spent + extra = bound
+
+/-- A transition consumes one entire store and returns its exclusive successor.
+    The two columns are the sources and destinations of all credits involved.
+    Frame supply is checked again when admitting the transition. -/
+structure Transfer (before : Store) where
+  after : Store
+  need : Nat
+  give : Nat
+  work : Nat
+  draw : Nat := 0
+  release : Nat := 0
+  burn : Nat := 0
+  frames : Nat := 0
+  scratch : Nat := 0
+  full : Bool := false
+  result : Option Word := none
+  settle : Unit → Settlement work
+  balance : before.held + need + draw = after.held + give + work + release + burn
+
+/-- Only the liquid transfer is shared with an ownership receipt. The
+    enclosing pool accounts separately for host draws, releases and burns.
+    Settlement savings belong to the audit and cannot fund a later gate. -/
+def Transfer.credit {s : Store} (t : Transfer s) : Owned.Credit := ⟨t.need, t.give⟩
+
+end V.Pool

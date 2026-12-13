@@ -1,0 +1,20 @@
+#!/usr/bin/env python3
+"""Run the frozen compiler against just the public shortlist interface."""
+from pathlib import Path
+import shutil, sys, subprocess, tempfile
+tool=Path(__file__).resolve().parent.parent/'tool'
+cmd, name=sys.argv[1:]
+src=Path(name).resolve()
+assert cmd in ('check','trace') and src.suffix in ('.v','.vlib')
+with tempfile.TemporaryDirectory() as wd:
+    for link in src.parent.glob('*.vlib'):
+        shutil.copyfile(link,Path(wd)/link.name)
+    shutil.copyfile(src,Path(wd)/src.name)
+    for dep in (tool/'deps').glob('*.vlib'):
+        shutil.copyfile(dep,Path(wd)/dep.name)
+    out=subprocess.run([tool/'v',cmd,src.name],cwd=wd,text=True,capture_output=True)
+    print(out.stderr,end='',file=sys.stderr)
+    for line in out.stdout.splitlines():
+        if cmd=='trace' or line.startswith(('own ', 'exits ', 'linear ', '  ', 'pool ', 'contract ', 'smallest(', 'largest(')) or line.partition('(')[0]+'(' in src.read_text():
+            print(line)
+    sys.exit(out.returncode)

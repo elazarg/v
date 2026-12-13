@@ -1,0 +1,334 @@
+import V.ArrayLoop
+
+namespace V.Borrow
+
+variable {k : Nat} {r : Bool}
+
+/-- After any fallible reservation, the tail only edits existing words
+    and optionally appends once into a proven spare slot. -/
+structure TailOut (b : Buffer) (limit depth : Nat) (room r : Bool) where
+  result : Result r
+  after : Buffer
+  work : Nat
+  paid : work ≤ limit
+  capacity : after.capacity = b.capacity
+  length : b.data.size ≤ after.data.size ∧ after.data.size ≤ b.data.size + room.toNat
+  peak : Fin (depth + 1)
+
+structure Tail (k : Nat) (room r : Bool) where
+  bound : Cost
+  depth : Nat := 0
+  run : (b : Buffer) → Vector Word k → (room = true → b.data.size < b.capacity) →
+    TailOut b (bound.eval b.data.size) depth room r
+
+variable {room : Bool}
+
+private def guardCost (c : Cost) (cost : Nat := 1) : Cost := .add (.lit 1) ((Cost.lit cost).join c)
+
+private theorem guardBound (c : Cost) (n : Nat) (cost : Nat := 1) :
+    1 + cost ≤ (guardCost c cost).eval n ∧ 1 + c.eval n ≤ (guardCost c cost).eval n :=
+  ⟨Nat.add_le_add_left (Cost.le_join_left (.lit cost) c n) 1,
+   Nat.add_le_add_left (Cost.le_join_right (.lit cost) c n) 1⟩
+
+namespace Tail
+
+def finish : Tail k room false where
+  bound := .lit 0
+  run b _ _ := ⟨.done, b, 0, Nat.le_refl _, rfl, by omega, 0⟩
+
+def exit (ret : Exit (Vector Word k) r) : Tail k room r where
+  bound := .lit ret.cost
+  run b args _ := ⟨ret.read args, b, ret.cost, Nat.le_refl _, rfl, by omega, 0⟩
+
+/-- Appending consumes the slot. A fixed continuation sees exactly one
+    additional initialized word and cannot spend the same slot again. -/
+def push (x : Fin k) (rest : Tail k false r) : Tail k true r where
+  bound := .add (.lit 1) (Cost.shift 1 rest.bound)
+  depth := rest.depth
+  run b args h :=
+    let a : Buffer := ⟨b.data.push args[x], b.capacity, by rw [Array.size_push]; exact h rfl⟩
+    let out := rest.run a args (by simp)
+    have size : a.data.size = b.data.size + 1 := Array.size_push ..
+    have paid : out.work ≤ (Cost.shift 1 rest.bound).eval b.data.size := by
+      rw [Cost.eval_shift, ← size]
+      exact out.paid
+    ⟨out.result, out.after, 1 + out.work, Nat.add_le_add_left paid _, out.capacity,
+      by have := out.length; simp only [Bool.toNat_true, Bool.toNat_false] at *; omega, out.peak⟩
+
+def guardEq (x : Fin k) (v : Word) (ret : Exit (Vector Word k) r)
+    (rest : Tail k room r) : Tail k room r where
+  depth := rest.depth
+  bound := guardCost rest.bound ret.cost
+  run b args h :=
+    let bound := guardBound rest.bound b.data.size ret.cost
+    if args[x] == v then ⟨ret.read args, b, 1 + ret.cost, bound.1, rfl, by omega, 0⟩
+    else
+      let out := rest.run b args h
+      ⟨out.result, out.after, 1 + out.work, Nat.le_trans (Nat.add_le_add_left out.paid _) bound.2,
+        out.capacity, out.length, out.peak⟩
+
+def each (body : Body k r) (rest : Tail k room r) : Tail k room r where
+  depth := rest.depth
+  bound := body.loopBound rest.bound
+  run b args h :=
+    let pass := body.scan b.data.toVector args
+    let mid : Buffer := ⟨pass.val.data.toArray, b.capacity, by simpa using b.fits⟩
+    have len : mid.data.size = b.data.size := pass.val.data.size_toArray
+    have hp := body.scan_cost b.data.toVector args rest.bound
+    match ret : pass.val.returned with
+    | some result => ⟨result, mid, pass.val.work, hp.1, rfl, by omega, 0⟩
+    | none =>
+      let out := rest.run mid pass.val.args (by rw [len]; exact h)
+      have paid : out.work ≤ rest.bound.eval b.data.size := by rw [← len]; exact out.paid
+      ⟨out.result, out.after, pass.val.work + out.work,
+        Nat.le_trans (Nat.add_le_add_left paid _) (hp.2 ret),
+        out.capacity, by rw [← len]; exact out.length, out.peak⟩
+
+def assign (cost : Nat) (update : Vector Word k → Vector Word k) (rest : Tail k room r) :
+    Tail k room r where
+  bound := .add (.lit cost) rest.bound
+  depth := rest.depth
+  run b args h :=
+    let out := rest.run b (update args) h
+    ⟨out.result, out.after, cost + out.work, Nat.add_le_add_left out.paid _, out.capacity, out.length, out.peak⟩
+
+def exportBound (p : Tail k room r) (c : Cost) (h : ∀ n, p.bound.eval n ≤ c.eval n) : Tail k room r where
+  bound := c
+  depth := p.depth
+  run b args hr :=
+    let out := p.run b args hr
+    ⟨out.result, out.after, out.work, Nat.le_trans out.paid (h _),
+      out.capacity, out.length, out.peak⟩
+
+/-- A word must be bound to an existing local. A void call has no write. -/
+inductive Destination (k : Nat) : Bool → Type where
+  | discard : Destination k false
+  | into (index : Fin k) : Destination k true
+
+def Destination.store : Destination k r → Result r → Vector Word k → Vector Word k
+  | .discard, .done, args => args
+  | .into i, .word x, args => args.set i.val x i.isLt
+
+/-- The callee cannot append, even when the caller has reserved a slot.
+    This makes the original size and the spare-slot proof valid on return.
+    Only the child's frame is live during its call. Siblings reuse the depth. -/
+def call {j : Nat} {s : Bool} (callee : Tail j false s) (dest : Destination k s) (cost : Nat)
+    (pass : Vector Word k → Vector Word j) (rest : Tail k room r)
+    (dispatch : Nat := 1) : Tail k room r where
+  bound := .add (.add (.lit (dispatch + cost + s.toNat)) callee.bound) rest.bound
+  depth := max (dispatch + callee.depth) rest.depth
+  run b args hr :=
+    let sub := callee.run b (pass args) (by simp)
+    have len : sub.after.data.size = b.data.size := by
+      have h := sub.length
+      simp only [Bool.toNat_false, Nat.add_zero] at h
+      omega
+    let out := rest.run sub.after (dest.store sub.result args) (by rw [len, sub.capacity]; exact hr)
+    have paid : out.work ≤ rest.bound.eval b.data.size :=
+      Nat.le_trans out.paid (Nat.le_of_eq (congrArg rest.bound.eval len))
+    ⟨out.result, out.after, dispatch + cost + s.toNat + sub.work + out.work, Nat.add_le_add (Nat.add_le_add_left sub.paid _) paid,
+      out.capacity.trans sub.capacity, by have := out.length; omega,
+      ⟨max (dispatch + sub.peak.val) out.peak.val, by have := sub.peak.isLt; have := out.peak.isLt; omega⟩⟩
+
+/-- A fixed tail also satisfies the weaker length guarantee after reserve. -/
+def allowSpare (p : Tail k false r) : Tail k room r where
+  bound := p.bound
+  depth := p.depth
+  run b args _ :=
+    let out := p.run b args (by simp)
+    ⟨out.result, out.after, out.work, out.paid, out.capacity,
+      by have := out.length; simp only [Bool.toNat_false] at this; omega, out.peak⟩
+
+/-- A fixed callee can pass its result directly to the enclosing caller,
+    including when a previous reserve established a spare slot. -/
+def forward {j : Nat} (callee : Tail j false r) (cost : Nat)
+    (pass : Vector Word k → Vector Word j)
+    (dispatch : Nat := 1) : Tail k false r where
+  bound := .add (.lit (dispatch + cost)) callee.bound
+  depth := dispatch + callee.depth
+  run b args _ :=
+    let out := callee.run b (pass args) (by simp)
+    ⟨out.result, out.after, dispatch + cost + out.work, Nat.add_le_add_left out.paid _,
+      out.capacity, out.length, ⟨dispatch + out.peak.val, by have := out.peak.isLt; omega⟩⟩
+
+end Tail
+
+/-- Refusing an allocation never fabricates a word, even when zero is a
+    valid successful value. The tag is the single source of exit status. -/
+inductive Completion (r : Bool) where
+  | ok (value : Result r)
+  | full
+
+def Completion.word? : Completion r → Option Word
+  | .ok v => v.word?
+  | .full => none
+
+def Completion.isFull : Completion r → Bool
+  | .ok _ => false
+  | .full => true
+
+/-- Every exit returns the exclusive owner. A failed request for space
+    additionally guarantees that no write or allocation has taken place. -/
+structure Outcome (b : Buffer) (available limit depth : Nat) (r : Bool) where
+  result : Completion r
+  after : Buffer
+  work : Nat
+  scratch : Nat
+  paid : work ≤ limit
+  fits : after.capacity + scratch ≤ b.capacity + available
+  length : b.data.size ≤ after.data.size ∧ after.data.size ≤ b.data.size + 1
+  unchanged : result.isFull = true → after = b ∧ scratch = 0
+  peak : Fin (depth + 1)
+
+def Outcome.full {b : Buffer} {space limit depth : Nat} (o : Outcome b space limit depth r) :=
+  o.result.isFull
+
+def Outcome.refund {b : Buffer} {space limit depth : Nat} (o : Outcome b space limit depth r) :=
+  limit - o.work
+
+theorem Outcome.accounted {b : Buffer} {space limit depth : Nat} (o : Outcome b space limit depth r) :
+    o.work + o.refund = limit := Nat.add_sub_of_le o.paid
+
+structure Program (k : Nat) (r : Bool) where
+  bound : Cost
+  /-- Work guaranteed when entry capacity already covers one more word. -/
+  spareBound : Cost
+  depth : Nat := 0
+  run : (b : Buffer) → Vector Word k → (available : Nat) →
+    Outcome b available (bound.eval b.data.size) depth r
+  sparePaid : ∀ (b : Buffer) (args : Vector Word k) (available : Nat),
+    b.data.size < b.capacity →
+    (run b args available).work ≤ spareBound.eval b.data.size
+  spare : ∀ (b : Buffer) (args : Vector Word k) (available : Nat),
+    b.data.size < b.capacity →
+    let out := run b args available
+    out.full = false ∧ out.after.capacity = b.capacity ∧ out.scratch = 0
+
+namespace Program
+
+def plain (rest : Tail k false r) : Program k r where
+  bound := rest.bound
+  spareBound := rest.bound
+  depth := rest.depth
+  run b args space :=
+    let out := rest.run b args (by simp)
+    ⟨.ok out.result, out.after, out.work, 0, out.paid, by rw [out.capacity]; omega,
+      by have := out.length; simp only [Bool.toNat_false] at this; omega, by simp [Completion.isFull], out.peak⟩
+  sparePaid b args _ _ := (rest.run b args (by simp)).paid
+  spare b args _ _ := ⟨rfl, (rest.run b args (by simp)).capacity, rfl⟩
+
+def guardEq (x : Fin k) (v : Word) (ret : Exit (Vector Word k) r)
+    (rest : Program k r) : Program k r where
+  depth := rest.depth
+  bound := guardCost rest.bound ret.cost
+  spareBound := guardCost rest.spareBound ret.cost
+  run b args space :=
+    let bound := guardBound rest.bound b.data.size ret.cost
+    if args[x] == v then ⟨.ok (ret.read args), b, 1 + ret.cost, 0, bound.1, by omega, by omega, by simp [Completion.isFull], 0⟩
+    else
+      let out := rest.run b args space
+      ⟨out.result, out.after, 1 + out.work, out.scratch,
+        Nat.le_trans (Nat.add_le_add_left out.paid _) bound.2,
+        out.fits, out.length, out.unchanged, out.peak⟩
+  sparePaid b args space room := by
+    have price := guardBound rest.spareBound b.data.size ret.cost
+    dsimp only
+    split
+    · exact price.1
+    · exact Nat.le_trans (Nat.add_le_add_left (rest.sparePaid b args space room) 1) price.2
+  spare b args space room := by
+    dsimp only
+    split
+    · exact ⟨rfl, rfl, rfl⟩
+    · exact rest.spare b args space room
+
+/-- Only a read-only prefix precedes this test. A resize acquires the entire
+    new block before freeing the old one. No resize is needed for a spare slot. -/
+def reserve (rest : Tail k true r) : Program k r where
+  depth := rest.depth
+  bound := guardCost (.add .param rest.bound)
+  spareBound := .add (.lit 1) rest.bound
+  run b args space :=
+    let bound := guardBound (.add .param rest.bound) b.data.size
+    have enough : 1 + (b.data.size + rest.bound.eval b.data.size) ≤ _ := bound.2
+    if spare : b.data.size < b.capacity then
+      let out := rest.run b args (fun _ => spare)
+      ⟨.ok out.result, out.after, 1 + out.work, 0, by have := out.paid; omega,
+        by rw [out.capacity]; omega, out.length, by simp [Completion.isFull], out.peak⟩
+    else
+      let cap := max 1 (2 * b.capacity)
+      if fits : cap ≤ space then
+        have room : b.data.size < cap := by have := b.fits; unfold cap; omega
+        let grown : Buffer := ⟨b.data, cap, Nat.le_of_lt room⟩
+        let out := rest.run grown args (fun _ => room)
+        ⟨.ok out.result, out.after, 1 + (b.data.size + out.work), b.capacity,
+          Nat.le_trans (Nat.add_le_add_left (Nat.add_le_add_left out.paid _) _) enough,
+          by rw [out.capacity]; change cap + _ ≤ _; omega, out.length, by simp [Completion.isFull], out.peak⟩
+      else
+        ⟨.full, b, 2, 0, bound.1, by omega, by omega, by simp [Completion.isFull], 0⟩
+  sparePaid b args _ room := by
+    dsimp only
+    rw [dite_eq_left room]
+    exact Nat.add_le_add_left (rest.run b args (fun _ => room)).paid 1
+  spare b args _ room := by
+    dsimp only
+    split
+    · exact ⟨rfl, (rest.run b args (fun _ => room)).capacity, rfl⟩
+    · contradiction
+
+/-- Change both prices without changing the run or its storage guarantees. -/
+def reprice (p : Program k r) (c spare : Cost) (h : ∀ n, p.bound.eval n ≤ c.eval n)
+    (hs : ∀ b args space, b.data.size < b.capacity →
+      (p.run b args space).work ≤ spare.eval b.data.size) : Program k r where
+  bound := c
+  spareBound := spare
+  depth := p.depth
+  run b args space :=
+    let out := p.run b args space
+    ⟨out.result, out.after, out.work, out.scratch, Nat.le_trans out.paid (h _),
+      out.fits, out.length, out.unchanged, out.peak⟩
+  sparePaid := hs
+  spare := p.spare
+
+/-- A published budget applies to all direct callers, including prepared calls. -/
+def exportBound (p : Program k r) (c : Cost) (h : ∀ n, p.bound.eval n ≤ c.eval n) : Program k r :=
+  p.reprice c c h fun b args space _ => Nat.le_trans (p.run b args space).paid (h _)
+
+/-- An untouched array may be forwarded to a fallible callee. Its refusal
+    returns the original owner through the whole enclosing call chain. -/
+def forward {j : Nat} (callee : Program j r) (cost : Nat)
+    (pass : Vector Word k → Vector Word j)
+    (dispatch : Nat := 1) : Program k r where
+  bound := .add (.lit (dispatch + cost)) callee.bound
+  spareBound := .add (.lit (dispatch + cost)) callee.spareBound
+  depth := dispatch + callee.depth
+  run b args space :=
+    let out := callee.run b (pass args) space
+    ⟨out.result, out.after, dispatch + cost + out.work, out.scratch, Nat.add_le_add_left out.paid _,
+      out.fits, out.length, out.unchanged, ⟨dispatch + out.peak.val, by have := out.peak.isLt; omega⟩⟩
+  sparePaid b args space room :=
+    Nat.add_le_add_left (callee.sparePaid b (pass args) space room) (dispatch + cost)
+  spare b args space room := callee.spare b (pass args) space room
+
+/-- A guard at entry and an unsuccessful reservation have the same
+    two-step receipt. Only the status selects a different continuation. -/
+def Immediate {b : Buffer} {space limit depth : Nat} (out : Outcome b space limit depth r)
+    (failure : Bool) : Prop :=
+  out.full = failure ∧ out.after = b ∧ out.scratch = 0 ∧
+    out.work = 2 ∧ out.refund = limit - 2
+
+theorem guard_receipt (p : Program k false) (i : Fin k) (v : Word) (b : Buffer)
+    (args : Vector Word k) (space : Nat) (hit : args[i] = v) :
+    Immediate ((guardEq i v .bare p).run b args space) false := by
+  change args[i.val] = v at hit
+  simp [Immediate, guardEq, hit, Outcome.refund, Outcome.full, Completion.isFull, Exit.bare]
+
+theorem refusal_receipt (rest : Tail k true r) (b : Buffer)
+    (args : Vector Word k) (space : Nat) (full : b.data.size = b.capacity)
+    (short : space < max 1 (2 * b.capacity)) :
+    Immediate ((reserve rest).run b args space) true := by
+  have noSpare : ¬ b.data.size < b.capacity := by omega
+  simp [Immediate, reserve, noSpare, Nat.not_le_of_gt short, Outcome.refund, Outcome.full, Completion.isFull]
+
+end Program
+end V.Borrow

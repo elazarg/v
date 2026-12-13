@@ -1,0 +1,60 @@
+use "shortlist.vlib";
+
+exits Preview { Ready(array, array); Empty(array, array); Refused(array, array); }
+
+// Append completion times for at most half the queue, with shortest jobs first.
+// The inputs and all three exits carry (jobs, report).
+own fn previewJobs(array, array, word limit) returns Preview
+prove { when limit == 0 grant <= 9, extra_cells <= 0, frames <= 1; } {
+  word count = min(limit, len(first) / 2);
+  if count == 0 {
+    wrap Preview.Empty;
+  } else {
+    scratch {
+      reorder (shortlist, (jobs, report)) to ((shortlist, jobs), report);
+      first { borrow smallest(count); }
+      match first {
+        ok {
+          first { first { borrow accumulate_completion_times(); } }
+          reorder ((shortlist, jobs), report) to ((report, shortlist), jobs);
+          first { borrow append_completion_times(); }
+          match first {
+            ok {
+              reorder ((report, shortlist), jobs) to (shortlist, (jobs, report));
+              second { wrap Preview.Ready; }
+            }
+            full {
+              reorder ((report, shortlist), jobs) to (shortlist, (jobs, report));
+              second { wrap Preview.Refused; }
+            }
+          }
+        }
+        full {
+          reorder ((shortlist, jobs), report) to (shortlist, (jobs, report));
+          second { wrap Preview.Refused; }
+        }
+      }
+    } else {
+      wrap Preview.Refused;
+    }
+  }
+}
+
+fn accumulate_completion_times(mut array shortlist) steps infer {
+  let elapsed = 0;
+  let next = 0;
+  for slot in shortlist {
+    set next = elapsed + slot;
+    set elapsed = select(next < elapsed, 4294967295, next);
+    set slot = elapsed;
+  }
+}
+
+fn append_completion_time(mut array report, word time) steps infer {
+  try reserve report else return;
+  push report time;
+}
+
+fn append_completion_times(mut array report, array shortlist) steps infer {
+  for time in shortlist { call append_completion_time(report, time); }
+}

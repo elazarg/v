@@ -1,0 +1,51 @@
+// Active holds the next position and the previous original sample.
+linear SegmentedDelta { Active(cell, (cell, array)); Done(array); }
+
+own fn startSegmentedDelta(array) returns SegmentedDelta
+prove { grant <= 8, extra_cells <= 2, frames <= 1; } {
+  save 0;
+  save 0;
+  wrap SegmentedDelta.Active;
+}
+
+// A nonzero reset starts a segment at this sample with a zero baseline.
+own fn advanceSegmentedDelta(SegmentedDelta, word reset) returns SegmentedDelta
+prove { grant <= 46, extra_cells <= 0, frames <= 2; } {
+  match {
+    Active {
+      take position;
+      take previous;
+      borrow encodeSegmentSample(position, previous, reset) into latest;
+      borrow nextSegmentPosition(position) into next;
+      if next == 0 { wrap SegmentedDelta.Done; } else {
+        save latest;
+        save next;
+        wrap SegmentedDelta.Active;
+      }
+    }
+    Done { wrap SegmentedDelta.Done; }
+  }
+}
+
+own fn finishSegmentedDelta(SegmentedDelta) returns array
+prove { grant <= 2, extra_cells <= 0, frames <= 1; } {
+  match { Active { take position; take previous; } Done {} }
+}
+
+fn encodeSegmentSample(mut array data, word position, word previous, word reset)
+    returns word steps infer {
+  let sample = 0;
+  if index item = position in data {
+    load data[item] into sample;
+    store data[item] sample - select(reset == 0, previous, 0);
+  } else {}
+  return sample;
+}
+
+fn nextSegmentPosition(mut array data, word position) returns word steps infer {
+  let next = 0;
+  if index item = position in data {
+    set next = position + 1;
+  } else {}
+  return next;
+}

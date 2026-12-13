@@ -1,0 +1,20 @@
+use "telemetry.vlib";
+
+exits Logged { Primary(array, array); Compact(array, array); Refused(array, array); }
+
+// Try the caller's preferred log size. On refusal, reserve a shorter run
+// and fold the remaining samples into the first entry with unit weight.
+own fn recordBlock(array, array, word preferred, word fallback) returns Logged
+prove { grant <= 15*capacity + 16, extra_cells <= capacity, frames <= 3; } {
+  borrow record_samples(preferred, 1);
+  match {
+    ok { wrap Logged.Primary; }
+    full {
+      borrow record_samples(fallback, 1);
+      match {
+        ok { wrap Logged.Compact; }
+        full { wrap Logged.Refused; }
+      }
+    }
+  }
+}

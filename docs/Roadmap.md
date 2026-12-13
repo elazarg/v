@@ -1,0 +1,162 @@
+# V roadmap
+
+**Goal.** A library author can publish a checked resource contract once. An unfamiliar client can use it without reading the implementation, and a compiler can choose a cheaper implementation while preserving its promises. Keep routine reasoning automatic. Spend annotations on the invariants that determine whether the algorithm fits.
+
+**Current priority.** Publish guarantees about the particular owner that keeps spare capacity after cancellation. A retry client should be able to justify its next reservation using the returned owner's public contract.
+
+## Delivery order
+
+| Milestone | State | Evidence required to finish |
+| --- | --- | --- |
+| 1. Bound growth across calls | Complete | Both selectors in V use at most `min(k,n)` new slots on a fresh output. Later values can displace earlier ones. A second library uses the same rule. |
+| 2. Support efficient indexed algorithms | Complete | A library heap and an unrelated indexed algorithm share checked access and loop rules. Both selectors and both clients meet the [original time and storage requirements](../trials/02-heapq/task/spec.md). |
+| 3. Make library guarantees reusable | Complete for capped streams | Two interchangeable library implementations satisfy one interface. Clients retain their proofs under substitution. Move one traversal policy out of compiler-specific code. |
+| 4. Test an unseen client | Complete, partial result | A separate implementer attempts a fresh client against a frozen library and checker. Publish the first result, including failures and implementation details the client had to inspect. |
+| 4a. Compose client calls | Complete for pools | Meet the parcel task using V alone, with no host-computed pair count, artificial allocation refusal or repeated report scan. Check the same rules on a second client. |
+| 5. Compose ownership and suspension | Complete for buffer walks | A library object holds two independent owners. A resumable buffer traversal can be cancelled at every yield. Prove closure and reject double resolution, leaked loans and underfunded cleanup. |
+| 6. Call borrowed libraries from an owned function | Complete for the tested loan forms | Package the parcel audit with public success and refusal exits. Prove preservation of unloaned owners and charge simultaneous scratch. Exercise a second library and both selector providers. |
+| 7. Separate temporary growth from retained growth | Complete for fully tracked results | Prove zero retained growth for the parcel wrapper, retain actual output growth for job previews and preserve the peak during replacement. Compose two calls and compare the inferred price with the current one. |
+| 8. Test another unseen library client | Complete | Freeze the checker and interface. Have an independent author select a task and a separate implementer use the public resource and behavior guarantees. Score the first attempt before changing V. |
+| 8a. Define resumable work in a library | Complete for explicit word state | Reimplement a basic walk and the interrupted telemetry transform with the same general operations. Check a second stateful algorithm and preserve constant per-call bounds. |
+| 9. Report the funding needed by a pool | Complete for a fixed schedule | Derive peak liquid demand from the existing credit transfer rules. Show the required grant alongside work. Test one-step deficits, multiple draws, held credits and provider substitution. |
+| 10. Publish guarantees on individual owners | Planned | A retry client uses a public lower bound on spare capacity after abort. Track the owner through reordering and consumption. Reject a guarantee attributed to its sibling. |
+
+Advance by demonstrated capability. If an experiment exposes a more basic obstruction, record the failing case and change the next milestone explicitly. Replays of known tasks remain development evidence.
+
+## Milestone 8 results
+
+The [latency review](../trials/04-latency/REPORT.md) passed 18/18 hidden cases with each provider on the first submission. The public pool summaries agreed on all pairs, with different actual work. The [client](../trials/04-latency/attempt/review.v.in) uses a rank derived inside V, the public selector and a report helper that returns a cutoff while emitting indices in input order. A separate 109-case sweep passed with both providers. The [second draw](../trials/05-clipping/REPORT.md) combined both selectors with an in-place transform and a run-length report. Both providers passed 22/22 cases plus 260 separate probes. Packing two results into a single word relied on the length limit.
+
+The [next task](../trials/06-telemetry/REPORT.md) targeted a new owning library directly. Both implementations returned the right data and released all resources in 20/20 cases. The primary implementation reread consumed values. The built-in walk comparison required a closing scan costing up to 1,746 credits against a limit of 128. These failures move resumable library state ahead of pool reporting.
+
+## Milestone 8a results
+
+[Fixed loans returning a word](Ownership.md#keeping-a-returned-word) and [checked single-position access](Resources.md#checking-one-position) let a library compute its next position. The [first replay](../trials/06-telemetry/development/README.md) used two leading array elements to keep state. It matched all 238 prefixes but changed the layout and exceeded the space allowance in three fixtures.
+
+[Linear word cells](Ownership.md#saving-words-across-calls) now carry state separately from the array. Saving prepays consumption. Taking a cell releases the space before the rest of the block. Three libraries use these operations with no compiler knowledge of their algorithms.
+
+| Library | Grant to open / advance / close | Private cells | Peak frames |
+| --- | --- | ---: | ---: |
+| [Forward walk](../examples/library/word-walk.vlib) | 5 / 30 / 2 | 1 | 2 |
+| [Segmented delta encoder](../examples/library/segmented-delta.vlib) | 8 / 46 / 2 | 2 | 2 |
+| [Telemetry](../trials/06-telemetry/private/session.vlib) | 8 / 59 / 2 | 2 | 2 |
+
+The [private-state replay](../trials/06-telemetry/private/README.md) passed all 20 endpoints and 238 prefixes on the original layout with the original limits. The diagnostic `trace-index` records evaluated indexed operations, including stores of unchanged values. The replay checks the exact sequence between call boundaries. Each live tick loads the next reading once. A confirmed alarm writes that slot and the previous one. Open, exhaustion and close have no indexed accesses. The [recorded results](../trials/06-telemetry/private/results.json) include success with two free cells and rejection with one.
+
+The proofs cover bounds, ownership, initialization checks at each access and accounting. Library state invariants and the policy for visiting elements are documented and exercised by tests. There is no general source proof of those policies. The [built-in comparison](../examples/library/word-walk.v) still has advantages. Its advance takes at most 11 credits and one frame, and opening supports refusal. The ordinary library uses mandatory storage at entry. Keep both as benchmarks. A future unseen trial should freeze the interface again and use a fresh problem.
+
+## Milestone 9 results
+
+[Pool funding](Funding.md) reports work, minimum opening draw and the first limiting transfer. Both latency providers require 325,555 against a work bound of 325,444 on the 64-item case. At 325,554 the gate at transfer 75 needs 2,773 and has 2,772. [Lean](../V/Funding.lean) proves the boundary for an ordered sequence of transfers. [Tests](../tests/funding.py) cover scheduled draws, releases, cancellation, held credits, provider changes and deficits. Only guaranteed refunds fund later gates.
+
+## Milestone 10 experiment
+
+Use the [settlement experiment](Ownership.md#settlement-and-the-next-request) as the first counterexample. The [primitive theorem](../V/OwnerObservations.lean) already proves that a cancelled reservation leaves the requested spare space on its own array. The missing step is carrying that fact through a library boundary.
+
+1. Let a public outcome state a lower bound on unused capacity for a particular returned array. A caller should be able to request that much again with zero additional cells. Keep capacity already owned separate from room obtainable by allocating.
+2. Transport the fact through focus, pairing and permutation. Consume it on insertion, preserve it through fixed-length edits and weaken it at a join to the amount established on every incoming path. Reject a fact about the other sibling.
+3. Exercise a retry client with no free pool cells under both acquisition orders. Compare the result with the known concrete traces. If the exit hides which owner grew, require a distinguishing public outcome or use the common lower bound. Keep opaque constructors private.
+
+## Milestone 6 results
+
+1. **Fixed-length calls work.** The [stereo codec](../examples/library/stereo-codec.vlib) borrows an existing helper once per channel. The [split capacity proof](../V/PairPrice.lean) cuts the grant estimate from `18*capacity + 10` to `9*capacity + 10`. [Execution equivalence](../V/PairEquivalence.lean) covers both refunds and budget errors. The complete round trip spends 126 steps.
+2. **Concrete streams work with one shared reader.** The [relay](../examples/library/relay.v) preserves both owners on refusal. The [compact recording policy](../examples/library/log-policy.vlib) retries inside the function. It proves a grant of `15*capacity + 16` for two attempts because only a cheap refusal reaches the second call. [Loan tests](../tests/loan.py) and [relay tests](../tests/relay.py) cover missing work, frame limits, simultaneous storage, untouched siblings and all three policy exits.
+3. **Nested public calls work for affine grants.** The [one-word regression](../tests/nested.py) isolates the refund rule. The provider spends nine of 18 body steps on success. A nested caller that needs one of those nine extra steps for a match or cleanup is rejected. On refusal, a cap of three guarantees at least 15 back. The [recording client](../examples/library/contract-log.v) uses that rule across two ownership functions. Three implementations fit the same 107-step preflight and spend 70, 68 and 74 steps. [Lean](../V/NestedSubstitution.lean) proves equality of the public loan observations, including failed gates. Actual data, exact output length and spending may differ.
+4. **Quadratic grants compose.** The [ranking library](../examples/library/ranked.vlib) retries with a different selector. Both providers meet the same 1,719-step pool budget and use eight peak cells and five frames on the compact path. The heap spends 206 steps and insertion spends 176. The [forecast](../examples/library/forecast.vlib) grows the input first. The checker infers the mixed capacity and count term without hints. [Tests](../tests/ranked.py) cover both providers and all exits. [Lean](../V/LinearTime.lean) proves substitution through degree two. The [arithmetic regression](../Workloads/Hints.lean) checks repeated doubling and shared arguments.
+5. **Two-reader report loans work.** The [parcel report](../examples/library/parcel-report.v) and [heartbeat monitor](../examples/library/heartbeat.v) update two and four fields. The [receipt proof](../V/LinearCommit.lean) preserves both readers, any report suffix and the whole report on refusal. The [loan tests](../tests/loan.py) distinguish a two-step refusal from the larger entry grant of an explicitly padded helper.
+6. **Both selectors and the scan compose.** The [audit](../examples/library/audit.vlib) uses [checked permutations](../V/LinearReorder.lean) to share the weights sequentially and return all four arrays on each exit. [Tests](../tests/audit.py) pass the 14 parcel fixtures and four controls with each provider using the original spare space. They also check short reports and held credits. The sample pool needs 9,487 steps, 21 cells and four frames. Heap and insertion spend 1,118 and 1,069 steps respectively. These are development replays. The new harness checks observable results and resource balances, while the original pool replay also checks individual selector calls.
+7. **Exit prices survive products.** [Resource flow](ResourceFlow.md) now carries both components' tags across focus, calls and permutations. `Audit.Short` saves `180*capacity + 18` in its inferred upper bound compared with `Ready`. The first selector refusal limits net debit to ten. The [forecast regression](../tests/ranked.py) verifies a mixed coefficient of 154, down from 308. [Product tests](../tests/focus.py) check the independent sibling outcomes and admission with a known input tag.
+8. **The library owns the count and the scratch.** [auditWeights](../examples/library/parcel-audit.vlib) takes two arrays, a limit and a tolerance. It acquires both work arrays inside the positive branch and releases them on every normal exit, including partial allocation. The [new sample](../examples/library/parcel-audit.out) spends 1,125 steps from a pool of 9,494, peaks at 20 cells and needs five frames. Compared with the four-array sample this saves a cell and costs seven steps and one frame. The zero-pair call on seven weights now needs and spends 17 steps, down from a grant of 9,179 and spending of 41. A [checked guard](Ownership.md#local-words-and-scratch-storage) certifies the 17-step ceiling for every zero limit.
+9. **Two unrelated clients exercise the scopes.** [Parcel tests](../tests/parcel_audit.py) replay all 18 development inputs and 12 additional cases per provider with identical public preflight results. [Job preview](../examples/library/preview.vlib) sorts into a temporary buffer, computes saturating completion times there and appends them to a growing report. With 12 cells the last allocation is refused, even though the final result occupies only nine. With 13 cells it succeeds. Its zero-limit guard verifies nine steps, no additional cells and one frame. These are development examples. The [original trial](../trials/03-parcel-audit/REPORT.md) remains scored as run.
+
+## Milestone 7 results
+
+The [retention proof](ResourceFlow.md#which-cells-survive-a-scratch-scope) tracks array storage through products, alternatives and scoped releases. The checker's general estimate for the parcel wrapper retains the peak of `3*capacity + 8`. Its `Ready` growth bound fell from `3*capacity + 6` to zero. Every other exit also has zero growth. Job preview retains possible report growth only on success. A swapped, grown scratch array can still escape with its storage charged.
+
+The [follow-up probe](../tests/parcel_audit.py) compares two wrappers. Both run the audit, match its result and focus the weights on success. One also clamps the weights to the supplied ceiling. That call costs `8*n + 3` for `n` initialized weights. On seven weights the grant rises from 9,468 to 9,527 and work rises by exactly 59 steps. The difference between the two general grant estimates fell from `32*capacity + 51` to `8*capacity + 3`, or from 403 to 91 at entry capacity 11. Reaching 59 requires the initialized length of the selected array. Both providers use the same budgets.
+
+The proof is conservative when even one output component is untracked. It cannot yet separate the retained share of a growing report from the released share of a growing temporary array on that same exit.
+
+## Milestone 5 results
+
+[Owner products](Ownership.md#paired-owners) let the [stereo library](../examples/library/duplex.vlib) acquire both channels or cancel the first after a partial failure. The [print client](../examples/library/spool.v) returns three nested owners and resolves them separately. [Tests](../tests/duplex.py) cover repeated handles, constructor privacy, refusal, exact peaks and distinct exit prices.
+
+[Resumable walks](Ownership.md#resumable-walks) keep a position cell and one cleanup credit per active buffer. The [lighting client](../examples/library/lights.v) carries two scans in one object. The [label editor](../examples/library/labels.v) stops before editing the last character. [Lean](../V/Walk.lean) proves progress, completion and the contents returned by cancellation for a fixed edit. [Tests](../tests/walk.py) check 45 cancellation points, including empty buffers and the final yield. The controller also runs with space for zero, one or two walks.
+
+A focused block keeps the selected component’s tags and immutable word tests. Its prices can still use the whole product footprint, and the checker discards room tests that belong to one buffer. A walk saves one element position. Arbitrary suspended call stacks and scheduling guarantees remain open.
+
+## Milestones 4 and 4a results
+
+A separate implementer used the [public contract](../trials/03-parcel-audit/public/API.md) without inspecting provider code. The [frozen client](../trials/03-parcel-audit/attempt/audit.v.template) met 13 of 14 cases with each provider. All checked resource summaries agreed across providers. Passing a host-computed pair limit made all 14 succeed. That diagnostic comparison falls outside the trial rules.
+
+The [development client](../trials/03-parcel-audit/DEVELOPMENT.md) passes all 14 original cases and four controls with each provider. The count, branch decisions and status are now V values. Successful positive audits commit the report in one scan. A refusal skips the scan and preserves both fields. Quoting a short report reserves two body steps regardless of input lengths.
+
+The [score tally](../examples/library/tally.v) passes a returned threshold into a second function and preserves a trailing match identifier. [Tests](../tests/word_flow.py) cover exact funding, skipped branches, mixed arguments, overflow and initialized length versus capacity. Both examples are closed pools. Packaging this coordination as a reusable library function remains open.
+
+## Milestone 3 results
+
+The [shortlist interface](../examples/library/shortlist.vlib) binds the insertion and heap selectors under a common quadratic grant. The [client](../examples/library/shortlist.v) forces a refusal, releases space and retries without drawing new fuel. [Tests](../tests/shortlist.py) switch just the provider import. Both runs require 3,408 steps, eight cells and three frames. Both reject a one-step shortfall, two frames, an uncapped provider or a refusal bound of two. A weaker refusal guarantee of four is valid for both implementations but leaves the client one step short on retry.
+
+| Provider | First refusal refund | Successful body charges | Total pool work | Final free credit |
+| --- | --- | --- | --- | --- |
+| Insertion | 1,688 | 148 and 148 | 322 | 3,086 |
+| Heap | 1,688 | 178 and 191 | 395 | 3,013 |
+
+[Substitution](../V/Substitution.lean) proves the same receipt for any checked implementation at a given input shape. This covers credit, frames, allocation, refusal and the storage footprint. Refusal also returns the unchanged owner. The checker still evaluates closed calls. A client relying on particular values or an exact initialized length needs stronger postconditions. A logarithmic grant can be checked separately against the heap.
+
+The [leaderboard](../examples/library/scores.v) puts the growth decision in one ordinary function shared by live and batch scores. The [visit proof](../V/Visit.lean) relates prepared and standalone execution. The [traversal](../V/Batch.lean) takes a per-visit proof, independent of the source form. [Heap and telemetry tests](../tests/visits.py) exercise both forms, preloaded buffers, refusal before mutation and a constant two-step zero exit.
+
+## Milestone 2 results
+
+[Checked addresses](../V/IndexProof.lean) use exact natural arithmetic over a fixed length. A [counted loop](../V/IndexLoop.lean) supplies its own invariant and decreasing measure. In [capture reversal and pair coding](../examples/library/indexed.vlib), each loop needs zero author hints. Lean [proves reversal](../V/ReverseProof.lean) for the compiled syntax tree at every length. [Executable tests](../Workloads/Indexed.lean) cover parsing, both call modes, word wraparound, invalid addresses and refusal before edits.
+
+[Spare-slot pricing](../Workloads/Spare.lean) removes a possible copy from each prepared visit. A simple append batch now has a linear direct bound of `6*n + 2`. Explicit direct contracts retain their padding. A preallocated sorted insertion still scans the destination. Its [47-word example](../README.md#quote-a-call-before-executing-it) now reserves exactly the 46,955 body steps it spends when inserting into an empty destination.
+
+[Heap repair and membership lookup](../examples/library/descent.vlib) now use a [logarithmic descent](Resources.md#descending-through-an-array). A successful index test supplies a checked successor. The checker proves progress and derives a bound from the most expensive branch without author hints. [Tests](../Workloads/Descent.lean) cover missing children, illegal advances, ordering and membership around powers of two. The [independent review](Review.md) also led to reproducible loop pricing, smaller batch memory use and a proved closed form for logarithmic visits.
+
+The [heap library](../examples/library/heap.vlib) continues after `push` at the new length, so it can repair the last leaf with the same checked upward walk that sums tree labels. This approach needs no uninitialized leaf or public index conversion. It spends the reserved slot before exposing the new index. An alternative that moves words before appending would have to represent the missing leaf and the displaced value across the traversal.
+
+A [shrinking prefix](Resources.md#shrinking-prefixes) protects the sorted suffix during extraction. A [final pass](Resources.md#a-final-pass-after-a-batch) runs only after a successful batch. [Tests](../Workloads/Heap.lean) cover smaller windows, failure, early exits, grants and both call modes. The [ascent suite](../Workloads/Ascent.lean) checks progress, word wrapping, partial levels, allocation refusal and both heap orders.
+
+The [selection theorem](../V/SelectionBound.lean) bounds a guarded capped plan with a final pass. For the linked heap selectors the bound gives `O(1 + n log(1+r))` with `r = min(n,k)`. The [full derivation](../trials/02-heapq/README.md#deriving-the-bounds) includes the two clients. All 205 outputs match and both selectors pass all exact-space probes. For 128 ascending inputs, selecting all words fell from 140,228 to 37,480 steps. Selecting one rose from 3,957 to 4,473. Both implementations remain available. Heap ordering is checked against reference results and remains an open functional proof.
+
+## Milestone 1 results
+
+[Selection](../examples/library/selection.vlib) and [telemetry](../examples/library/telemetry.vlib) use the same [length branch](Resources.md#calling-different-helpers-below-and-at-a-limit). A single read-only loop can select between two calls on the destination. The full branch must preserve length. If both helpers are fixed, no reservation is needed. The stable limit is an outer word argument. The linker checks both arms including their callees.
+
+The [kernel](../V/BatchKernel.lean) permits at most `min(m, max(0, k-d))` new words for entry length `d`, limit `k` and `m` visits. An initially longer destination stays that long. The [pricing proof](../V/BoundedVisits.lean) charges all visits, including those after saturation. A padded step budget keeps the same growth bound. The public result describes resource use. Functional correctness of selection is checked against reference outputs.
+
+### Baseline and acceptance checks
+
+Run `python3 tests/selection_baseline.py --require-tight`. The grid checks 17 size and count pairs, two selectors and two budgets. It also runs eight edge cases covering late replacement, zero, one cell short and the maximum word count argument. Both selectors previously refused the following cases with exactly the result space. Every constrained call now succeeds, and all 34 generous calls stay within the result space.
+
+| Input length | Requested count | Old capacity | New capacity | Old work | New work |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 | 1 | 8 | 1 | 247 | 237 |
+| 8 | 3 | 8 | 3 | 478 | 428 |
+| 128 | 1 | 128 | 1 | 4,207 | 3,957 |
+| 128 | 3 | 128 | 3 | 9,478 | 8,228 |
+
+The exact-space target on fresh outputs is stricter than the original asymptotic storage requirement. Direct selectors now use three frames instead of two. The [telemetry trace](../examples/library/telemetry.out) separately exercises a nonempty allocation, atomic refusal, retry and editing without free cells. [Regression tests](../Workloads/Bounded.lean) check quotation, both call modes, and invalid programs.
+
+## Research that supports the milestones
+
+- **Invariants.** Counted loops and walks currently provide their own measures. Explore a loop-level invariant or decreasing measure for more general access. Prove initialization, preservation, termination and the resource bound. Exercise the rule with heap maintenance and a separate algorithm such as in-place reversal. Count annotations per function and loop.
+- **Algorithm cost.** For selectors with `r = min(k,n)`, require work `O(1 + n log(1+r))` and additional storage `O(1+r)`. The two-input client must also pay for intermediate shortlists and the merge. Preserve the constant-time zero case. Derive bounds from the loops and use scaling probes to look for mistakes. Samples alone cannot establish asymptotic claims.
+- **Substitution.** Start with refusal preserving contents, capacity and ownership, then explore callbacks with resource summaries. Distinguish public contracts from optimizations that inspect linked bodies. Test a client that retries after refusal and a deliberately invalid implementation that writes first.
+- **Compiler and proofs.** Establish common observable behavior for direct and inline array calls, including failure states. Compare the costs separately. Extend target search only with candidates that preserve these observations. Keep the [register lowering proof](../V/Lowering.lean) as the reference and track [checker memory](Resources.md#checker-memory) as programs grow.
+- **Scheduling.** A slot, a grant and a guarantee of service are distinct. Keep the abstract step model for now. Physical deadlines and parallel progress need their own scheduler and machine assumptions.
+
+## Integration and experiments
+
+Run these from the repository root for changes to the shared semantics.
+
+```sh
+lake build
+lake test
+python3 tests/selection_baseline.py --require-tight
+python3 tests/selection_baseline.py --heap
+bash tests/replay.sh
+```
+
+Keep the [evaluation protocol](Evaluation.md) and sealed first attempts intact. If an intentional improvement changes a replay, review the difference and retain the old measurements alongside the new ones. Record the source, resource model, proof coverage, test results, and remaining gaps at each milestone. See [Research](Research.md) for background and [Ownership](Ownership.md) for the current proof language.

@@ -1,0 +1,17 @@
+draw 9494 | work=0 host=0 free=9494 held=0 cells=0 slots=0 burned=0
+array weights length=0 capacity=0 words=[] | work=1 host=0 free=9493 held=0 cells=1 slots=0 burned=0
+push weights 30 length=1 capacity=1 words=[30] | work=2 host=0 free=9491 held=0 cells=2 slots=0 burned=0
+push weights 4 length=2 capacity=2 words=[30, 4] | work=3 host=0 free=9488 held=0 cells=3 during=4 slots=0 burned=0
+push weights 18 length=3 capacity=4 words=[30, 4, 18] | work=4 host=0 free=9484 held=0 cells=5 during=7 slots=0 burned=0
+push weights 4 length=4 capacity=4 words=[30, 4, 18, 4] | work=1 host=0 free=9483 held=0 cells=5 slots=0 burned=0
+push weights 10 length=5 capacity=8 words=[30, 4, 18, 4, 10] | work=6 host=0 free=9477 held=0 cells=9 during=13 slots=0 burned=0
+push weights 21 length=6 capacity=8 words=[30, 4, 18, 4, 10, 21] | work=1 host=0 free=9476 held=0 cells=9 slots=0 burned=0
+push weights 12 length=7 capacity=8 words=[30, 4, 18, 4, 10, 21, 12] | work=1 host=0 free=9475 held=0 cells=9 slots=0 burned=0
+array report length=0 capacity=0 words=[] | work=1 host=0 free=9474 held=0 cells=10 slots=0 burned=0
+push report 91 length=1 capacity=1 words=[91] | work=2 host=0 free=9472 held=0 cells=11 slots=0 burned=0
+push report 42 length=2 capacity=2 words=[91, 42] | work=3 host=0 free=9469 held=0 cells=12 during=13 slots=0 burned=0
+call auditWeights((weights, report), 3, 10) -> result ParcelAudit need=9465 spent=1096 returned=8369 held=0 | work=1096 host=0 free=8373 held=0 cells=12 during=20 slots=0 burned=0
+call unpackParcel(result) -> (weights, report) (array, array) need=2 spent=2 returned=0 held=0 | work=2 host=0 free=8371 held=0 cells=12 slots=0 burned=0
+drop weights length=7 capacity=8 words=[30, 4, 18, 4, 10, 21, 12] | work=1 host=0 free=8370 held=0 cells=3 slots=0 burned=0
+drop report length=2 capacity=2 words=[2, 23] | work=1 host=0 free=8369 held=0 cells=0 slots=0 burned=0
+total host=0 free=8369 work=1125 burned=0

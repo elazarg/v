@@ -1,0 +1,29 @@
+{
+  "first_failure": {},
+  "original_direct_calls_ok": {
+    "heap": 22,
+    "selection": 22
+  },
+  "providers": {
+    "heap": {
+      "admitted": 260,
+      "correct": 260,
+      "direct_calls_ok": 260,
+      "max_work": 20977,
+      "passed": 260,
+      "peak_cells": 101,
+      "peak_frames": 3
+    },
+    "selection": {
+      "admitted": 260,
+      "correct": 260,
+      "direct_calls_ok": 260,
+      "max_work": 56723,
+      "passed": 260,
+      "peak_cells": 101,
+      "peak_frames": 3
+    }
+  },
+  "same_preflight": 260,
+  "samples": 260
+}

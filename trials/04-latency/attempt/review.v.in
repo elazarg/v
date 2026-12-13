@@ -1,0 +1,47 @@
+pool steps ${steps} cells ${cells} slots 0 frames 3 {
+  use "shortlist.vlib";
+
+  fn latency_report(mut array indices, array selected, array measurements, word minimum)
+      returns word steps infer {
+    let threshold = minimum;
+    let position = 0;
+    let eligible = 0;
+    for ranked in selected {
+      set threshold = select(ranked >= minimum, ranked, minimum);
+    }
+    for latency in measurements {
+      set eligible = latency >= threshold;
+      if eligible == 1 {
+        emit indices position;
+      }
+      set position = position + 1;
+    }
+    return threshold;
+  }
+
+  draw ${steps};
+  array latencies;
+${loader}  word target = ${target};
+  word minimum = ${minimum};
+  word rank = min(target, len(latencies));
+  word cutoff = 0;
+  array flagged_indices;
+
+  if rank == 0 {
+  } else {
+    array selected;
+    call largest(selected, latencies, word rank);
+    call latency_report(flagged_indices, selected, latencies, word minimum) then word result {
+      set cutoff = result;
+      drop result;
+    };
+    drop selected;
+  };
+
+  drop rank;
+  drop minimum;
+  drop target;
+  drop latencies;
+  drop cutoff;
+  drop flagged_indices;
+}

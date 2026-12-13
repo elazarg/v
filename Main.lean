@@ -1,0 +1,257 @@
+import V
+
+open V
+
+private def sourceResult (path : String) : Except String α → IO α
+  | .ok result => pure result
+  | .error message => throw (IO.userError s!"{path}: {message}")
+
+private def readSource (path : String) (process : List Decl × Driver → Except String α) : IO α := do
+  sourceResult path (process (← Library.load path))
+
+private def checkDriver (entries : List Entry) : Driver → Except String (List String)
+  | .none => .ok []
+  | .pool pool => (Pool.check entries pool).map (fun summary => [summary])
+  | .terminal terminal => (Terminal.compile entries terminal).map Terminal.describe
+
+private def readChecked (path : String) : IO (List Entry × List String) :=
+  readSource path fun (decls, driver) => do
+    let entries ← check decls
+    if (System.FilePath.mk path).extension == some "vlib" then
+      let .pool pool := driver | throw "expected library functions"
+      return (entries, (← Borrow.link pool).summaries)
+    return (entries, ← checkDriver entries driver)
+
+private def readNat (label value : String) : IO Nat :=
+  match value.toNat? with
+  | some number => pure number
+  | none => throw (IO.userError s!"{label} must be a natural number: {value}")
+
+private def run (path name n register fuel : String) (maxFrames : Option String) : IO Unit := do
+  let (entries, _) ← readChecked path
+  let some entry := lookup entries name
+    | throw (IO.userError s!"unknown function: {name}")
+  let n ← readNat "N" n
+  let register ← readNat "REGISTER" register
+  let fuel ← readNat "FUEL" fuel
+  let frames ← maxFrames.mapM (readNat "FRAMES")
+  let result := match frames with
+    | none => entry.code.run n register fuel
+    | some capacity => entry.code.runStack n capacity register fuel
+  match result with
+  | some (result, remaining) =>
+    IO.println s!"register = {result}, fuel remaining = {remaining}"
+  | none =>
+    let error := match frames with
+      | none => "insufficient fuel"
+      | some capacity =>
+        if entry.frames ≤ capacity then "insufficient fuel"
+        else if entry.bound.eval n register ≤ fuel then "insufficient frames"
+        else "insufficient fuel or frames"
+    throw (IO.userError error)
+
+private def readTarget (maxSteps maxFrames : Option String) : IO (Contract × Option Nat) := do
+  let contract ← match maxSteps with
+    | none => pure Contract.infer
+    | some expr =>
+      match parseBudget expr with
+      | .ok contract => pure contract
+      | .error message => throw (IO.userError s!"invalid MAX_STEPS_EXPR: {message}")
+  return (contract, ← maxFrames.mapM (readNat "MAX_FRAMES"))
+
+private def printPrice (entry : Sharing.PricedEntry) (mode : String) : IO Unit := do
+  let summary := entry.target
+  let precision := if summary.precise then "exact" else "at_most"
+  IO.println s!"{entry.source.name}(n) target steps {precision} {summary.bound.pretty} frames {summary.frames} ({mode})"
+
+private def printStepBudget : Contract → IO Unit
+  | .atMost cost => IO.println s!"target budget at_most {cost.pretty} verified"
+  | .atMostCases zero positive =>
+    IO.println s!"target budget at_most ifzero({zero.pretty}, {positive.pretty}) verified"
+  | _ => pure ()
+
+private def inlineBackend : Backend := { Backend.direct with inlineCalls := true }
+
+private def priceRegister (path name mode : String) (decls : List Decl) (driver : Driver)
+    (target : Contract) (frames : Option Nat) : IO Unit := do
+  if mode == "auto" then
+    let choices := [("direct", Backend.direct), ("inline", inlineBackend)]
+    let result ← sourceResult path <|
+      Sharing.search choices decls name target frames
+        (fun entries => (checkDriver entries driver).map fun _ => ())
+    printPrice result.inferred result.mode
+  else
+    let backend := if mode == "inline" then inlineBackend else Backend.direct
+    let entries ← sourceResult path do
+      let entries ← Sharing.checkAndLower backend decls
+      let _ ← checkDriver (entries.map (·.source)) driver
+      return entries
+    let some entry := entries.find? (·.source.name == name)
+      | throw (IO.userError s!"unknown function: {name}")
+    -- A named target still reports its inferred price on budget failure.
+    printPrice entry mode
+    if let .error message := Sharing.certifyPrice mode entry target frames then
+      throw (IO.userError message)
+
+private def printArrayPrice (p : ArrayPricing.Price) : IO Unit :=
+  IO.println s!"{p.name}(n) target steps at_most {p.bound.pretty} frames {p.frames} ({p.mode})"
+
+private def validateArraySource (path : String) (decls : List Decl) (pool : Pool) : IO Unit := do
+  sourceResult path do
+    let entries ← check decls
+    unless (System.FilePath.mk path).extension == some "vlib" do
+      let _ ← checkDriver entries (.pool pool)
+
+private def arrayModes := ["direct", "inline", "direct-all", "inline-all"]
+
+private def inferArrayPrice (pool : Pool) (name mode : String) : Except String ArrayPricing.Price :=
+  ArrayPricing.infer pool name (mode.startsWith "inline") (mode.endsWith "-all")
+
+private def quoteArray (path name mode len capacity : String) (readers : List String) : IO Unit := do
+  unless arrayModes.contains mode do
+    throw (IO.userError "quote expects direct, inline, direct-all, or inline-all")
+  let (decls, .pool pool) ← Library.load path
+    | throw (IO.userError "quote requires a library or pool")
+  validateArraySource path decls pool
+  let p ← sourceResult path (inferArrayPrice pool name mode)
+  let d ← readNat "LENGTH" len
+  let c ← readNat "CAPACITY" capacity
+  let (lengths, rest) := readers.span (· != "--words")
+  let sizes ← lengths.mapM (readNat "INPUT_LENGTH")
+  let words ← match rest with
+    | [] => pure none
+    | _ :: args => some <$> args.mapM (readNat "WORD")
+  let reserved ← sourceResult path (p.quote d c sizes words)
+  IO.println s!"{name} reserved={reserved} frames={p.frames} ceiling={p.bound.eval (d + sizes.sum)} ({p.mode})"
+
+private def priceArray (path name mode : String) (decls : List Decl) (pool : Pool)
+    (target : Contract) (frames : Option Nat) : IO Unit := do
+  validateArraySource path decls pool
+  let steps ← match target with
+    | .infer => pure none
+    | .atMost bound => pure (some bound)
+    | _ => throw (IO.userError "array pricing requires a polynomial target step budget")
+  if mode == "auto" then
+    let result ← sourceResult path (ArrayPricing.search pool name steps frames)
+    printArrayPrice result.inferred
+  else
+    let inferred ← sourceResult path (inferArrayPrice pool name mode)
+    printArrayPrice inferred
+    if let .error message := ArrayPricing.certify inferred steps frames then
+      throw (IO.userError message)
+
+private def price (path name mode : String) (maxSteps maxFrames : Option String) : IO Unit := do
+  let (target, frames) ← readTarget maxSteps maxFrames
+  unless mode == "auto" || arrayModes.contains mode do
+    throw (IO.userError s!"backend must be direct, inline, direct-all, inline-all, or auto: {mode}")
+  let (decls, driver) ← Library.load path
+  let arrayPool := match driver with
+    | .pool pool =>
+      if pool.functions.any (·.name == name) then some pool
+      else none
+    | _ => none
+  match arrayPool with
+  | some pool => priceArray path name mode decls pool target frames
+  | none =>
+    if mode.endsWith "-all" then
+      throw (IO.userError s!"backend '{mode}' requires an array function")
+    priceRegister path name mode decls driver target frames
+  printStepBudget target
+  if let some capacity := frames then
+    IO.println s!"target frame budget {capacity} verified"
+
+private def printTurn (out : IO.FS.Stream) (meter : Bool) (s : Terminal.Session t) : IO Unit := do
+  for line in s.lines do
+    out.putStrLn line
+  if meter then
+    out.putStrLn s!"meter steps {s.work}/{t.steps} frames {s.frames}/{t.frames}"
+  out.flush
+
+private def play (path : String) (meter : Bool) : IO Unit := do
+  let checked ← readSource path fun source => do
+    let (decls, .terminal terminal) := source | throw "expected a terminal declaration"
+    let entries ← check decls
+    let ready ← Terminal.compile entries terminal
+    return (⟨terminal, ready⟩ : Σ t : Terminal, Terminal.Ready t)
+  let input ← IO.getStdin
+  let out ← IO.getStdout
+  let mut session := Terminal.startSession checked.2
+  printTurn out meter session
+  while !session.stopped do
+    let line ← input.getLine
+    if line.isEmpty then
+      break
+    let command := line.trimAscii.toString
+    if command.isEmpty then
+      continue
+    match Terminal.respond checked.2 session command with
+    | .ok next =>
+      session := next
+      printTurn out meter session
+    | .error message => IO.eprintln message
+
+private def describeSign : Sign → String
+  | .zero => "zero"
+  | .pos => "positive"
+  | .unknown => "unknown"
+
+private def readPool (command path : String)
+    (process : List Entry → Pool → Except String α) : IO α := do
+  if (System.FilePath.mk path).extension == some "vlib" then
+    throw (IO.userError s!"{command} requires a pool client, use check for a library")
+  readSource path fun source => do
+    let (decls, .pool pool) := source | throw "expected a pool declaration"
+    process (← check decls) pool
+
+private def tracePool (path : String) (indices : Bool) : IO Unit := do
+  let events ← readPool (if indices then "trace-index" else "trace") path fun entries pool =>
+    let p := if indices then
+      { pool with
+        functions := pool.functions.map fun f => { f with traceIndex := true }
+        owners := pool.owners.map fun f => { f with traceIndex := true } }
+      else pool
+    Pool.trace entries p
+  for event in events do
+    IO.println event
+
+private def dispatch : List String → IO Unit
+  | ["check", path] => do
+    let (entries, driverLines) ← readChecked path
+    for entry in entries do
+      let contract := if entry.precise then "exact" else "at_most"
+      let spent := match entry.receipt with
+        | none => ""
+        | some receipt =>
+          let zero := receipt.cost.zero.pretty
+          let positive := receipt.cost.pos.pretty
+          if entry.precise && zero == positive then ""
+          else s!" spent ifzero({zero}, {positive})"
+      let post := s!"register \{zero -> {describeSign entry.post.zero}, positive -> {describeSign entry.post.pos}}"
+      IO.println s!"{entry.name}(n) steps {contract} {entry.bound.pretty} frames {entry.frames}{spent} {post}"
+    for line in driverLines do
+      IO.println line
+  | ["funding", path] => do
+    IO.println (← readPool "funding" path Pool.funding)
+  | ["trace", path] => tracePool path false
+  | ["trace-index", path] => tracePool path true
+  | ["play", path] => play path false
+  | ["play", path, "--meter"] => play path true
+  | ["run", path, name, n, register, fuel] => run path name n register fuel none
+  | ["run", path, name, n, register, fuel, frames] =>
+    run path name n register fuel (some frames)
+  | "quote" :: path :: name :: mode :: len :: capacity :: readers =>
+    quoteArray path name mode len capacity readers
+  | ["price", path, name, mode] => price path name mode none none
+  | ["price", path, name, mode, maxSteps] => price path name mode (some maxSteps) none
+  | ["price", path, name, mode, maxSteps, maxFrames] =>
+    price path name mode (some maxSteps) (some maxFrames)
+  | _ => throw (IO.userError
+      "Usage: v check FILE\n       v trace FILE\n       v trace-index FILE\n       v funding FILE\n       v play FILE [--meter]\n       v run FILE NAME N REGISTER FUEL [FRAMES]\n       v quote FILE NAME direct|inline|direct-all|inline-all LENGTH CAPACITY [INPUT_LENGTH ...] [--words WORD ...]\n       v price FILE NAME direct|inline|direct-all|inline-all|auto [MAX_STEPS_EXPR [MAX_FRAMES]]")
+
+def main (args : List String) : IO UInt32 := do
+  try
+    dispatch args
+    return 0
+  catch error =>
+    IO.eprintln error.toString
+    return 1

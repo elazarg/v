@@ -1,0 +1,12 @@
+help
+add 7
+mul 3
+store
+take5
+compound 2
+undo
+recall
+reset
+take5
+status
+quit

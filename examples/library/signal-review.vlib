@@ -1,0 +1,43 @@
+linear SignalReview { Clean(array); Saturated(array); }
+
+// Screen the block at acquisition. Its private tag carries the decision
+// until the background value is available at delivery.
+own fn beginSignalReview(array, word ceiling) returns SignalReview
+prove { grant <= 8*capacity + 11, extra_cells <= 0, frames <= 2; } {
+  borrow detectSaturation(ceiling) into saturated;
+  if saturated == 0 {
+    wrap SignalReview.Clean;
+  } else {
+    wrap SignalReview.Saturated;
+  }
+}
+
+// Subtract the background from clean blocks. Keep saturated readings raw
+// so a later diagnosis can see the original values.
+own fn finishSignalReview(SignalReview, word background) returns array
+prove { grant <= 10*capacity + 5, extra_cells <= 0, frames <= 2; } {
+  match {
+    Clean { borrow subtractBackground(background); }
+    Saturated {}
+  }
+}
+
+own fn cancelSignalReview(SignalReview) returns array
+prove { grant <= 2, extra_cells <= 0, frames <= 1; } {
+  match { Clean {} Saturated {} }
+}
+
+fn detectSaturation(mut array readings, word ceiling) returns word steps infer {
+  let saturated = 0;
+  for reading in readings {
+    set saturated = reading >= ceiling;
+    if saturated == 1 { return 1; }
+  }
+  return 0;
+}
+
+fn subtractBackground(mut array readings, word background) steps infer {
+  for reading in readings {
+    set reading = select(background <= reading, reading - background, 0);
+  }
+}
