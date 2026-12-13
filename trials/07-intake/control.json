@@ -1,0 +1,15 @@
+{
+  "0/2": "own markMissing((array, array), word marker, word width) returns (array, array) grant at_most capacity + 2*width + 19 extra_cells at_most max(2*capacity, capacity + width) frames 2",
+  "1/2": "example.v: in markMissing: all inputs: grant: cannot prove capacity + 1015 \u2264 capacity + 2*width + 20 by coefficient comparison",
+  "direct": {
+    "original": "own markMissing((array, array), word marker, word width) returns (array, array) grant at_most capacity + 2*width + 14 extra_cells at_most max(2*capacity, capacity + width) frames 2",
+    "tighter": "own markMissing((array, array), word marker, word width) returns (array, array) grant at_most capacity + 2*width + 14 extra_cells at_most max(2*capacity, capacity + width) frames 2"
+  },
+  "same_guarded_trace_without_clause": true,
+  "same_summary": true,
+  "same_trace": true,
+  "tickets": {
+    "original": "own markMissing((array, array), word marker, word width) returns (array, array) grant at_most capacity + 2*width + 20 extra_cells at_most max(2*capacity, capacity + width) frames 3",
+    "tighter": "example.v: in markMissing: all inputs: grant: cannot prove capacity + 2*width + 20 \u2264 capacity + 2*width + 19 by coefficient comparison"
+  }
+}

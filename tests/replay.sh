@@ -45,3 +45,6 @@ printf 'Telemetry development layout, prefix results and storage overhead reprod
 python3 -B trials/06-telemetry/private/replay.py "$v" >"$scratch/telemetry-private.json"
 diff -u trials/06-telemetry/private/results.json "$scratch/telemetry-private.json"
 printf 'Private telemetry state, access traces and prefix results reproduced.\n'
+python3 -B trials/07-intake/score.py "$v" >"$scratch/intake.json"
+diff -u trials/07-intake/results.json "$scratch/intake.json"
+printf 'Frozen intake attempt reproduced with both providers.\n'

@@ -1,6 +1,6 @@
 # Evaluating V on an unseen library
 
-**Six trials completed.** Separate Sol sessions proposed tasks without project history. The main session implemented the first two. Fresh Sol sessions wrote the next three clients and the sixth trial’s library using public documentation. The main session evaluated all six. These are tests of the language on unseen tasks. Human usability remains unmeasured.
+**Seven trials completed.** Separate Sol sessions proposed tasks without project history. The main session implemented the first two. Fresh Sol sessions wrote the next three clients, the sixth trial’s library and the seventh trial’s owning client using public documentation. The main session evaluated all seven. These are tests of the language on unseen tasks. Human usability remains unmeasured.
 
 | Trial | Frozen result | Development result |
 | --- | --- | --- |
@@ -10,8 +10,9 @@
 | [Latency review](../trials/04-latency/REPORT.md) | 18/18 cases per provider, identical public preflight and correct acquisition order including ties. | The unchanged client passed another 109 cases per provider. The budget probe distinguishes required funding from reported work. |
 | [Sensor clipping](../trials/05-clipping/REPORT.md) | 22/22 per provider including both selectors, clipped data and the earliest longest run of changes. | 260/260 more per provider. One fewer step, cell or frame failed on the boundary case. |
 | [Resumable telemetry](../trials/06-telemetry/REPORT.md) | **Both partial.** Both returned 20/20 correct arrays with cleanup. One reread consumed data. The other scanned at close and exceeded its grant in 15 cases. | A [prefix probe](../trials/06-telemetry/contrast.json) distinguishes sessions which agree if closed immediately. [Scalar loans](Ownership.md#keeping-a-returned-word) now resolve the first diagnostic. A [changed layout](../trials/06-telemetry/development/README.md) matched all 238 prefix runs but needed too much space in three fixtures. A [private-state replay](../trials/06-telemetry/private/README.md) passed all 238 prefixes with the original layout and limits. It checked indexed access sequences independently of returned values. |
+| [Offline parcel intake](../trials/07-intake/REPORT.md) | 3/23 complete cases with each provider. All 22 initial stages passed. The client could not remove a provisional record without replacing the array. | [Provider controls](../trials/07-intake/CONTROL.md) isolate dependence on inferred prices and hidden branches. |
 
-All [example libraries](../examples/library) and all six trials now count as development material. Future trials must use fresh material. The prediction below records the state before the first trial.
+All [example libraries](../examples/library) and all seven trials now count as development material. Future trials must use fresh material. The prediction below records the state before the first trial.
 
 ## Question and prediction
 
