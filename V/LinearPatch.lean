@@ -33,7 +33,7 @@ def patch : Body k .array patchResult :=
         return ⟨⟨Sum.inl out, cost, 0, cost, 0, 0, rfl,
           by change 1 + out.capacity ≤ 1 + b.capacity + 0; simp [cap],
           Nat.zero_le _, 0, Nat.zero_le _⟩,
-          _, _, List.mem_cons_self, Path.Rel.wrap (Path.same_capacity cap) [false], by
+          _, _, List.mem_cons_self, Path.Rel.wrap (Path.same_capacity cap len) [false], by
             simp only [Effect.Covers, patchPrice]
             change _ ∧ _ ∧ _ ∧ 1 + out.capacity ≤ 1 + b.capacity + _ ∧ _
             simp [cap], by

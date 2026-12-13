@@ -163,6 +163,13 @@ structure OwnHint where
   frames : Option Nat := none
   deriving Repr, Inhabited
 
+structure SpareClaim where
+  exitTag : Option String := none
+  /-- Each step selects `first` (`false`) or `second` (`true`) in the output. -/
+  path : List Bool := []
+  width : OwnArg
+  deriving Repr, Inhabited
+
 structure OwnFn where
   name : String
   input : OwnShape
@@ -171,6 +178,7 @@ structure OwnFn where
   body : List OwnStmt
   origin : String := ""
   hints : List OwnHint := []
+  spares : List SpareClaim := []
   /-- Diagnostic flag set after loading, never by source syntax. -/
   traceIndex : Bool := false
   deriving Repr, Inhabited

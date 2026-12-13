@@ -1,0 +1,39 @@
+exits SpareSettlement { Both(array, array); Kept(array, array); Other(array, array); Neither(array, array); }
+
+own fn settleSpare(array, array, word marker) returns SpareSettlement
+prove {
+  on Kept spare first >= 3;
+  on Other spare second >= 3;
+} {
+  first { reserve 3; }
+  second { reserve 3; }
+  match first {
+    ready {
+      match second {
+        ready { first { fill marker; } second { fill marker; } wrap SpareSettlement.Both; }
+        refused { first { cancel; } wrap SpareSettlement.Kept; }
+      }
+    }
+    refused {
+      match second {
+        ready { second { cancel; } wrap SpareSettlement.Other; }
+        refused { wrap SpareSettlement.Neither; }
+      }
+    }
+  }
+}
+
+own fn settleSpareRight(array, array, word marker) returns SpareSettlement
+prove {
+  on Kept spare first >= 3;
+  on Other spare second >= 3;
+} {
+  reorder (a, b) to (b, a);
+  call settleSpare(marker);
+  match {
+    Both { reorder (b, a) to (a, b); wrap SpareSettlement.Both; }
+    Kept { reorder (b, a) to (a, b); wrap SpareSettlement.Other; }
+    Other { reorder (b, a) to (a, b); wrap SpareSettlement.Kept; }
+    Neither { reorder (b, a) to (a, b); wrap SpareSettlement.Neither; }
+  }
+}

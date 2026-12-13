@@ -127,7 +127,7 @@ All example libraries are development workloads. The [evaluation protocol](docs/
 * [Sensor clipping](trials/05-clipping/REPORT.md) passed all 22 hidden cases and 260 additional cases with each provider. It used both selectors to clip a window and found the earliest longest run of changed readings.
 * [Resumable telemetry](trials/06-telemetry/REPORT.md) tested a new library behind an opaque owner. Both submissions returned all 20 arrays correctly and released all resources. **Neither met the full specification.** One reread consumed readings. The other scanned during close and exceeded its grant in 15 cases. A later [development replay](trials/06-telemetry/private/README.md) keeps two private words and exercises all 238 prefixes with the original input layout.
 
-A separate [settlement experiment](docs/Ownership.md#settlement-and-the-next-request) shows why a caller may need a guarantee about a particular owner. Two executions finish with the same data and resource totals. Only one can repeat a reservation on the first array.
+A separate [settlement experiment](docs/Ownership.md#settlement-and-the-next-request) shows why a caller may need a guarantee about a particular owner. Two executions finish with the same data and resource totals. Only one can repeat a reservation on the first array. An [owning library](examples/library/spare-retry.vlib) can publish `on Kept spare first >= 3;` in its proof block to identify the array that can retry. The [client](examples/library/spare-retry.v) exercises both acquisition orders with zero free cells. See [spare capacity on a public exit](docs/Ownership.md#spare-capacity-on-a-public-exit).
 
 ### Merge two streams
 

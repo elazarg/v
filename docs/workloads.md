@@ -304,6 +304,7 @@ The spare-slot workload checks single-array pool quotes at full and spare capaci
 | Quadratic contracts and repricing after growth | [Job ranking](../examples/library/ranked.v), [Forecast](../examples/library/forecast.v), [Both providers](../tests/ranked.py) |
 | Substituting stream providers inside ownership calls | [Recording through a contract](../examples/library/contract-log.v), [Provider swap](../tests/nested.py) |
 | Borrowing from owned functions and reusing refunds | [Stereo codec](../examples/library/stereo-codec.v), [Relay](../examples/library/relay.v), [Compact recording](../examples/library/log-policy.v) |
+| Spare capacity on a particular exit, permutation and retry in a full pool | [Reservation settlement](../examples/library/spare-retry.v) |
 | Private word cells, early close and reuse at full capacity | [Library walk and built-in comparison](../examples/library/word-walk.v), [Segmented delta](../examples/library/segmented-delta.v) |
 | Yielding, resuming and cancelling a buffer walk | [Light strips](../examples/library/lights.v), [Label editor](../examples/library/labels.v) |
 | Opaque owners, public exits, grants, cancellation and refusal | [Outstanding tickets](../examples/tickets.v), [Retry with a smaller request](../examples/library/tickets-retry.v), [Routed tickets](../examples/library/ticket-routing.v) |

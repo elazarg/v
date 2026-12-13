@@ -55,6 +55,14 @@ The residual is nonnegative. Exact accounting can give back more than a call too
 
 For every returned receipt, `Flow.Covers` requires a witness among the alternatives. For any compatible partial observation of the actual input, that path must produce an observation compatible with the actual output. This justifies both restricting a public price to a tag and [specializing frame admission](../V/LinearTransfer.lean) to the concrete input tree. Private constructor names remain hidden from callers.
 
+## Spare capacity and retention
+
+The same [observation tree](../V/LinearPath.lean) moves both a retention mark and a lower bound on spare slots through a product. They answer different questions. The mark bounds aggregate storage that survives a scope. Spare slots say how many words fit without another allocation on one particular owner.
+
+A successful [reservation](../V/LinearReserve.lean) can replace a buffer. Its observation records the guaranteed width and discards the old retention mark. Cancellation preserves the width, while filling consumes it. This explains why a newly enlarged array can support a retry even when it would be unsound to certify zero growth for the original call. Fixed-length loans and indexed patches preserve both capacity and initialized length, so they carry both facts forward.
+
+For a subsequent reservation, in-place success has its own price and a zero peak. A growing success or a refusal requires insufficient spare capacity. The path transformer discards those alternatives when a known lower bound covers the largest possible request. An unknown word ranges from zero to the largest word. If path compaction loses the observation, the checker keeps the more expensive alternatives. Each published [postcondition](Ownership.md#spare-capacity-on-a-public-exit) is checked across all surviving paths to that exit.
+
 ## Closing an immutable binding
 
 The [word binder](../V/LinearBind.lean) extends the immutable argument vector for the rest of the block. A zero test tags the same owner on either side and then uses the ordinary sum branch. This lets the checker discard impossible alternatives before the local goes out of scope. Fixed expression costs, tag operations and dispatch all use the same [prefix charge](../V/Linear.lean).

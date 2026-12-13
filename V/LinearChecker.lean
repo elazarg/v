@@ -10,6 +10,8 @@ import V.LinearBind
 import V.LinearScratch
 import V.LinearSaved
 import V.LinearRetention
+import V.LinearReserve
+import V.LinearExport
 import V.LinearPatch
 import V.LoanPrice
 
@@ -287,7 +289,7 @@ private def compileBlock (arrays : Borrow.Table) (ts : Types) (fs : List Functio
       let ⟨eq⟩ ← expect a g.input
       let getters ← arguments name g.decl.params.length (← args.mapM (Operand.compile f.params))
       let code : Body f.params.length g.input g.output :=
-        g.body.call getters
+        g.exportBody.call getters
       finish ⟨g.output, eq.symm ▸ code⟩
     | .focus right block => do
       match eq : a with
@@ -317,6 +319,25 @@ decreasing_by
     simp_all
     omega
 
+private def checkSpare (ts : Types) (out : Port) (names : List String)
+    (flow : Flow names.length) (claim : SpareClaim) : Except String (SpareProof flow) := do
+  let (bs, root) ← match claim.exitTag with
+    | none => pure ([], out)
+    | some tag => do
+      unless out.publicExits ts.decls do throw s!"'{out.name}.{tag}' is not a public exit"
+      let some (_, bs) := out.alternatives.find? (·.1 == tag)
+        | throw s!"unknown exit '{out.name}.{tag}'"
+      pure (bs, ← payload tag out)
+  let mut owner := root
+  for right in claim.path do
+    let .pair a b := owner | throw "spare path requires a pair of owners"
+    owner := if right then b else a
+  unless owner = .array do throw "spare requires an array at the selected output component"
+  let .lit n ← Operand.compile names claim.width
+    | throw "cannot prove spare for a variable width"
+  if (flow.toTag bs).edges.isEmpty then throw "spare requires a reachable exit"
+  SpareProof.check flow claim.exitTag bs claim.path n.val
+
 private def elaborate (arrays : Borrow.Table) (ts : Types) (fs : List Function) (f : OwnFn) : Except String Function := do
   unless f.params.Nodup do throw "duplicate word parameter"
   let a ← ts.resolveShape f.input
@@ -325,7 +346,8 @@ private def elaborate (arrays : Borrow.Table) (ts : Types) (fs : List Function) 
   let ⟨eq⟩ ← expect result b
   let body : Body f.params.length a b := eq ▸ code
   let certificates ← Certificate.checkAll f.params (body.flow.charge 1) f.hints
-  return ⟨f, a, b, body, certificates⟩
+  let spares ← f.spares.mapM (checkSpare ts b f.params (body.flow.charge 1))
+  return ⟨f, a, b, body, certificates, spares⟩
 
 def compile (types : List LinearType) (owners : List OwnFn) (arrays : Borrow.Table := {}) :
     Except String (List Function) := do

@@ -38,6 +38,7 @@ REQUIRED = {
     "tests/preview.py",
     "tests/saved_words.py",
     "tests/funding.py",
+    "tests/spare.py",
     "tests/selection_baseline.py",
     "README.md",
     "docs/Resources.md",

@@ -6,22 +6,22 @@ open Owned
 /-- Observe each exposed array. Starting with a hole at a choice avoids
     enumerating private variants or expanding a shared declaration graph. -/
 private def Port.buffers : Port → Tags
-  | .array => .leaf 0
+  | .array => .leaf 0 0
   | .pair l r => .pair l.buffers r.buffers
   | _ => .hole
 
 private theorem Port.observed (p : Port) (x : p.El) :
     p.buffers.Fits (tags x) ∧ p.buffers.kept (tags x) ≤ cells x := by
   induction p with
-  | array => exact ⟨.leaf, Nat.le_refl _⟩
+  | array => exact ⟨.leaf (Nat.zero_le _), Nat.le_refl _⟩
   | pair l r hl hr =>
     exact ⟨.pair (hl x.1).1 (hr x.2).1, Nat.add_le_add (hl x.1).2 (hr x.2).2⟩
   | _ => exact ⟨.hole, Nat.zero_le _⟩
 
 /-- A covered result has no unaccounted-for storage on its active path. -/
 private def Tags.covered : Tags → Bool
-  | .hole => false
-  | .leaf _ => true
+  | .hole | .stock _ => false
+  | .leaf _ _ => true
   | .pair l r => l.covered && r.covered
   | .tag _ t => t.covered
 
@@ -29,11 +29,14 @@ private theorem Port.covered_cells (p : Port) (x : p.El) {t : Tags}
     (fit : t.Fits (tags x)) (h : t.covered) : cells x = t.kept (tags x) := by
   induction p generalizing t with
   | array =>
-    change t.Fits (.leaf (1 + x.capacity)) at fit
+    change t.Fits (.leaf (1 + x.capacity) (x.capacity - x.data.size)) at fit
     cases fit with
-    | hole => contradiction
-    | leaf => rfl
-  | pending | walk | cell =>
+    | hole | spare _ => contradiction
+    | leaf _ => rfl
+  | pending =>
+    change t.Fits (.stock (held x - 1)) at fit
+    cases fit <;> contradiction
+  | walk | cell =>
     change t.Fits .hole at fit
     cases fit
     contradiction

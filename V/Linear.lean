@@ -1,6 +1,6 @@
 import V.Walk
 import V.PoolSyntax
-import V.LinearHint
+import V.LinearSpare
 
 namespace V.Linear
 open Owned
@@ -85,7 +85,8 @@ instance Port.meter (p : Port) : Footprint p.El :=
 
 private def Port.path : (p : Port) → p.El → Tags
   | .array, b => @tags Buffer _ b
-  | .pending, _ | .walk, _ | .cell, _ => .hole
+  | .pending, p => @tags Pending _ p
+  | .walk, _ | .cell, _ => .hole
   | .pair a b, v => .pair (path a v.1) (path b v.2)
   | .choice _ _ a b, v =>
     Sum.elim (fun x => .tag false (path a x)) (fun y => .tag true (path b y)) v
@@ -167,65 +168,6 @@ private def pack (tag : Bool) (f : A → B) (hc : ∀ a, cells (f a) = cells a)
 def left : Code k A (A ⊕ B) := pack false .inl (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
 def right : Code k B (A ⊕ B) := pack true .inr (fun _ => rfl) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)
 
-/-- Refusal returns the original capacity and all but two credits. Success
-    retains the grant and at most max(capacity, count) extra slots. Use two
-    affine alternatives for the two possible growth policies. -/
-private def reservationFlow (count : Operand k) : Flow k :=
-  let c := Form.capacity
-  let n := Form.operand count
-  let ask := Time.ofForm ((Form.const 2).add (c.add n))
-  let empty : Effect k := { grant := .single (.const 2), debit := .const 2, facts.zero := [count] }
-  let ready := fun growth => (Path.emit [false],
-    { grant := .single ask, debit := ask, peak := .single (.ofForm (c.add growth)), growth,
-      facts := { positive := [count], fits := [count] } : Effect k })
-  let refused : Effect k := {
-    grant := .single ask, debit := .const 2,
-    facts := { positive := [count], refused := [count], stable := true } }
-  ⟨[ready c, ready n, (.emit [true], refused), (.emit [false], empty)]⟩
-
-private theorem reserve_covers (count : Operand k) (args : Vector Word k) (b : Buffer) (s : Nat) :
-    (reservationFlow count).Covers args ((Owned.reserve (count.read args).val).run b s) := by
-  have := b.fits
-  have total : 1 + b.capacity + s - (1 + b.capacity) = s := by omega
-  simp only [Owned.reserve]
-  split
-  · by_cases hz : (count.read args).val = 0
-    · refine ⟨_, _, List.mem_cons_of_mem _ (List.mem_cons_of_mem _
-        (List.mem_cons_of_mem _ List.mem_cons_self)), Path.emit_rel [false] .hole, ?_, ?_⟩
-      · simp [Effect.Covers, cells, hz]
-      · simp [Facts.Holds, hz]
-    · refine ⟨_, _, List.mem_cons_self, Path.emit_rel [false] .hole, ?_, ?_⟩
-      · simp [Effect.Covers, cells] <;> omega
-      · simp [Facts.Holds, room, available, cells, total] <;> omega
-  · split
-    · by_cases h : (count.read args).val ≤ b.capacity
-      · refine ⟨_, _, List.mem_cons_self, Path.emit_rel [false] .hole, ?_, ?_⟩
-        · simp [Effect.Covers, cells] <;> omega
-        · simp [Facts.Holds, room, available, cells, total]; split <;> omega
-      · refine ⟨_, _, List.mem_cons_of_mem _ List.mem_cons_self, Path.emit_rel [false] .hole, ?_, ?_⟩
-        · simp [Effect.Covers, cells] <;> omega
-        · simp [Facts.Holds, room, available, cells, total]; split <;> omega
-    · refine ⟨_, _, List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self),
-        Path.emit_rel [true] (tags b), ?_, ?_⟩
-      · simp [Effect.Covers, cells] <;> omega
-      · simp [Facts.Holds, room, available, cells, total]; split <;> omega
-
-def reserve (count : Operand k) : Code k Buffer reservation.El :=
-  let acquire : Code k Buffer Reservation :=
-    ⟨reservationFlow count, fun args b space gate => do
-      let u := (Owned.reserve (count.read args).val).run b space
-      gate u.need
-      return ⟨u, reserve_covers count args b space⟩⟩
-  acquire.seq (branch left (left.seq right))
-
-def fill (value : Operand k) : Code k Pending Buffer :=
-  ⟨.one .any, fun args p s _ => .ok ⟨(Owned.finish (value.read args)).run p s,
-    ⟨_, _, List.mem_cons_self, Path.any_rel, by simp [Effect.Covers, Owned.finish, cells], by simp [Facts.Holds]⟩⟩⟩
-
-def cancel : Code k Pending Buffer :=
-  ⟨.one .any, fun _ p s _ => .ok ⟨Owned.cancel.run p s,
-    ⟨_, _, List.mem_cons_self, Path.any_rel, by simp [Effect.Covers, Owned.cancel, cells], by simp [Facts.Holds]⟩⟩⟩
-
 end Code
 
 abbrev Body (k : Nat) (a b : Port) := Code k a.El b.El
@@ -236,6 +178,7 @@ structure Function where
   output : Port
   body : Body decl.params.length input output
   certificates : List (Certificate (body.flow.charge 1))
+  spares : List (SpareProof (body.flow.charge 1))
 
 /-- A function's public price includes its dispatch. -/
 def Function.flow (f : Function) := f.body.flow.charge 1
@@ -246,14 +189,17 @@ def Function.forWords (f : Function) (args : Vector Word f.decl.params.length) :
 private def Effect.pretty (e : Effect k) (names : List String) : String :=
   s!"grant at_most {e.grant.pretty names} extra_cells at_most {e.peak.pretty names} frames {e.depth}"
 
-private def Port.alternatives : Port → List (String × List Bool)
+def Port.alternatives : Port → List (String × List Bool)
   | .choice _ tag _ rest =>
     (tag, [false]) :: rest.alternatives.map fun (name, path) => (name, true :: path)
   | _ => []
 
+def Port.publicExits (p : Port) (types : List LinearType) : Bool :=
+  primitives.contains p || types.any (fun d => d.name == p.name && d.publicCases)
+
 private def publicRows (types : List LinearType) (p : Port) (label : String)
     (choose : List Bool → Flow k) (names : List String) : List String :=
-  if primitives.contains p || types.any (fun d => d.name == p.name && d.publicCases) then
+  if p.publicExits types then
     p.alternatives.filterMap fun (tag, path) =>
       let filtered := choose path
       if filtered.edges.isEmpty then none else
@@ -277,6 +223,7 @@ def Function.summary (f : Function) (types : List LinearType := []) : String :=
   let flow := f.flow
   let head := s!"own {f.decl.name}({String.intercalate ", " params}) returns {f.output.name} {flow.summary.pretty names}"
   String.intercalate "\n" (head :: publicRows types f.input "from" flow.fromTag names ++
-    publicRows types f.output "on" flow.toTag names ++ f.certificates.map (proofRow names))
+    publicRows types f.output "on" flow.toTag names ++ f.certificates.map (proofRow names) ++
+    f.spares.map (·.pretty f.output.name))
 
 end V.Linear

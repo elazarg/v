@@ -29,7 +29,7 @@ private theorem loan_covers (xs : Vector Word k) (b : Buffer) (words : Vector Wo
   have bound := Nat.le_trans (sound _ xs) (price.mono xs b.fits)
   obtain ⟨len, cap⟩ := (Borrow.Routine.fixed_receipt p b words space).2.2
   simp only [Borrow.Routine.code, Borrow.Program.plain] at len cap
-  refine ⟨_, _, List.mem_cons_self, Path.same_capacity cap, ?_, ?_⟩
+  refine ⟨_, _, List.mem_cons_self, Path.same_capacity cap len, ?_, ?_⟩
   · simp [Effect.Covers, loanReceipt, cells, cap] <;> omega
   · simp [Facts.Holds, loanReceipt, room, available, cap, len]
 

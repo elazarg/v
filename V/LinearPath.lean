@@ -3,11 +3,13 @@ import V.Owned
 namespace V.Linear
 open Owned
 
-/-- A partial observation of a live value. A leaf marks a buffer whose
-    cells we track. A hole may stand for an entire subtree. -/
+/-- A leaf marks a buffer whose cells we track. Both leaf and stock give
+    a lower bound on spare slots, but stock alone marks no cells.
+    A hole may stand for an entire subtree. -/
 inductive Tags where
   | hole
-  | leaf (n : Nat)
+  | leaf (cells spare : Nat)
+  | stock (spare : Nat)
   | tag (side : Bool) (payload : Tags)
   | pair (left right : Tags)
   deriving Inhabited
@@ -16,14 +18,17 @@ namespace Tags
 
 inductive Fits : Tags → Tags → Prop where
   | hole : Fits .hole x
-  | leaf : Fits (.leaf n) (.leaf m)
+  | leaf : n ≤ m → Fits (.leaf c n) (.leaf d m)
+  | stock : n ≤ m → Fits (.stock n) (.stock m)
+  | spare : n ≤ m → Fits (.stock n) (.leaf c m)
   | tag : Fits x y → Fits (.tag b x) (.tag b y)
   | pair : Fits x y → Fits z w → Fits (.pair x z) (.pair y w)
 
 theorem refl (x : Tags) : Fits x x := by
   induction x with
   | hole => exact .hole
-  | leaf _ => exact .leaf
+  | leaf _ _ => exact .leaf (Nat.le_refl _)
+  | stock _ => exact .stock (Nat.le_refl _)
   | tag _ _ h => exact .tag h
   | pair _ _ h i => exact .pair h i
 
@@ -47,7 +52,7 @@ theorem Fits.side (h : Fits x y) (right : Bool) :
 /-- Count the actual cells of all marked buffers. The number in an
     observation can be stale, so only the actual leaf supplies the count. -/
 def kept : Tags → Tags → Nat
-  | .leaf _, .leaf n => n
+  | .leaf _ _, .leaf n _ => n
   | .tag b a, .tag c x => if b == c then a.kept x else 0
   | .pair a b, .pair x y => a.kept x + b.kept y
   | _, _ => 0
@@ -105,8 +110,9 @@ def available (b : Buffer) (total : Nat) :=
   max (b.capacity - b.data.size)
     (if 2 * b.capacity ≤ space then space - b.data.size else 0)
 
-instance : Tagged Buffer := ⟨fun b => .leaf (1 + b.capacity), available⟩
-instance : Tagged Pending := ⟨fun _ => .hole, fun _ _ => 0⟩
+instance : Tagged Buffer :=
+  ⟨fun b => .leaf (1 + b.capacity) (b.capacity - b.data.size), available⟩
+instance : Tagged Pending := ⟨fun p => .stock (held p - 1), fun _ _ => 0⟩
 instance : Tagged Empty := ⟨Empty.elim, Empty.elim⟩
 instance [Tagged A] [Tagged B] : Tagged (A ⊕ B) :=
   ⟨Sum.elim (fun a => .tag false (tags a)) (fun b => .tag true (tags b)), Sum.elim room room⟩
@@ -128,13 +134,27 @@ def any : Path := ⟨fun _ => some .hole, 1⟩
 def same : Path := ⟨some, 1⟩
 def emit (bs : List Bool) : Path := ⟨fun _ => some (.prepend bs .hole), 1⟩
 def push (b : Bool) : Path := ⟨fun t => some (.tag b t), 1⟩
+def reserveMark (n : Nat) : Path := ⟨fun _ => some (.tag false (.stock n)), 1⟩
 
 theorem any_rel : any.Rel x y := fun _ => ⟨_, rfl, .hole, Nat.zero_le _⟩
 theorem same_rel : same.Rel x x := fun h => ⟨_, rfl, h, Nat.le_refl _⟩
-theorem same_capacity {x y : Buffer} (h : y.capacity = x.capacity) :
+theorem same_capacity {x y : Buffer} (cap : y.capacity = x.capacity)
+    (len : y.data.size = x.data.size) :
     same.Rel (tags x) (tags y) := by
-  simp only [tags, h]
+  simp only [tags, cap, len]
   exact same_rel
+
+theorem reserveMark_rel {n m : Nat} (h : n ≤ m) :
+    (reserveMark n).Rel x (.tag false (.stock m)) :=
+  fun _ => ⟨_, rfl, .tag (.stock h), Nat.zero_le _⟩
+
+theorem cancelMark_rel (p : Pending) (s : Nat) :
+    same.Rel (tags p) (tags (Owned.cancel.run p s).out) := by
+  intro a fit
+  change a.Fits (.stock (held p - 1)) at fit
+  cases fit with
+  | hole => exact ⟨_, rfl, .hole, Nat.le_refl _⟩
+  | stock h => exact ⟨_, rfl, .spare (Nat.le_trans h (cancel_spare p s)), Nat.le_refl _⟩
 
 theorem emit_rel (bs : List Bool) (y : Tags) :
     (emit bs).Rel x (y.prepend bs) :=

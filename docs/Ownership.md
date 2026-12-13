@@ -419,7 +419,30 @@ In the second run two pool cells are free, but a replacement for A needs three c
 
 The [Lean results](../V/OwnerObservations.lean) characterize successful reservation by the available room of that particular buffer. They also prove a stronger postcondition for cancellation. If a reservation of `n` succeeds, cancel preserves the data and leaves at least `n` spare slots on the returned buffer. Every subsequent request of size `m ≤ n` on that unchanged buffer succeeds with no growth, zero extra cells and a primitive grant of `2 + m`, even with no unallocated cells. Wrapper and dispatch costs are separate.
 
-This theorem lives at the primitive level. A V author still cannot publish that postcondition on an opaque ticket or name the result component in a `prove` clause. A useful next contract would tie a minimum spare count to the returned owner and its exit. In this example the owner whose attempt was ready should retain that guarantee after abort. A permutation must move the guarantee with the owner. Filling the buffer consumes it. Summing the two spare counts would erase precisely the distinction the retry observes.
+### Spare capacity on a public exit
+
+The [new settlement library](../examples/library/spare-retry.vlib) exposes which array kept the allocation. It publishes the following clauses on both acquisition orders.
+
+```v
+prove {
+  on Kept spare first >= 3;
+  on Other spare second >= 3;
+}
+```
+
+On `Kept` the first returned array has at least three uninitialized slots inside its current allocation. On `Other` the second one does. Neither claim spends any of the pool's remaining storage. Both success and failure of the two reservations together have separate public cases without a spare guarantee.
+
+The [client](../examples/library/spare-retry.v) starts with five cells. Two headers and the winning allocation occupy all five. It matches the exit and retries on the specified owner. With A first, A receives three copies of 8. With B first, B does. Both calls leave the other buffer empty. The provider reverses acquisition by permuting the inputs, calling the same operation and mapping the exits and owners back to the original order.
+
+For an array result use `spare >= 3;`. For a plain pair use `spare first >= 3;`. For nested products follow the public payload, as in `on Retained spare first.second >= 3;`. A positive claim must hold on every compatible path. Merging two paths with three and four spare slots permits a claim of three. Forgetting which array kept the allocation loses both positive guarantees. The checker rejects private exits and paths that do not end at an array.
+
+The [proof](../V/LinearSpare.lean) applies to receipts covered by the function's flow. Once a buffer has been selected on that exit, any primitive reservation up to the stated size succeeds with no copying or growth and a grant of two plus the request size. The [flow rules](ResourceFlow.md#spare-capacity-and-retention) explain how the facts move and when they are discarded.
+
+The current checker accepts literal lower bounds. A dynamic request has lower bound zero until further reasoning establishes its size. A claim belongs to the function returning a value. Other producers of the same public exit type need not promise the same capacity. A helper accepting an arbitrary value of that type therefore cannot assume the claim. Pool admission can inspect the actual live owner.
+
+When a function publishes any spare clauses, [calls from other owned functions](../V/LinearExport.lean) see at most the declared widths, with zero for other output positions. Without these clauses the checker retains inferred flow. This is a boundary for spare information only. Dispatch costs, exit paths and other prices still come from the linked code.
+
+The [boundary regression](../tests/spare.py) reserves three slots and cancels. On the successful exit a client tries the same request with a costly fallback. Publishing three allows the checker to rule out the fallback and certify the whole call at `capacity + 16` credits. Publishing only two makes that proof fail even though the implementation has not changed. Publishing four fails at the provider.
 
 ## What the clients show
 

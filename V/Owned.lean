@@ -247,6 +247,14 @@ def cancel : Action Pending Buffer := ⟨fun p _ =>
   ⟨p.buf, 0, p.count, 1, 0, 0, by change p.count + 1 + 0 = 0 + 1 + p.count; omega,
     Nat.le_refl _, Nat.zero_le _, 0, Nat.zero_le _⟩⟩
 
+/-- All the reserved slots are available again after cancellation. -/
+theorem cancel_spare (p : Pending) (space : Nat) :
+    let b := (cancel.run p space).out
+    held p - 1 ≤ b.capacity - b.data.size := by
+  simp [cancel, held]
+  have := p.room
+  omega
+
 /-- The two closing operations spend no liquid credits and need no new cells.
     Finishing fills exactly the reserved run. Cancelling keeps its capacity. -/
 theorem close_spec (p : Pending) (value : Word) (space : Nat) :

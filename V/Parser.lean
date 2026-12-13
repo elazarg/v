@@ -560,14 +560,45 @@ private def parseOwnHint (tokens : List Token) : Except String (OwnHint × List 
     throw s!"line {line}: 'infer' requires a 'when' guard"
   | _ => parseOwnCaps tokens {}
 
-private partial def parseOwnHints (tokens : List Token) (reversed : List OwnHint) :
-    Except String (List OwnHint × List Token) := do
-  let (hint, rest) ← parseOwnHint tokens
-  let rest ← expect (.symbol ';') rest
-  let reversed := hint :: reversed
-  match rest with
-  | ⟨.symbol '}', _⟩ :: rest => return (reversed.reverse, rest)
-  | _ => parseOwnHints rest reversed
+private def parseSparePathTail (tokens : List Token) (reversed : List Bool) :
+    Except String (List Bool × List Token) :=
+  match tokens with
+  | ⟨.symbol '.', _⟩ :: ⟨.word "first", _⟩ :: rest =>
+    parseSparePathTail rest (false :: reversed)
+  | ⟨.symbol '.', _⟩ :: ⟨.word "second", _⟩ :: rest =>
+    parseSparePathTail rest (true :: reversed)
+  | ⟨.symbol '.', _⟩ :: rest => expected "'first' or 'second'" rest
+  | _ => .ok (reversed.reverse, tokens)
+
+private def parseSpareClaim (tokens : List Token) : Except String (SpareClaim × List Token) := do
+  let (exitTag, rest) ← match tokens with
+    | ⟨.word "on", _⟩ :: rest => do
+      let (tag, rest) ← parseName rest "an exit tag"
+      pure (some tag, rest)
+    | _ => pure (none, tokens)
+  let rest ← expect (.word "spare") rest
+  let (path, rest) ← match rest with
+    | ⟨.word "first", _⟩ :: rest => parseSparePathTail rest [false]
+    | ⟨.word "second", _⟩ :: rest => parseSparePathTail rest [true]
+    | ⟨.paired '>' '=', _⟩ :: _ => pure ([], rest)
+    | _ => expected "'first', 'second', or '>='" rest
+  let (width, rest) ← parseOwnArg (← expect (.paired '>' '=') rest)
+  return ({ exitTag, path, width }, rest)
+
+private partial def parseOwnProof (tokens : List Token) (hints : List OwnHint)
+    (spares : List SpareClaim) : Except String (List OwnHint × List SpareClaim × List Token) := do
+  match tokens with
+  | ⟨.symbol '}', _⟩ :: rest =>
+    if hints.isEmpty && spares.isEmpty then
+      expected "an owned proof clause" tokens
+    else
+      return (hints.reverse, spares.reverse, rest)
+  | ⟨.word "on", _⟩ :: _ | ⟨.word "spare", _⟩ :: _ =>
+    let (claim, rest) ← parseSpareClaim tokens
+    parseOwnProof (← expect (.symbol ';') rest) hints (claim :: spares)
+  | _ =>
+    let (hint, rest) ← parseOwnHint tokens
+    parseOwnProof (← expect (.symbol ';') rest) (hint :: hints) spares
 
 private def parseOwnFn (tokens : List Token) : Except String (OwnFn × List Token) := do
   let rest ← expect (.word "fn") tokens
@@ -578,13 +609,13 @@ private def parseOwnFn (tokens : List Token) : Except String (OwnFn × List Toke
   let rest ← expect (.symbol ')') rest
   let rest ← expect (.word "returns") rest
   let (output, rest) ← parseOwnShape rest "an owned output type"
-  let (hints, rest) ← match rest with
+  let (hints, spares, rest) ← match rest with
     | ⟨.word "prove", _⟩ :: rest =>
-      parseOwnHints (← expect (.symbol '{') rest) []
-    | _ => pure ([], rest)
+      parseOwnProof (← expect (.symbol '{') rest) [] []
+    | _ => pure ([], [], rest)
   let rest ← expect (.symbol '{') rest
   let (body, rest) ← parseOwnBody rest []
-  return ({ name, input, output, params, body, hints }, rest)
+  return ({ name, input, output, params, body, hints, spares }, rest)
 
 private partial def parseOwnDecls (tokens : List Token) (types : List LinearType)
     (owners : List OwnFn) : Except String (List LinearType × List OwnFn × List Token) := do

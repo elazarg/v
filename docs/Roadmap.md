@@ -2,7 +2,7 @@
 
 **Goal.** A library author can publish a checked resource contract once. An unfamiliar client can use it without reading the implementation, and a compiler can choose a cheaper implementation while preserving its promises. Keep routine reasoning automatic. Spend annotations on the invariants that determine whether the algorithm fits.
 
-**Current priority.** Publish guarantees about the particular owner that keeps spare capacity after cancellation. A retry client should be able to justify its next reservation using the returned owner's public contract.
+**Current priority.** Extend per-owner spare guarantees to word parameters and cross-library substitution. Keep the existing literal cases as a baseline and test a fresh owning client after the interface stabilizes.
 
 ## Delivery order
 
@@ -19,7 +19,9 @@
 | 8. Test another unseen library client | Complete | Freeze the checker and interface. Have an independent author select a task and a separate implementer use the public resource and behavior guarantees. Score the first attempt before changing V. |
 | 8a. Define resumable work in a library | Complete for explicit word state | Reimplement a basic walk and the interrupted telemetry transform with the same general operations. Check a second stateful algorithm and preserve constant per-call bounds. |
 | 9. Report the funding needed by a pool | Complete for a fixed schedule | Derive peak liquid demand from the existing credit transfer rules. Show the required grant alongside work. Test one-step deficits, multiple draws, held credits and provider substitution. |
-| 10. Publish guarantees on individual owners | Planned | A retry client uses a public lower bound on spare capacity after abort. Track the owner through reordering and consumption. Reject a guarantee attributed to its sibling. |
+| 10. Publish guarantees on individual owners | Complete for literal widths | A retry client uses a public lower bound on spare capacity after abort. Track the owner through reordering and consumption. Reject a guarantee attributed to its sibling. |
+| 10a. Preserve a parameter through a ticket | Next | Pass a caller-supplied width through opaque ticket acquisition, cancellation, permutation and retry. Check both zero and positive widths. Reject a guarantee for an unrelated parameter. |
+| 11. Evaluate an unseen owning client | Planned | Freeze the public guarantees and try an independently chosen resource-sensitive client with interchangeable implementations. Record every place where the implementer needs to inspect a body. |
 
 Advance by demonstrated capability. If an experiment exposes a more basic obstruction, record the failing case and change the next milestone explicitly. Replays of known tasks remain development evidence.
 
@@ -49,13 +51,15 @@ The proofs cover bounds, ownership, initialization checks at each access and acc
 
 [Pool funding](Funding.md) reports work, minimum opening draw and the first limiting transfer. Both latency providers require 325,555 against a work bound of 325,444 on the 64-item case. At 325,554 the gate at transfer 75 needs 2,773 and has 2,772. [Lean](../V/Funding.lean) proves the boundary for an ordered sequence of transfers. [Tests](../tests/funding.py) cover scheduled draws, releases, cancellation, held credits, provider changes and deficits. Only guaranteed refunds fund later gates.
 
-## Milestone 10 experiment
+## Milestone 10 results
 
-Use the [settlement experiment](Ownership.md#settlement-and-the-next-request) as the first counterexample. The [primitive theorem](../V/OwnerObservations.lean) already proves that a cancelled reservation leaves the requested spare space on its own array. The missing step is carrying that fact through a library boundary.
+The [settlement experiment](Ownership.md#settlement-and-the-next-request) separated total cells from the distribution of capacity. The [new library](../examples/library/spare-retry.vlib) states which array retains three slots. [Reversing the acquisition order](../examples/library/spare-retry.v) moves the guarantee to the other array. In each case the retry succeeds with all five pool cells occupied. Both orders together spend 55 steps and use at most two frames.
 
-1. Let a public outcome state a lower bound on unused capacity for a particular returned array. A caller should be able to request that much again with zero additional cells. Keep capacity already owned separate from room obtainable by allocating.
-2. Transport the fact through focus, pairing and permutation. Consume it on insertion, preserve it through fixed-length edits and weaken it at a join to the amount established on every incoming path. Reject a fact about the other sibling.
-3. Exercise a retry client with no free pool cells under both acquisition orders. Compare the result with the known concrete traces. If the exit hides which owner grew, require a distinguishing public outcome or use the common lower bound. Keep opaque constructors private.
+[Lean](../V/LinearSpare.lean) proves that a covered output at the selected position supports every retry up to the guaranteed width with zero additional cells. The [tests](../tests/spare.py) cover permutation, fixed-length edits, filling, joins, private exits, sibling confusion and the consequences of weakening a published promise. [Explicit contracts](Ownership.md#spare-capacity-on-a-public-exit) hide stronger internal spare facts. The rest of the flow still depends on linked code.
+
+## Milestone 10a experiment
+
+Start from the existing [tickets](../examples/library/tickets.vlib) and the [primitive cancellation theorem](../V/OwnerObservations.lean). The caller supplies a width. A wrapper that gets a ticket and aborts should be able to publish that same width on the appropriate exit. The caller must still prove its bound after replacing the provider with a second implementation that satisfies the same contract. A word used to price a local computation may be an upper bound. Reusing it as a guaranteed minimum can be unsound. Test that direction explicitly, including under substitution and after a local leaves scope.
 
 ## Milestone 6 results
 
