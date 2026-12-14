@@ -59,8 +59,8 @@ Keep the first tour focused on library code. Register programs, terminals, sched
 | 26. Unify removal and compare stream providers | Complete for two ends and capped aliases | [Rolling window](../examples/library/rolling.v) reuses space after prefix removal. [Replacement](../V/CappedReplacement.lean) proves equal public receipts at each compiled stream call. |
 | 27. Compute with words without borrowing an unrelated array | Complete for owning locals and conditions | The [queue](../trials/10-print/development/scalar.vlib) and [packet logger](../examples/library/packet-gaps.v) use direct expressions. [Tests](../tests/scalars.py) check shared values and costs. |
 | 28. Pass computed words across boundaries | Complete for calls, loans and owning edits | [Frame padding](../examples/library/operands.vlib) matches the explicit-local proof on success and refusal. The [page checksum](../examples/library/checksum.v) passes expressions to both kinds of call from a pool. |
-| 29. Make the module boundary explicit | Next | Use the [two ticket representations](../experimental/modularity/README.md). Keep one client source and published interface. Make a helper private without changing the proof, exporting the helper transitively or colliding with a client name. Preserve existing imports and reject attempts to leak a private payload. |
-| 30. Test a user-defined bounded traversal | Research | Use [the shared halving proof](../experimental/traversal/README.md) as a baseline. Require an unfamiliar algorithm with safe accesses and a compositional price before adding a surface rule. |
+| 29. Make the module boundary explicit | Complete for explicit export lists | Use the [two ticket representations](../experimental/modularity/README.md). Keep one client source and published interface. Make a helper private without changing the proof, exporting the helper transitively or colliding with a client name. Preserve existing imports and reject attempts to leak a private payload. |
+| 30. Test a user-defined bounded traversal | Next | Use [the shared halving proof](../experimental/traversal/README.md) as a baseline. Require an unfamiliar algorithm with safe accesses and a compositional price before adding a surface rule. |
 
 Advance by demonstrated capability. If an experiment exposes a more basic obstruction, record the failing case and change the next milestone explicitly. Replays of known tasks remain development evidence.
 
@@ -214,7 +214,13 @@ The [same expression traversal](../V/WordExpr.lean) now handles all three contex
 
 [Frame padding](../examples/library/operands.v) needs and spends 18 credits when the allocation fits. With one fewer cell it needs 16, spends 14, and returns two. The [checksum](../examples/library/checksum.v) instead computes its check word inside the successful arm. Refusal still pays for the initial scan.
 
-[Partition search](../V/Partition.lean) now uses the indexed traversal continuation. Lean checked the old and new definitions for all continuations. The larger logarithmic interpreter stays experimental. The [ticket experiment](Modularity.md#choosing-a-boundary-when-a-representation-changes) also showed why the replacement check should stay strict for live owners. The next problem is controlling what a client can import from behind an adapter.
+[Partition search](../V/Partition.lean) now uses the indexed traversal continuation. Lean checked the old and new definitions for all continuations. The larger logarithmic interpreter stays experimental. The [ticket experiment](Modularity.md#choosing-a-boundary-when-a-representation-changes) also showed why the replacement check should stay strict for live owners. Milestone 29 addresses what a client can import from behind an adapter.
+
+## Milestone 29 results
+
+[Explicit exports](Language.md#files-and-checking) allow the ticket adapter to hide its dependencies. The same client, published interface and saved trace work with both providers even when the provider defines a helper called `install`, also the name of the client’s policy. [Tests](../tests/exports.py) cover direct imports, re-exports, collisions, private types, capped streams and hidden invalid definitions. Replacement of a live ticket by one with another representation remains open.
+
+The [LLVM experiment](../experimental/llvm/README.md) separately checks an optimizer proposal against V semantics and rechecks the source contract and caller. Its decoder and proof cover literal-add chains only. Before considering integration, demonstrate an optimization on a useful loop or branch and specify which resource observations it preserves.
 
 ## Generalization
 
