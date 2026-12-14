@@ -1,4 +1,4 @@
-import V.ArrayExpr
+import V.ArrayFrame
 import V.MapExpressions
 
 namespace V
@@ -31,13 +31,11 @@ def compile (env : WordEnv) (fn : WordFn) :
     throw s!"'{fn.name}' is a built-in word operation"
   if env.contains fn.name then throw s!"duplicate word function '{fn.name}'"
   unless fn.params.Nodup do throw "word parameter names must be distinct"
-  let lookup := fun name => do
-    let i := fn.params.idxOf name
-    if h : i < fn.params.length then return fun xs : Vector Word fn.params.length => xs[i]
-    throw s!"unknown word '{name}'"
-  let body ← Borrow.formula lookup (← env.resolve fn.body)
-  let steps := body.cost + 1
-  let code : WordCode := ⟨fn.params, steps, body.read⟩
+  let locals ← fn.locals.mapM fun (name, e) => return (name, ← env.resolve e)
+  let init ← Borrow.prepareWords fn.params locals
+  let body ← Borrow.formula (Borrow.frameWord init.names) (← env.resolve fn.body)
+  let steps := init.frame.cost + body.cost + 1
+  let code : WordCode := ⟨fn.params, steps, fun args => body.read (init.frame.run args)⟩
   match h : fn.budget with
   | none => return ⟨code, by simp [h]⟩
   | some cap =>

@@ -48,41 +48,81 @@ private def arguments {α : Type} (resolve : String → Except String (α → Wo
       fun vars => ⟨(values.map (·.read vars)).toArray, by simpa using h⟩)
   else throw s!"'{g.decl.name}' expects {g.decl.params.length} word arguments, got {args.length}"
 
-private def compileBody (f : ArrayFn) (item : String) (r : Bool) :
+mutual
+
+/-- Return and forwarding leave the function. A scan can be empty, so
+    a return inside its body cannot by itself close the enclosing path. -/
+private def endsBlock : List ArrayStmt → Bool
+  | [] => false
+  | stmt :: rest => endsStatement stmt || endsBlock rest
+termination_by structural stmts => stmts
+
+private def endsStatement : ArrayStmt → Bool
+  | .ret .. | .forward .. => true
+  | .branch _ yes no => endsBlock yes && endsBlock no
+  | _ => false
+termination_by structural stmt => stmt
+
+end
+
+private def checkReachable (yes no : List ArrayStmt) (last : Bool) : Except String Unit :=
+  if !last && endsBlock yes && endsBlock no then
+    throw "unreachable statement after both arms return"
+  else pure ()
+
+mutual
+
+private def compileBody (f : ArrayFn) (item : String) (r : Bool) (ending : Body f.params.length r) :
     List ArrayStmt → Except String (Body f.params.length r)
-  | [] => .ok .finish
-  | [.ret v] => do return .exit (← compileExit (loopWord f item) r v)
-  | .ret _ :: _ => .error "return must end its block"
-  | .guardEq word value result :: rest => do
+  | [] => .ok ending
+  | stmt :: rest => compileItem f item r rest.isEmpty
+      (fun _ => compileBody f item r ending rest) stmt
+termination_by structural stmts => stmts
+
+private def compileItem (f : ArrayFn) (item : String) (r last : Bool)
+    (next : Unit → Except String (Body f.params.length r)) :
+    ArrayStmt → Except String (Body f.params.length r)
+  | .ret v => do
+    unless last do throw "return must end its block"
+    return .exit (← compileExit (loopWord f item) r v)
+  | .branch test yes no => do
+    checkReachable yes no last
+    let test ← formula (loopWord f item) test
+    let join ← next ()
+    return .branch test.condition (← compileBody f item r join yes) (← compileBody f item r join no)
+  | .guardEq word value result => do
     let read ← loopWord f item word
     let value ← wordLiteral value
     let ret ← compileExit (loopWord f item) r result
-    return .guardEq read value ret (← compileBody f item r rest)
-  | .mac target factor carry :: rest => do
+    return .branch (.eqLit read value) (.exit ret) (← next ())
+  | .mac target factor carry => do
     unless target == item do
       throw s!"mac must write the current loop item '{item}', found '{target}'"
     let factorIndex ← wordIndex f factor
     let carryIndex ← wordIndex f carry
     if factorIndex == carryIndex then
       throw "mac factor and carry must be distinct word parameters"
-    return .mac factorIndex carryIndex (← compileBody f item r rest)
-  | .set name expr :: rest => do
+    return .mac factorIndex carryIndex (← next ())
+  | .set name expr => do
     let v ← formula (loopWord f item) expr
-    let next ← compileBody f item r rest
+    let next ← next ()
     if name == item then
       return .assign (v.cost + 1) (fun d => { d with word := v.read d }) next
     let i ← wordIndex f name
     return .assign (v.cost + 1) (fun d => { d with args := d.args.set i.val (v.read d) i.isLt }) next
-  | .commit .. :: _ => .error "commit must follow a two-input cursor loop"
-  | .ifLength .. :: _ => .error "a length branch requires a batch over a separate input"
-  | .emit .. :: _ => .error "emit requires a function with a read-only array input"
-  | .tryCall .. :: _ | .call .. :: _ | .forward .. :: _ => .error "cannot reborrow an array while an element is live"
-  | .partition .. :: _ => .error "cannot search while an array element is live"
-  | .atIndex .. :: _ => .error "cannot check an index while an array element is live"
-  | .bounded .. :: _ | .ascend .. :: _ | .descend .. :: _ | .prefixes .. :: _
-  | .indexed .. :: _ | .each .. :: _ | .drain .. :: _ => .error "nested array loops are not allowed"
-  | .reserve _ :: _ | .push .. :: _ =>
+  | .commit .. => .error "commit must follow a two-input cursor loop"
+  | .ifLength .. => .error "a length branch requires a batch over a separate input"
+  | .emit .. => .error "emit requires a function with a read-only array input"
+  | .tryCall .. | .call .. | .forward .. => .error "cannot reborrow an array while an element is live"
+  | .partition .. => .error "cannot search while an array element is live"
+  | .atIndex .. => .error "cannot check an index while an array element is live"
+  | .bounded .. | .ascend .. | .descend .. | .prefixes ..
+  | .indexed .. | .each .. | .drain .. => .error "nested array loops are not allowed"
+  | .reserve _ | .push .. =>
     .error "cannot reserve or push while borrowing an array element"
+termination_by structural stmt => stmt
+
+end
 
 private def implicitExit : (r : Bool) → Except String (Exit α r)
   | false => .ok ⟨0, fun _ => .done⟩
@@ -112,90 +152,124 @@ private def fixedHelper (fs : Table) (name : String) (r : Bool) : Except String 
     throw s!"'{name}' must return no word"
   throw s!"'{name}' cannot require word arguments here"
 
-private def compileTail (rule : LoopRule) (fs : Table) (f : ArrayFn) (room r : Bool) :
+private abbrev EditContinuation (k : Nat) (r : Bool) :=
+  (slot : Bool) → Except String (Tail k slot r)
+
+mutual
+
+/-- Keep one shared continuation per possible spare-slot state. A branch
+    inherits its entry permission. A push consumes it along that path only.
+    A return skips the continuation, including its fallthrough obligation. -/
+private def compileBlockTail (rule : LoopRule) (fs : Table) (f : ArrayFn) (room r : Bool)
+    (ending : EditContinuation f.params.length r) :
     List ArrayStmt → Except String (Tail f.params.length room r)
-  | [] => fallthrough r
-  | [.ret v] => do return .exit (← compileExit (param f) r v)
-  | .ret _ :: _ => .error "return must end its block"
-  | .guardEq word value result :: rest => do
+  | [] => ending room
+  | stmt :: rest => compileStatement rule fs f room r rest.isEmpty
+      (fun slot => compileBlockTail rule fs f slot r ending rest) stmt
+termination_by structural stmts => stmts
+
+private def compileStatement (rule : LoopRule) (fs : Table) (f : ArrayFn) (room r last : Bool)
+    (next : EditContinuation f.params.length r) :
+    ArrayStmt → Except String (Tail f.params.length room r)
+  | .branch test yes no => do
+    checkReachable yes no last
+    let test ← formula (param f) test
+    let spent := next false
+    let spare := if room then next true
+                 else .error "cannot acquire a reserved slot in an edit block"
+    let join : (slot : Bool) → Except String (Tail f.params.length slot r)
+      | false => spent
+      | true => spare
+    return .branch test.condition (← compileBlockTail rule fs f room r join yes)
+      (← compileBlockTail rule fs f room r join no)
+  | .ret v => do
+    unless last do throw "return must end its block"
+    return .exit (← compileExit (param f) r v)
+  | .guardEq word value result => do
     let index ← wordIndex f word
     let value ← wordLiteral value
     let ret ← compileExit (param f) r result
-    return .guardEq index value ret (← compileTail rule fs f room r rest)
-  | .prefixes cursor array body name :: rest => do
+    return .guardEq index value ret (← next room)
+  | .prefixes cursor array body name => do
     checkArray f array
     let edit ← compileIndexed f cursor 1 (by decide) body
     let callee ← fixedHelper fs name false
-    return .prefixes edit callee fs.dispatch (← compileTail rule fs f room r rest)
-  | .bounded limit body :: rest => do
+    return .prefixes edit callee fs.dispatch (← next room)
+  | .bounded limit body => do
     let (visits, path) ← compileRepeat f limit body
-    return .bounded visits path (← compileTail rule fs f room r rest)
-  | .ascend cursor array body :: rest => do
+    return .bounded visits path (← next room)
+  | .ascend cursor array body => do
     checkArray f array
     let walk ← compileWalk .up f cursor body
-    return .ascend walk (← compileTail rule fs f room r rest)
-  | .descend cursor array body :: rest => do
+    return .ascend walk (← next room)
+  | .descend cursor array body => do
     checkArray f array
     let walk ← compileWalk .down f cursor body
-    return .descend walk (← compileTail rule fs f room r rest)
-  | .atIndex cursor array offset hit miss :: rest => do
+    return .descend walk (← next room)
+  | .atIndex cursor array offset hit miss => do
     checkArray f array
     let guard ← compileGuard f cursor offset hit miss
-    return .atIndex guard (← compileTail rule fs f room r rest)
-  | .indexed cursor array d body :: rest => do
+    return .atIndex guard (← next room)
+  | .indexed cursor array d body => do
     checkArray f array
     if pos : 0 < d then
       let block ← compileIndexed f cursor d pos body
-      return .indexed block pos (← compileTail rule fs f room r rest)
+      return .indexed block pos (← next room)
     else throw "index loop divisor must be positive"
-  | .partition item array test dest :: rest => do
+  | .partition item array test dest => do
     checkArray f array
     checkBinder f "search item" item
     let index ← wordIndex f dest
     let predicate ← formula (loopWord f item) test
-    return .partition index predicate.read predicate.cost (← compileTail rule fs f room r rest)
-  | .each item array body reverse limit :: rest => do
+    return .partition index predicate.read predicate.cost (← next room)
+  | .each item array body reverse limit => do
     checkArray f array
     checkBinder f "loop item" item
-    let body ← compileBody f item r body
-    let tail ← compileTail rule fs f room r rest
+    let body ← compileBody f item r .finish body
+    let tail ← next room
     match limit with
     | none => return .each (rule.apply body) tail reverse
     | some arg => return .limited body tail reverse (← Linear.Operand.compile f.params arg)
-  | .set name expr :: rest => do
+  | .set name expr => do
     let i ← wordIndex f name
     let v ← formula (param f) expr
     return .assign (v.cost + 1) (fun vars => vars.set i.val (v.read vars) i.isLt)
-      (← compileTail rule fs f room r rest)
-  | .call name array args dest :: rest => do
+      (← next room)
+  | .call name array args dest => do
     checkArray f array
     let g ← target fs name
     let (cost, pass) ← arguments (param f) g args
     let .fixed callee := g.impl
       | throw s!"'{name}' may grow or fail, delegate before any edits or use 'try call ... else return' before edits to continue"
     let bind ← destination f name g.decl.returnsWord dest
-    return .call callee bind cost pass (← compileTail rule fs f room r rest) fs.dispatch
-  | [.forward name array args] => do
+    return .call callee bind cost pass (← next room) fs.dispatch
+  | .forward name array args => do
+    unless last do throw "return call must end its block"
     unless r do throw "'return call' requires a word result"
     let .fixed p ← forwardCall fs f r name array args
       | throw s!"'{name}' may grow or fail, delegate before any edits"
     return .allowSpare p
-  | .forward .. :: _ => .error "return call must end its block"
-  | .push array word :: rest => do
+  | .push array word => do
     checkArray f array
     let index ← wordIndex f word
     if reserved : room = true then
-      let tail ← compileTail rule fs f false r rest
+      let tail ← next false
       return reserved.symm ▸ Tail.push index tail
     else
       throw "push requires a successful reserve"
-  | .tryCall .. :: _ => .error "try call must precede any edits or reservation"
-  | .drain .. :: _ => .error "a cursor loop requires two read-only array inputs"
-  | .commit .. :: _ => .error "commit must follow a two-input cursor loop"
-  | .ifLength .. :: _ => .error "a length branch requires a batch over a separate input"
-  | .emit .. :: _ => .error "emit requires a function with a read-only array input"
-  | .reserve _ :: _ => .error "reserve must precede the function tail and may occur only once"
-  | .mac .. :: _ => .error "mac requires a current loop item"
+  | .tryCall .. => .error "try call must precede any edits or reservation"
+  | .drain .. => .error "a cursor loop requires two read-only array inputs"
+  | .commit .. => .error "commit must follow a two-input cursor loop"
+  | .ifLength .. => .error "a length branch requires a batch over a separate input"
+  | .emit .. => .error "emit requires a function with a read-only array input"
+  | .reserve _ => .error "reserve must precede the function tail and may occur only once"
+  | .mac .. => .error "mac requires a current loop item"
+termination_by structural stmt => stmt
+
+end
+
+private def compileTail (rule : LoopRule) (fs : Table) (f : ArrayFn) (room r : Bool) :=
+  compileBlockTail rule fs f room r (fun _ => fallthrough r)
 
 /-- Only a read-only guard chain may precede a fallible operation.
     Once a reservation succeeds the tail has a proof of a spare slot. -/
@@ -208,6 +282,12 @@ private def compileProgram (rule : LoopRule) (fs : Table) (f : ArrayFn) (r : Boo
     match ← compileProgram rule fs f r rest with
     | .fixed tail => return .fixed (.guardEq index value ret tail)
     | .growing prog => return .growing (.guardEq index value ret prog)
+  | .branch test [.ret result] [] :: rest => do
+    let test ← formula (param f) test
+    let ret ← compileExit (param f) r result
+    match ← compileProgram rule fs f r rest with
+    | .fixed tail => return .fixed (.guardReturn test.condition ret tail)
+    | .growing prog => return .growing (.guardReturn test.condition ret prog)
   | .tryCall name array args dest :: rest => do
     checkArray f array
     let g ← target fs name

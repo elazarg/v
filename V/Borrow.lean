@@ -28,12 +28,12 @@ structure Tail (k : Nat) (room r : Bool) where
 
 variable {room : Bool}
 
-private def guardCost (c : Cost) (cost : Nat := 1) : Cost := .add (.lit 1) ((Cost.lit cost).join c)
+private def guardCost (c : Cost) (cost : Nat := 1) (test : Nat := 1) : Cost := .add (.lit test) ((Cost.lit cost).join c)
 
-private theorem guardBound (c : Cost) (n : Nat) (cost : Nat := 1) :
-    1 + cost ≤ (guardCost c cost).eval n ∧ 1 + c.eval n ≤ (guardCost c cost).eval n :=
-  ⟨Nat.add_le_add_left (Cost.le_join_left (.lit cost) c n) 1,
-   Nat.add_le_add_left (Cost.le_join_right (.lit cost) c n) 1⟩
+private theorem guardBound (c : Cost) (n : Nat) (cost : Nat := 1) (test : Nat := 1) :
+    test + cost ≤ (guardCost c cost test).eval n ∧ test + c.eval n ≤ (guardCost c cost test).eval n :=
+  ⟨Nat.add_le_add_left (Cost.le_join_left (.lit cost) c n) test,
+   Nat.add_le_add_left (Cost.le_join_right (.lit cost) c n) test⟩
 
 namespace Tail
 
@@ -81,24 +81,46 @@ def push (x : Fin k) (rest : Tail k false r) : Tail k true r where
     ⟨out.result, out.after, 1 + out.work, Nat.add_le_add_left paid _, out.capacity,
       by have := out.length; simp only [Bool.toNat_true, Bool.toNat_false] at *; omega, out.peak⟩
 
-def guardEq (x : Fin k) (v : Word) (ret : Exit (Vector Word k) r)
+/-- Both alternatives inherit identical entry permissions. They can
+    consume a spare slot independently and can have different call depths. -/
+def branch (test : Condition (Vector Word k)) (yes no : Tail k room r) :
+    Tail k room r where
+  bound := .add (.lit test.cost) (yes.bound.join no.bound)
+  depth := max yes.depth no.depth
+  run b args h :=
+    if test.holds args then
+      let out := yes.run b args h
+      ⟨out.result, out.after, test.cost + out.work,
+        Nat.add_le_add_left (Nat.le_trans out.paid (Cost.le_join_left ..)) _,
+        out.capacity, out.length, out.peak.castLE (Nat.succ_le_succ (Nat.le_max_left ..))⟩
+    else
+      let out := no.run b args h
+      ⟨out.result, out.after, test.cost + out.work,
+        Nat.add_le_add_left (Nat.le_trans out.paid (Cost.le_join_right ..)) _,
+        out.capacity, out.length, out.peak.castLE (Nat.succ_le_succ (Nat.le_max_right ..))⟩
+
+def guardReturn (test : Condition (Vector Word k)) (ret : Exit (Vector Word k) r)
     (rest : Tail k room r) : Tail k room r where
   depth := rest.depth
-  bound := guardCost rest.bound ret.cost
+  bound := guardCost rest.bound ret.cost test.cost
   run b args h :=
-    let bound := guardBound rest.bound b.data.size ret.cost
-    if args[x] == v then ⟨ret.read args, b, 1 + ret.cost, bound.1, rfl, by omega, 0⟩
+    let bound := guardBound rest.bound b.data.size ret.cost test.cost
+    if test.holds args then ⟨ret.read args, b, test.cost + ret.cost, bound.1, rfl, by omega, 0⟩
     else
       let out := rest.run b args h
-      ⟨out.result, out.after, 1 + out.work, Nat.le_trans (Nat.add_le_add_left out.paid _) bound.2,
+      ⟨out.result, out.after, test.cost + out.work, Nat.le_trans (Nat.add_le_add_left out.paid _) bound.2,
         out.capacity, out.length, out.peak⟩
   wordBound := rest.wordBound.map fun price =>
-    ⟨(Linear.Time.const 1).add ((Linear.Time.const ret.cost).join price.val), fun b args h => by
+    ⟨(Linear.Time.const test.cost).add ((Linear.Time.const ret.cost).join price.val), fun b args h => by
       have hi := Linear.Time.eval_join (.const ret.cost) price.val b.data.size args
       have paid := price.property b args h
       simp only [Linear.Time.eval_const] at hi
       simp only [Linear.Time.eval_add, Linear.Time.eval_const]
       split <;> dsimp only <;> omega⟩
+
+def guardEq (x : Fin k) (v : Word) (ret : Exit (Vector Word k) r)
+    (rest : Tail k room r) : Tail k room r :=
+  guardReturn (.eqLit (fun args => args[x]) v) ret rest
 
 /-- The continuation sees all writes up to an early return or exhaustion.
     Both scan forms use the same result, length and resource accounting. -/
@@ -266,32 +288,36 @@ def plain (rest : Tail k false r) : Program k r where
   sparePaid b args _ _ := (rest.run b args (by simp)).paid
   spare b args _ _ := ⟨rfl, (rest.run b args (by simp)).capacity, rfl⟩
 
-def guardEq (x : Fin k) (v : Word) (ret : Exit (Vector Word k) r)
+def guardReturn (test : Condition (Vector Word k)) (ret : Exit (Vector Word k) r)
     (rest : Program k r) : Program k r where
   depth := rest.depth
-  bound := guardCost rest.bound ret.cost
-  spareBound := guardCost rest.spareBound ret.cost
+  bound := guardCost rest.bound ret.cost test.cost
+  spareBound := guardCost rest.spareBound ret.cost test.cost
   run b args space :=
-    let bound := guardBound rest.bound b.data.size ret.cost
-    if args[x] == v then
-      ⟨.ok (ret.read args), b, 1 + ret.cost, 0, bound.1, by omega, by omega,
+    let bound := guardBound rest.bound b.data.size ret.cost test.cost
+    if test.holds args then
+      ⟨.ok (ret.read args), b, test.cost + ret.cost, 0, bound.1, by omega, by omega,
         by omega, by simp [Completion.isFull], 0⟩
     else
       let out := rest.run b args space
-      ⟨out.result, out.after, 1 + out.work, out.scratch,
+      ⟨out.result, out.after, test.cost + out.work, out.scratch,
         Nat.le_trans (Nat.add_le_add_left out.paid _) bound.2,
         out.fits, out.storage, out.length, out.unchanged, out.peak⟩
   sparePaid b args space room := by
-    have price := guardBound rest.spareBound b.data.size ret.cost
+    have price := guardBound rest.spareBound b.data.size ret.cost test.cost
     dsimp only
     split
     · exact price.1
-    · exact Nat.le_trans (Nat.add_le_add_left (rest.sparePaid b args space room) 1) price.2
+    · exact Nat.le_trans (Nat.add_le_add_left (rest.sparePaid b args space room) test.cost) price.2
   spare b args space room := by
     dsimp only
     split
     · exact ⟨rfl, rfl, rfl⟩
     · exact rest.spare b args space room
+
+def guardEq (x : Fin k) (v : Word) (ret : Exit (Vector Word k) r)
+    (rest : Program k r) : Program k r :=
+  guardReturn (.eqLit (fun args => args[x]) v) ret rest
 
 /-- Only a read-only prefix precedes this test. A resize acquires the entire
     new block before freeing the old one. No resize is needed for a spare slot. -/
@@ -375,7 +401,7 @@ theorem guard_receipt (p : Program k false) (i : Fin k) (v : Word) (b : Buffer)
     (args : Vector Word k) (space : Nat) (hit : args[i] = v) :
     Immediate ((guardEq i v .bare p).run b args space) false := by
   change args[i.val] = v at hit
-  simp [Immediate, guardEq, hit, Outcome.refund, Outcome.full, Completion.isFull, Exit.bare]
+  simp [Immediate, guardEq, guardReturn, Condition.eqLit, hit, Outcome.refund, Outcome.full, Completion.isFull, Exit.bare]
 
 theorem refusal_receipt (rest : Tail k true r) (b : Buffer)
     (args : Vector Word k) (space : Nat) (full : b.data.size = b.capacity)

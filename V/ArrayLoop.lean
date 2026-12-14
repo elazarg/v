@@ -20,6 +20,15 @@ def Result.word? : Result r → Option Word
   | .done => none
   | .word x => some x
 
+/-- A condition includes the control transfer. Immediate comparisons
+    read a named slot directly. Other tests first evaluate a formula. -/
+structure Condition (α : Type) where
+  holds : α → Bool
+  cost : Nat
+
+def Condition.eqLit (read : α → Word) (value : Word) : Condition α :=
+  ⟨fun args => read args == value, 1⟩
+
 /-- Executing a return pays for the optional expression and one exit step. -/
 structure Exit (α : Type) (r : Bool) where
   cost : Nat
@@ -56,24 +65,25 @@ def exit (ret : Exit (Digit k) r) : Body k r where
   run d := ⟨d, some (ret.read d), ret.cost⟩
   safe _ := Nat.le_refl _
 
-def guardEq (read : Digit k → Word) (value : Word) (ret : Exit (Digit k) r)
-    (rest : Body k r) : Body k r where
-  stops := rest.stops
+/-- A condition reads the incoming frame exactly once. An arm includes
+    the shared continuation if and only if it reaches that continuation. -/
+def branch (test : Condition (Digit k)) (yes no : Body k r) : Body k r where
+  limit := test.cost + max yes.limit no.limit
+  stops := yes.stops && no.stops
+  run d :=
+    let out := if test.holds d then yes.run d else no.run d
+    { out with work := test.cost + out.work }
+  safe d := by
+    have := yes.safe d
+    have := no.safe d
+    dsimp only
+    split <;> omega
   returns h d := by
+    obtain ⟨left, right⟩ := Bool.and_eq_true _ _ |>.mp h
     dsimp only
     split
-    · rfl
-    · exact rest.returns h d
-  limit := 1 + max ret.cost rest.limit
-  run d :=
-    if read d == value then ⟨d, some (ret.read d), 1 + ret.cost⟩
-    else
-      let out := rest.run d
-      { out with work := 1 + out.work }
-  safe d := by
-    have := rest.safe d
-    dsimp only
-    split <;> dsimp only <;> omega
+    · exact yes.returns left d
+    · exact no.returns right d
 
 def mac (m a : Fin k) (rest : Body k r) : Body k r where
   stops := rest.stops

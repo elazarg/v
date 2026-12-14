@@ -3,10 +3,12 @@ import V.ArrayLoop
 
 namespace V.Borrow
 
-def wordIndex (f : ArrayFn) (name : String) : Except String (Fin f.params.length) :=
-  let index := f.params.idxOf name
-  if h : index < f.params.length then .ok ⟨index, h⟩
+def wordSlot (names : List String) (name : String) : Except String (Fin names.length) :=
+  let index := names.idxOf name
+  if h : index < names.length then .ok ⟨index, h⟩
   else .error s!"unknown word '{name}'"
+
+def wordIndex (f : ArrayFn) := wordSlot f.params
 
 def wordLiteral (value : Nat) : Except String Word :=
   match Word.ofNat? value with
@@ -37,6 +39,9 @@ structure Formula (α : Type) where
   read : α → Word
   cost : Nat
 
+def Formula.condition (v : Formula α) : Condition α :=
+  ⟨fun args => (v.read args).val != 0, v.cost + 1⟩
+
 private def frameContext {α : Type} (resolve : String → Except String (α → Word)) :
     ScalarContext (α → Word) (α → Word) where
   literal n := do
@@ -58,9 +63,11 @@ def formula (resolve : String → Except String (α → Word)) (e : Expr) :
     Except String (Formula α) := do
   return ⟨← e.scalar (frameContext resolve), e.cost⟩
 
-def param (f : ArrayFn) (name : String) :
-    Except String (Vector Word f.params.length → Word) := do
-  let idx ← wordIndex f name
+def frameWord (names : List String) (name : String) :
+    Except String (Vector Word names.length → Word) := do
+  let idx ← wordSlot names name
   return fun args => args[idx]
+
+def param (f : ArrayFn) := frameWord f.params
 
 end V.Borrow

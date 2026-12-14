@@ -77,7 +77,7 @@ def check_booking(cli, directory):
     reference, candidate = adapters
     summary = invoke(cli, 'check', candidate, '--against', reference, 'prepare')
     require('verified prepare against reference contract' in summary, summary)
-    check_error(cli, candidate, "reference has no owning function or capped stream 'order'",
+    check_error(cli, candidate, "reference has no owning function, word function or capped stream 'order'",
                 '--against', reference, 'order')
 
 

@@ -66,7 +66,7 @@ def Guards.expected (g : Guards) (twice : Bool) (b : Buffer) (x : Word) : Receip
 theorem Guards.receipt (g : Guards) (twice : Bool) (b : Buffer) (args : Vector Word 1) :
     g.run twice b args = g.expected twice b args[0] := by
   cases twice <;> by_cases h : args[0] = g.key <;>
-    simp [run, tail, expected, Tail.guardEq, Tail.exit, budget, h]
+    simp [run, tail, expected, Tail.guardEq, Tail.guardReturn, Condition.eqLit, Tail.exit, budget, h]
 
 /-- For the shipped case, also check the actual statement compiler and
     its choice of published bound. Only the baseline needs steps infer. -/
