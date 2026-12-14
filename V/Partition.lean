@@ -1,4 +1,4 @@
-import V.Borrow
+import V.IndexLoop
 
 namespace V.Borrow
 
@@ -93,16 +93,15 @@ def partitionPoint {n : Nat} (test : Fin n → Bool) : PartitionResult test :=
 /-- Store the first false index modulo the word radix. The search charges one
 setup step, one step plus the predicate cost per probe, and one store step. -/
 def Tail.partition {k : Nat} {room r : Bool} (dest : Fin k) (pred : Digit k → Word)
-    (cost : Nat) (rest : Tail k room r) : Tail k room r where
-  bound := .add (.add (.lit 2) (.mul (.lit (cost + 1)) (.bits 0))) rest.bound
-  depth := rest.depth
-  run b args spare :=
-    let cut := partitionPoint fun i : Fin b.data.size => (pred ⟨b.data[i], args⟩).val != 0
-    let index : Word := ⟨cut.index % radix, Nat.mod_lt _ (by decide)⟩
-    let out := rest.run b (args.set dest.val index dest.isLt) spare
-    have searchPaid := Nat.mul_le_mul_left (cost + 1) cut.paid
-    ⟨out.result, out.after, 2 + (cost + 1) * cut.probes + out.work,
-      Nat.add_le_add (Nat.add_le_add_left searchPaid 2) out.paid,
-      out.capacity, out.length, out.peak⟩
+    (cost : Nat) (rest : Tail k room r) : Tail k room r :=
+  let search := fun {n} (s : Indexed.State k n) =>
+    partitionPoint fun i : Fin n => (pred ⟨s.data[i], s.vars⟩).val != 0
+  Tail.withIndices (.add (.lit 2) (.mul (.lit (cost + 1)) (.bits 0)))
+    (fun s =>
+      let cut := search s
+      let index : Word := ⟨cut.index % radix, Nat.mod_lt _ (by decide)⟩
+      ({ s with vars := s.vars.set dest.val index dest.isLt }, 2 + (cost + 1) * cut.probes))
+    (fun s => Nat.add_le_add_left (Nat.mul_le_mul_left (cost + 1) (search s).paid) 2)
+    rest
 
 end V.Borrow
