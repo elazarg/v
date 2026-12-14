@@ -4,16 +4,17 @@ import V.LinearDistribute
 namespace V.Linear.Code
 open Owned
 
-/-- Resolve a dotted array path once for both loan forms. Each lift
+/-- Resolve a dotted path to the complete input of a loan. Each lift
     preserves the untouched sibling and charges a projection step.
     Only fallible calls need to distribute that sibling over exits. -/
-def focusArray {F : Port → Type} (leaf : F .array)
+def focusLoan {F : Port → Type} (input : Port) (leaf : F input)
     (left : ∀ x y, F x → F (.pair x y)) (right : ∀ x y, F y → F (.pair x y)) :
     List Bool → (a : Port) → Except String (F a)
-  | [], .array => .ok leaf
-  | [], p => .error s!"expected 'array', found '{p.name}'"
-  | false :: path, .pair x y => left x y <$> focusArray leaf left right path x
-  | true :: path, .pair x y => right x y <$> focusArray leaf left right path y
+  | [], p =>
+    if h : input = p then .ok (h ▸ leaf)
+    else .error s!"expected '{input.name}', found '{p.name}'"
+  | false :: path, .pair x y => left x y <$> focusLoan input leaf left right path x
+  | true :: path, .pair x y => right x y <$> focusLoan input leaf left right path y
   | _ :: _, _ => .error "first and second require a pair of owners"
 
 /-- A frame-local value beside an owner. It has no independent footprint
@@ -72,17 +73,40 @@ theorem Ready.receive {body : Body (k+1) a b} {req : Form (k+1)} (h : body.Ready
     simp only [Code.receive, run gate openGate]
     rfl
 
+/-- The two branches rejoin with the same output port. Only success
+    receives a word, and the choice itself costs one step. -/
+def handleWord (yes : Body (k+1) a b) (no : Body k a b) :
+    Code k (Delivery a.El (Borrow.Result true)) b.El :=
+  ((receive yes).branch (no.branch absurd)).charge 0
+
+def handlerSpace (r : Form (k+1)) (s : Form k) : Form k :=
+  (r.pass (prices wordLimit)).join (s.join (.const 0))
+
+theorem Ready.handleWord {yes : Body (k+1) a b} {no : Body k a b}
+    {r : Form (k+1)} {s : Form k} (hy : yes.Ready r) (hn : no.Ready s) :
+    (Code.handleWord yes no).Ready (handlerSpace r s) :=
+  (hy.receive.branch (hn.branch (.ofResponsive Responsive.absurd))).charge 0
+
+/-- Substitution may change the word and the branch taken by its consumer.
+    Closing its scope covers all values in either implementation. -/
+theorem PortableAt.handleWord {yes yes' : Body (k+1) a b} {no no' : Body k a b}
+    {r : Form (k+1)} {s : Form k} (hy : PortableAt yes yes' r) (hn : PortableAt no no' s) :
+    PortableAt (Code.handleWord yes no) (Code.handleWord yes' no') (handlerSpace r s) :=
+  ⟨by simp only [Code.handleWord, Code.charge, Code.branch, receive, hy.same, hn.same],
+    hy.left.handleWord hn.left, hy.right.handleWord hn.right⟩
+
 variable {j : Nat} (p : Borrow.Program j true) (args : Vector (Operand k) j)
   (price : Time k) (sound : ∀ n xs, p.bound.eval n ≤ price.eval n xs)
 
-private def keepWord : OnSuccess true (Delivered Buffer (Borrow.Result true)) :=
-  ⟨Delivered.mk, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl⟩
+def OnSuccess.keepWord {input : Port} {r : Bool} (returns : r = true) :
+    OnSuccess input r (Delivered input.El (Borrow.Result true)) :=
+  ⟨fun owner value => ⟨owner, returns ▸ value⟩, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl⟩
 
 def deliverWord : Code k Buffer (Delivery Buffer (Borrow.Result true)) :=
-  growingLoan p args price sound keepWord
+  growingLoan p args price sound (.keepWord rfl)
 
 theorem deliverWord_responsive : (deliverWord p args price sound).Responsive :=
-  growingLoan_responsive p args price sound keepWord
+  growingLoan_responsive p args price sound (.keepWord rfl)
 
 /-- The result is from the same run as the returned owner. In particular
     successful zero and refusal are different injections. -/
@@ -98,7 +122,7 @@ theorem deliverWord_receipt (xs : Vector Word k) (b : Buffer) (space : Nat)
   intro out
   simp only [deliverWord, growingLoan, allowed, arrayPolicy]
   refine ⟨_, rfl, rfl, ?_⟩
-  change keepWord.exit out.after out.result = _
+  change (OnSuccess.keepWord (input := .array) rfl).exit out.after out.result = _
   cases h : out.result with
   | ok => rfl
   | full =>

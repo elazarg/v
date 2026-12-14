@@ -119,7 +119,7 @@ def deliverFixed (path : List Bool) (a : Port) (helper : Borrow.Tail j false tru
     (operands : Vector (Operand k) j) (cost : Time k)
     (covers : ∀ n env, helper.quote n (operands.map (Operand.read env)) ≤ cost.eval n env) :
     Except String {g : Code k a.El (Delivered a.El (Borrow.Result true)) // g.Responsive} := do
-  let loan ← focusArray (F := fun p => {g : WithResult k p p (Borrow.Result true) // g.Responsive})
+  let loan ← focusLoan .array (F := fun p => {g : WithResult k p p (Borrow.Result true) // g.Responsive})
     ⟨_, fixedLoan_responsive helper operands cost covers⟩
     (fun _ _ sub => ⟨_, sub.property.first.step⟩)
     (fun _ _ sub => ⟨_, sub.property.second.step⟩) path a

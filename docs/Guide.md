@@ -541,7 +541,7 @@ call first(rules, 0) then word minimum {
 
 The tally ends its two-input loop with `commit report(count, points);`. This replaces the first two initialized words and preserves the match identifier at index two. An inferred call on a shorter report refuses for two body steps before scanning either input. See [word flow and report delivery](Resources.md#pool-words-and-call-exits).
 
-Inside an owning function, use [`borrow first.appendRecord(item) then word check { ... } else { ... };`](Ownership.md#using-a-word-only-on-success) for the same decision. The local word occupies the caller’s frame and expires at the end of the success block. There is no pool handle to drop.
+Inside an owning function, use [`borrow first.appendRecord(item) then word check { ... } else { ... };`](Ownership.md#using-a-word-only-on-success) for the same decision. The local word occupies the caller’s frame and expires at the end of the success block. There is no pool handle to drop. The [sample capture library](Ownership.md#returning-a-word-from-a-stream) uses the same syntax to borrow a pair, then writes a checksum to a third array.
 
 ## Language
 

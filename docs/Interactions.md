@@ -39,7 +39,7 @@ For example, `let (a, b) = call exchange(a, b);` can reuse both names because tr
 | --- | --- | --- |
 | Pool to array `fn` | One exclusive array, optional shared readers, words by value | The loans end. Success may carry a word. Refusal preserves the destination and has no result word. |
 | Array helper to array helper | The current destination and evaluated word arguments | Fixed helpers can run after edits. Propagating a possible refusal requires an unchanged destination on that exit. |
-| `own fn` to array helper via `borrow` | The required array or product of owners | A fixed loan returns its array and can bind a word. A growing helper returns `loan(array)` or delivers its word in the success arm of `then word`. A preallocated stream can return `loan(array, array)`. Report loans distinguish `ok` from `short`. |
+| `own fn` to array helper via `borrow` | The required array or product of owners | A fixed loan returns its array and can bind a word. A growing helper returns `loan(array)` or delivers its word in the success arm of `then word`. A preallocated one-reader stream can return `loan(array, array)` or deliver its word the same way. Report loans distinguish `ok` from `short`. |
 | Owning call | A linear input shape and word operands | The declared output shape, possibly a named exit carrying owners and obligations. A caller must account for every component. |
 | Pool to job | A slot and a private step balance for a register worker | Dispatch or cancellation releases the slot. Reserving a slot supplies no work credits by itself. |
 
@@ -96,7 +96,9 @@ The [two owning proofs](Modularity.md) use different evidence. The linked caller
 | Owning function using `borrow ... then word w` | Bind an immutable word in the success block after restoring siblings | Enter the fallback with the original owners and no `w` |
 | Pool using `call ... then word w` | Allocate a named word cell that must eventually be consumed or dropped | Enter the fallback without allocating that cell |
 
-All three use the same helper completion. A word in the current frame cannot outlive its scope. A pool handle can survive a block and occupy storage across calls. A bare owning loan can be passed on as an owner, but it retains only the exit and the array. The [journal client](Ownership.md#using-a-word-only-on-success) shows where a zero result and refusal lead to different updates.
+All three use the same helper completion. A word in the current frame cannot outlive its scope. A pool handle can survive a block and occupy storage across calls. A bare owning loan can be passed on as an owner, but it retains only the exit and the owners. The [journal client](Ownership.md#using-a-word-only-on-success) shows where a zero result and refusal lead to different updates.
+
+For a [stream returning a word](Ownership.md#returning-a-word-from-a-stream), the loan input is the pair of destination and reader. The pool and the owning caller follow the same success rule. The owning caller can use the word while all other owners remain live, even when a sibling holds credit for later cleanup. The final helper runs on the actual destination, including after an empty successful batch. An allocation refusal invokes neither the visits nor that helper.
 
 ## Failure, work and estimates
 

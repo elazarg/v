@@ -101,13 +101,14 @@ private def forwardCall (fs : Table) (f : ArrayFn) (r : Bool) (name array : Stri
 
 /-- A prefix or final pass borrows exactly the live array. No local
     references escape into a helper or persist across calls. -/
-private def fixedHelper (fs : Table) (name : String) : Except String (Tail 0 false false) := do
+private def fixedHelper (fs : Table) (name : String) (r : Bool) : Except String (Tail 0 false r) := do
   let fn ← target fs name
   if arity : fn.decl.params.length = 0 then
-    if void : fn.decl.returnsWord = false then
+    if same : fn.decl.returnsWord = r then
       let .fixed body := fn.impl
         | throw s!"'{name}' must preserve length and cannot reserve"
-      return arity ▸ void ▸ body
+      return arity ▸ same ▸ body
+    if r then throw s!"'{name}' does not return a word"
     throw s!"'{name}' must return no word"
   throw s!"'{name}' cannot require word arguments here"
 
@@ -124,7 +125,7 @@ private def compileTail (rule : LoopRule) (fs : Table) (f : ArrayFn) (room r : B
   | .prefixes cursor array body name :: rest => do
     checkArray f array
     let edit ← compileIndexed f cursor 1 (by decide) body
-    let callee ← fixedHelper fs name
+    let callee ← fixedHelper fs name false
     return .prefixes edit callee fs.dispatch (← compileTail rule fs f room r rest)
   | .ascend cursor array body :: rest => do
     checkArray f array
@@ -337,14 +338,18 @@ private def batchArm (fs : Table) (scope : ArrayFn) (item : String) (body : List
     The entry guards are compiled outside this combination. -/
 private def withBatchFinish (fs : Table) (f : ArrayFn) (rest : List ArrayStmt)
     (build : Option Cost → Except String StreamFn) : Except String StreamFn := do
-  match rest with
-  | [] => build f.budget
-  | [.call name array [] none] =>
+  let finish := fun name array => do
     checkArray f array
-    let callee ← fixedHelper fs name
+    let callee ← fixedHelper fs name f.returnsWord
     let core ← build none
     core.finishBatch callee fs.dispatch f.budget
-  | _ => throw "a batch can only be followed by a single fixed-length call on its destination"
+  match f.returnsWord, rest with
+  | false, [] => build f.budget
+  | false, [.call name array [] none]
+  | true, [.forward name array []] => finish name array
+  | true, [] | true, [.call ..] => throw "word function requires an explicit result"
+  | false, [.forward ..] => throw "'return call' requires a word result"
+  | _, _ => throw "a batch can only be followed by a single fixed-length call on its destination"
 
 /-- The public words can parameterize growth. Private slots, even when
     initialized ahead of a guard, are never public growth parameters. -/
@@ -388,18 +393,16 @@ private def compileStreamCore (fs : Table) (entry : StreamEntry) (f : ArrayFn) :
     let below ← batchArm fs scope item left
     let .fixed full ← batchArm fs scope item right
       | throw "the full branch must preserve length and cannot reserve"
-    if void : f.returnsWord = false then
-      let prepare := fun args =>
-        let frame := init.frame.run args
-        fun word => frame.push word
-      withBatchFinish fs f rest fun budget =>
-        match below with
-        | .growing p => Batch.makeCapped { f with budget } void
-            (.branches index p.prepared full prepare) init.frame.cost
-        | .fixed p =>
-          Batch.make { f with budget } void (Batch.chooseFixed p full) init.frame.cost 0 0
-            (fun args x => (prepare args x).push (args.get index))
-    else throw "a batch loop cannot return a word"
+    let prepare := fun args =>
+      let frame := init.frame.run args
+      fun word => frame.push word
+    withBatchFinish fs f rest fun budget =>
+      match below with
+      | .growing p => Batch.makeCapped { f with budget }
+          (.branches index p.prepared full prepare) init.frame.cost
+      | .fixed p =>
+        Batch.make { f with budget } (Batch.chooseFixed p full) init.frame.cost 0 0
+          (fun args x => (prepare args x).push (args.get index))
   | .each item src [.call name dst args none] false none :: rest
   | .each item src [.tryCall name dst args none] false none :: rest =>
     checkScan scope item src
@@ -407,27 +410,25 @@ private def compileStreamCore (fs : Table) (entry : StreamEntry) (f : ArrayFn) :
     unless f.inputs == [src] do throw "a batch call requires a single read-only input"
     let g ← target fs name
     let (cost, pass) ← arguments (loopWord scope item) g args
-    if void : f.returnsWord = false then
-      if child : g.decl.returnsWord = false then
-        let callee : Routine g.decl.params.length false := child ▸ g.impl
-        let prepare := fun vars =>
-          let frame := init.frame.run vars
-          fun x => pass ⟨x, frame⟩
-        -- An input item, local or computed limit may vary between visits.
-        -- Only a bare incoming word names a stable public growth limit.
-        if let some v := g.visit then
-          if let some (.var limit) := args[v.index.val]? then
-            if entry.params.contains limit then
-              let i ← wordIndex f limit
-              let policy ← v.policy i fs.dispatch cost prepare g.decl.budget
-              return ← withBatchFinish fs f rest fun budget =>
-                Batch.makeCapped { f with budget } void policy init.frame.cost
-        withBatchFinish fs f rest fun budget =>
-          match callee with
-          | .fixed p => Batch.make { f with budget } void p init.frame.cost fs.dispatch cost prepare
-          | .growing p => Batch.make { f with budget } void p.prepared init.frame.cost fs.dispatch cost prepare
-      else throw "a batch call requires a void helper"
-    else throw "a batch loop cannot return a word"
+    if child : g.decl.returnsWord = false then
+      let callee : Routine g.decl.params.length false := child ▸ g.impl
+      let prepare := fun vars =>
+        let frame := init.frame.run vars
+        fun x => pass ⟨x, frame⟩
+      -- An input item, local or computed limit may vary between visits.
+      -- Only a bare incoming word names a stable public growth limit.
+      if let some v := g.visit then
+        if let some (.var limit) := args[v.index.val]? then
+          if entry.params.contains limit then
+            let i ← wordIndex f limit
+            let policy ← v.policy i fs.dispatch cost prepare g.decl.budget
+            return ← withBatchFinish fs f rest fun budget =>
+              Batch.makeCapped { f with budget } policy init.frame.cost
+      withBatchFinish fs f rest fun budget =>
+        match callee with
+        | .fixed p => Batch.make { f with budget } p init.frame.cost fs.dispatch cost prepare
+        | .growing p => Batch.make { f with budget } p.prepared init.frame.cost fs.dispatch cost prepare
+    else throw "a batch call requires a void helper"
   | _ =>
     let (body, ret) ← compileScans scope f.body
     StreamFn.make f init.frame.cost (entry.prepared + init.frame.cost) init.frame.run body ret

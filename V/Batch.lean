@@ -59,14 +59,14 @@ private theorem batchCeiling (base : Nat) (room : Bool) (visit : Cost)
 
 /-- Reserve the entire possible growth before the first write. A fixed
     helper needs no spare slots. A growing helper gets one per visit. -/
-def make (decl : ArrayFn) (void : decl.returnsWord = false)
+def make (decl : ArrayFn)
     (p : Tail k room false) (initial dispatch cost : Nat)
     (prepare : Vector Word decl.params.length → Word → Vector Word k) :
     Except String StreamFn := do
   let visit := Cost.add (.lit (1 + dispatch + cost)) p.bound
   let batch := Stream.Plan.batch (initial + 2) room visit
-  Stream.publish decl (ceiling (initial + 2) visit) batch (batchCeiling (initial + 2) room visit)
-    [room.toNat] (dispatch + p.depth) none (some (initial + 2))
+  Stream.publish { decl with returnsWord := false } (ceiling (initial + 2) visit) batch
+    (batchCeiling (initial + 2) room visit) [room.toNat] (dispatch + p.depth) none (some (initial + 2))
     fun b inputs args space grant covered => by
       rw [source_bill, Stream.growth]
       let xs := source inputs
@@ -76,7 +76,7 @@ def make (decl : ArrayFn) (void : decl.returnsWord = false)
       · simpa [batch, Stream.Plan.eval, Stream.copyCharge, work, xs, source] using covered
       · let kernel := Kernel.ordinary p (prepare args) dispatch cost
         let out := kernel.scan dst xs free
-        exact ⟨void.symm ▸ Result.done, out.after, out.work, out.peak, out.capacity, out.length,
+        exact ⟨.done, out.after, out.work, out.peak, out.capacity, out.length,
           by unfold work; rw [← len]; exact out.paid⟩
 
 /-- If neither branch can append, preserve that stronger guarantee.
@@ -125,7 +125,7 @@ def Policy.branches (index : Fin n) (below : Tail k true false) (full : Tail k f
 
 /-- Both local branches and separately compiled visits use the same
     preallocation, growth proof, and traversal price. -/
-def makeCapped (decl : ArrayFn) (void : decl.returnsWord = false)
+def makeCapped (decl : ArrayFn)
     (policy : Policy decl.params.length) (initial : Nat) : Except String StreamFn := do
   let index := policy.index
   let base := initial + 2
@@ -134,8 +134,8 @@ def makeCapped (decl : ArrayFn) (void : decl.returnsWord = false)
   have le (b : Buffer) (inputs : List Buffer) :
       plan.eval b inputs ≤ (ceiling base visit).eval (b.data.size + Stream.size inputs) := by
     simpa [plan, Stream.Plan.eval, Stream.cappedCost] using batchCeiling base true visit b inputs
-  Stream.publish decl (ceiling base visit) plan le [1] policy.depth (some index)
-    (some base)
+  Stream.publish { decl with returnsWord := false } (ceiling base visit) plan le [1]
+    policy.depth (some index) (some base)
     fun b inputs args space grant covered => by
       have key : args.toList[index.val]? = some (args.get index) := by
         rw [List.getElem?_eq_getElem (by simp)]
@@ -153,7 +153,7 @@ def makeCapped (decl : ArrayFn) (void : decl.returnsWord = false)
         unfold work
         rw [← len] at free ⊢
         let out := kernel.scan dst xs (by simpa [allowance, kernel, Policy.kernel, limit, index] using free)
-        exact ⟨void.symm ▸ Result.done, out.after, out.work, out.peak, out.capacity,
+        exact ⟨.done, out.after, out.work, out.peak, out.capacity,
           by simpa [allowance, kernel, Policy.kernel, limit, index] using out.length, out.paid⟩
 
 end Batch

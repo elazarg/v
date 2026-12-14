@@ -62,11 +62,11 @@ private def restoreSecond :
         fun _ => distribute_rel true 1 (tags y) (tags x)⟩
     | (_, .inr (.inr z)) => z.elim
 
-/-- Charge each projection before entering the selected array. Restore
+/-- Charge each projection before entering the selected loan. Restore
     every sibling inside the live outcome before the continuation runs. -/
-def focusDelivery (f : Code k Port.array.El (Delivery Port.array.El R)) (h : f.Responsive) :
+def focusDelivery (input : Port) (f : Code k input.El (Delivery input.El R)) (h : f.Responsive) :
     List Bool → (a : Port) → Except String {g : Code k a.El (Delivery a.El R) // g.Responsive} :=
-  focusArray (F := fun p => {g : Code k p.El (Delivery p.El R) // g.Responsive}) ⟨f, h⟩
+  focusLoan input (F := fun p => {g : Code k p.El (Delivery p.El R) // g.Responsive}) ⟨f, h⟩
     (fun _ y sub =>
       let g := frameFirst (c := y) sub.val sub.property
       ⟨_, (g.property.seq restoreFirst.property).charge 0⟩)

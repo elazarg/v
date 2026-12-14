@@ -167,4 +167,16 @@ theorem borrowCommit_receipt
     change committed out.result.isFull out.after x y = _
     rw [ok]; rfl
 
+theorem Responsive.borrowCommit (f : Borrow.StreamFn)
+    (cert : Borrow.Stream.Commit f.decl f.plan f.limit f.markers f.emits f.depth f.run)
+    (args : Vector (Operand k) f.decl.params.length) (price : Time k)
+    (sound : ∀ n xs, f.bound.eval n ≤ price.eval n xs) :
+    (Code.borrowCommit f cert args price sound).Responsive := by
+  intro xs buffers s
+  obtain ⟨u, run, need, _⟩ := borrowCommit_receipt f cert args price sound
+    xs buffers.1 buffers.2.1 buffers.2.2 s (fun _ => .ok ()) rfl
+  refine ⟨u, fun gate allow => ?_⟩
+  have pass := allow _ (Nat.le_of_eq need.symm)
+  exact Eq.trans (by simp only [Code.borrowCommit]; erw [pass]; rfl) run
+
 end V.Linear.Code

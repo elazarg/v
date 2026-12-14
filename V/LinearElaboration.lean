@@ -1,5 +1,5 @@
 import V.LinearPrimitiveProgress
-import V.LinearLoanProgress
+import V.LinearScopeProgress
 
 namespace V.Linear
 

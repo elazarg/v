@@ -276,7 +276,7 @@ For a child that may grow, V reserves one slot per input before any edit. With d
 
 `Program.spare` proves that a child starting with a spare slot succeeds with unchanged capacity and zero scratch. `Program.prepared` uses the child's spare-slot work bound. The batch maintains enough space for all remaining visits, so copying occurs at most once in the initial preallocation. At visit `i` the destination length is at most `d+i`, so the monotone prepared bound `B` can be evaluated at `N=d+m`. For initialization cost `I`, argument cost `A` and dispatch charge `D`, a growing batch has global ceiling `I + 2 + N + N*(1 + D + A + B(N))`. The standalone `N` covers the single possible copy. Fixed helpers and batches with enough capacity spend zero copy steps. Each visit pays actual work and child frames are reused. [Prepared child](../V/Batch.lean) · [Batch scan](../V/BatchKernel.lean) · [Length-specific reservation](#quoting-a-stream-call)
 
-Both `call` and `try call ... else return` are accepted for this whole-loop form. A reservation refusal propagates to the pool before iteration. All stream forms enter through a pool and accept one mutable destination. See the [trial](../trials/01-bisect/README.md) and [fixed-size gain stages](../examples/library/gains.v).
+Both `call` and `try call ... else return` are accepted for this whole-loop form. A reservation refusal propagates to the pool before iteration. All stream forms accept one mutable destination. A pool can call them directly. An owning caller can also [lend a destination and reader](Ownership.md#stream-loans) to a checked batch. See the [trial](../trials/01-bisect/README.md) and [fixed-size gain stages](../examples/library/gains.v).
 
 ### Capped stream contracts
 
@@ -314,7 +314,7 @@ The [leaderboard](../examples/library/scores.v) defines a void function with one
 
 ### Calling different helpers below and at a limit
 
-A void stream with one read-only input can use a length test as its entire loop body. The test names the mutable destination and an outer word parameter `k`. Each branch contains exactly one void call on that destination. The calls can take different word expressions over the current item and the frame. The full branch must preserve length and cannot reserve. [Selection library](../examples/library/selection.vlib) · [Telemetry library](../examples/library/telemetry.vlib)
+A stream with one read-only input can use a length test as its entire loop body. The test names the mutable destination and an outer word parameter `k`. Each branch contains exactly one void call on that destination. The calls can take different word expressions over the current item and the frame. The full branch must preserve length and cannot reserve. [Selection library](../examples/library/selection.vlib) · [Telemetry library](../examples/library/telemetry.vlib)
 
 ```text
 for item in src {
@@ -327,7 +327,9 @@ If the below-limit helper can grow, V reserves room for at most `a = min(m, max(
 
 ### A final pass after a batch
 
-An ordinary or capped helper loop may end with one fixed-length, void call on the destination with no word arguments. An entry guard or allocation refusal skips it. A successful batch with an empty input still calls it. [BatchFinish](../V/BatchFinish.lean) prices the helper at the largest possible output length, runs it at the actual length, and reuses the visit frames. The maximum length is the entry length for non-growing visits, `d+m` for ordinary growth and `d+min(m,max(0,k-d))` for capped growth. An explicit public step contract must cover both parts.
+An ordinary or capped helper loop may end with one fixed-length call on the destination with no word arguments. Use `call finish(dst);` for a void helper or `return call finish(dst);` to forward a word. Forwarding pays the usual one return step in addition to dispatch and the helper body. The [sample capture library](../examples/library/sample-capture.vlib) pays `5*n + 7` for this final pass on a log of length `n`.
+
+The final helper runs only after a successful preallocation and traversal. An entry guard or allocation refusal skips it. A successful batch with an empty input still calls it. [BatchFinish](../V/BatchFinish.lean) prices the helper at the largest possible output length, runs it at the actual length, and reuses the visit frames. The maximum length is the entry length for non-growing visits, `d+m` for ordinary growth and `d+min(m,max(0,k-d))` for capped growth. An explicit public step contract must cover both parts.
 
 The checker needs a common price for both visit arms. [VisitBound](../V/VisitBound.lean) can prove one already covers the other by bounding shifted bit lengths. In particular, `bits(n+1) ≤ 2*bits(n)` lets the heap replacement bound cover the insertion bound. If neither proof succeeds it keeps the coefficient-wise join. The rewrite only affects the grant.
 

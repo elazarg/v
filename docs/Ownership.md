@@ -172,7 +172,7 @@ At capacity `c`, a resize can need a replacement block of `max(1, 2*c)` cells wh
 
 ### Stream loans
 
-An appending stream takes the pair `(destination, reader)`. It must have a checked preallocation before edits, one shared reader, at most one output per input word and no extra emissions. A [relay](../examples/library/relay.vlib) can return the resulting built-in `loan` directly.
+A one-reader batch takes the pair `(destination, reader)`. It must have a checked preallocation before edits, one shared reader, at most one output per input word and no extra emissions. A [relay](../examples/library/relay.vlib) can return the resulting built-in `loan` directly.
 
 ```v
 own fn relaySamples(array, array, word offset) returns loan {
@@ -189,6 +189,37 @@ The spelling `loan(array, array)` and the original `loan` mean the same two-arra
 A call with `j` word operands needs one dispatch step, `j` operand steps and the helper's grant before entry. The enclosing function also pays its own dispatch. A short work budget rejects the program before entering the helper. A short allocation can instead return `full` and release unused work. Pool arguments written as `word name` add one read each outside the ownership grant. Ordinary literal pool arguments add no reads.
 
 In the [log policy](../examples/library/log-policy.vlib), the nine-cell run starts with 57 free steps after setup. The preferred and compact requests each quote 46 body steps. The first spends three and returns 43. The second spends 38. Dispatch, operands, matches and wrapping cost ten more steps. The operation spends 51 and returns six. Across all inputs the inferred grant is at most `15*capacity + 16`. Even two refusals debit at most 16 steps and add zero cells. [Tests](../tests/loan.py) check all three exits and the cost of reducing the grant by one.
+
+### Returning a word from a stream
+
+The [sample capture library](../examples/library/sample-capture.vlib) appends readings until a log reaches its length limit. The batch ends with `return call sumCapturedSamples(log);`. It computes the wrapping sum of the *whole* updated log, including any old entries. The caller owns `((log, readings), checksum)`. It lends the first pair through a capped contract and uses the answer in the other array.
+
+```v
+borrow first.captureBatch(limit) then word checksum {
+  second { commit(checksum); }
+  match second {
+    ok { wrap CaptureResult.Captured; }
+    short { wrap CaptureResult.MissingChecksumSlot; }
+  }
+} else {
+  wrap CaptureResult.Full;
+};
+```
+
+Both arms recover both arrays and the sibling. The new word lives only in the success block. A missing checksum slot leaves the log edit in place. A refused preallocation skips the traversal and the final helper. A bare `borrow` discards the word and keeps the usual `ok` and `full` alternatives. Fixed-length visits also work and require no extra cells. Stream results use the two-block form even when growth is zero.
+
+```sh
+lake exe v explore examples/library/sample-capture.v --cells 8,9
+```
+
+| Cells | Log after the call | Checksum | Grant | Spent | Returned |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 8 | `[4294967292]` | 4294967292 | 49 | 8 | 41 |
+| 9 | `[4294967292, 4]` | 0 | 58 | 42 | 16 |
+
+The reader stays `[4, 99]` in both runs. The limit of two excludes the second reading. The [successful run](../examples/library/sample-capture.out) spends 59 steps in total, yet needs an opening draw of 75. The public contract makes no promise of those 16 extra credits on success. With 74 the last drop fails preflight. The [tests](../tests/stream_completion.py) check that boundary under two providers, including one that returns a different answer.
+
+A general `emit` script can return a word to a pool. It uses separate planning and writing passes and lacks the single preallocation proof used by this loan. See [batch pricing](Resources.md#a-final-pass-after-a-batch).
 
 ### Report loans
 

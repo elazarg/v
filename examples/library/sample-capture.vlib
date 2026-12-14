@@ -1,0 +1,48 @@
+fn appendCapturedSample(mut array log, word sample) steps infer {
+  try reserve log else return;
+  push log sample;
+}
+
+fn skipCapturedSample(mut array log) steps infer {}
+
+fn sumCapturedSamples(mut array log) returns word steps infer {
+  let total = 0;
+  for sample in log { set total = total + sample; }
+  return total;
+}
+
+fn captureSamples(mut array log, array readings, word limit) returns word steps infer {
+  for sample in readings {
+    if len(log) < limit { call appendCapturedSample(log, sample); }
+    else { call skipCapturedSample(log); }
+  }
+  return call sumCapturedSamples(log);
+}
+
+contract fn captureBatch(mut array log, array readings, word limit) returns word
+  steps at_most 12*n + 9 frames 2 append capped limit on full steps at_most 2
+  = captureSamples;
+
+exits CaptureResult {
+  Captured((array, array), array);
+  MissingChecksumSlot((array, array), array);
+  Full((array, array), array);
+}
+
+// Append up to the log limit, then publish the wrapping sum in the checksum array.
+own fn captureWithChecksum((array, array), array, word limit) returns CaptureResult
+prove {
+  grant <= 12*capacity + 22, extra_cells <= capacity, frames <= 3;
+  progress with 0 free_cells;
+  on Full extra_cells <= 0, growth <= 0, net_debit <= 8;
+} {
+  borrow first.captureBatch(limit) then word checksum {
+    second { commit(checksum); }
+    match second {
+      ok { wrap CaptureResult.Captured; }
+      short { wrap CaptureResult.MissingChecksumSlot; }
+    }
+  } else {
+    wrap CaptureResult.Full;
+  };
+}
