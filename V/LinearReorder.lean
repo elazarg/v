@@ -99,7 +99,7 @@ private def permute {k : Nat} {l r s t : Port} (src : Pattern (.pair l r))
       by simp [Effect.Covers, hc], by simp [Facts.Holds]; rfl⟩⟩
 
 def reorder (k : Nat) (a : Port) (source target : OwnShape) :
-    Except String ((b : Port) × Body k a b) :=
+    Except String ((b : Port) × TotalBody k a b) :=
   match a with
   | .pair l r => do
     unless source.names.Nodup do throw "duplicate owner in reorder source"
@@ -109,9 +109,10 @@ def reorder (k : Nat) (a : Port) (source target : OwnShape) :
       | throw "reorder target must be a pair"
     if empty : rest.isEmpty then
       have nil : rest = [] := by simpa using empty
-      return ⟨.pair s t, permute src dst pack
+      return ⟨.pair s t, ⟨permute src dst pack
         (fun x => by simpa [xs.property.1, nil] using split x)
-        (fun x t h => by simpa [xs.property.2 x t h, nil] using kept x t)⟩
+        (fun x t h => by simpa [xs.property.2 x t h, nil] using kept x t),
+        fun _ _ _ => ⟨_, fun _ _ => rfl⟩⟩⟩
     else throw "reorder target must use every owner"
   | _ => .error "reorder requires a pair of owners"
 

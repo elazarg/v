@@ -639,10 +639,22 @@ def run : IO Unit := do
   let paths := (← FilePath.walkDir "examples").toList
   let sources := paths.filter (·.extension == some "v")
   let libraries := paths.filter (·.extension == some "vlib")
+  let mut progress := []
   for lib in libraries do
     let _ ← cli #["check", lib.toString]
     let (_, .pool p) ← Library.load lib | throw (IO.userError "expected library pool")
     let direct ← get (Borrow.link p)
+    -- Audit the compiler's conservative classification against the source
+    -- call graph. Count each declaration once across importing libraries.
+    let mut mandatory := []
+    for fn in direct.owners do
+      let body := fn.decl.body
+      let saves := (body.flatMap ownStmt).contains "V.OwnStmt.save"
+      let inherited := (body.flatMap OwnStmt.calls).any fun (_, name) => mandatory.contains name
+      ensure (fn.mayRequireSpace == (saves || inherited))
+        s!"{lib}: incorrect progress classification for '{fn.decl.name}'"
+      if fn.mayRequireSpace then mandatory := fn.decl.name :: mandatory
+      progress := (fn.decl.origin, fn.decl.name, fn.mayRequireSpace) :: progress
     verifyInlineArrays p direct
     if lib.toString == "examples/library/codec.vlib" then verifyCodec p
     if lib.toString == "examples/library/levels.vlib" then verifyLevels p
@@ -679,6 +691,9 @@ def run : IO Unit := do
     ensure (expected.contains file) s!"{file} has no corresponding replay or pool"
   let missing := required.filter (!seen.contains ·)
   ensure missing.isEmpty s!"add working examples for {missing}"
+  let distinct := progress.eraseDups
+  let certified := distinct.countP (fun row => !row.2.2)
+  IO.println s!"Proved progress at every free-space allowance for {certified}/{distinct.length} owning library functions."
   let libraryCount := if libraries.length == 1 then "1 library" else s!"{libraries.length} libraries"
   IO.println s!"Exercised {sources.length} programs, {libraryCount}, {inputs.length} sessions, {required.length} syntax features."
 

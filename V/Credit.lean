@@ -17,6 +17,15 @@ def step : Credit := ⟨1, 0⟩
 /-- Pull a continuation's gate back through a completed computation. -/
 def request (x : Credit) (next : Nat) : Nat := x.need + (next - x.give)
 
+/-- A gate admitting the combined request admits every prefix and
+    every continuation request after the immediate refund. -/
+theorem split_gate (x : Credit) {next : Nat} {gate : Nat → Except String Unit}
+    (h : ∀ n, n ≤ x.request next → gate n = .ok ()) :
+    (∀ n, n ≤ x.need → gate n = .ok ()) ∧
+    (∀ n, n ≤ next → gate (x.request n) = .ok ()) :=
+  ⟨fun n le => h n (Nat.le_trans le (Nat.le_add_right _ _)),
+    fun _ le => h _ (Nat.add_le_add_left (Nat.sub_le_sub_right le _) _)⟩
+
 /-- The guaranteed liquid balance after a funded computation. -/
 def remaining (x : Credit) (fuel : Nat) : Nat := fuel - x.need + x.give
 

@@ -4,6 +4,13 @@ open V
 
 namespace Workloads
 
+/-- An open credit gate cannot make a missing cell available. -/
+example (op : Linear.Operand 0) : ¬ (Linear.Code.save (a := .array) op).Responsive := by
+  intro h
+  obtain ⟨_, run⟩ := h #v[] Buffer.empty 0
+  have bad := run (fun _ => .ok ()) (fun _ _ => rfl)
+  contradiction
+
 private def parseLinearPool (steps frames : Nat) (body : String) : IO Pool := do
   let source := s!"pool steps {steps} cells 20 slots 0 frames {frames} " ++ "{" ++ body ++ "}"
   match parsePool source with

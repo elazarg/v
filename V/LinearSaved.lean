@@ -61,7 +61,7 @@ private def afterTake (e : Effect k) : Effect k :=
 private def takeFlow (flow : Flow k) : Flow k :=
   ⟨flow.edges.filterMap fun (p,e) => (keepSecond.seq p).map fun path => (path, afterTake e)⟩
 
-private def releaseOne (body : Body k a b) : Body k (.pair .cell a) b :=
+def releaseOne (body : Body k a b) : Body k (.pair .cell a) b :=
   ⟨takeFlow body.flow, fun xs input space gate => do
     let ⟨r, h⟩ ← body.run xs input.2 (space + 1) gate
     return by

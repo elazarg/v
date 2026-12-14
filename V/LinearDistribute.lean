@@ -80,8 +80,8 @@ private def rearrange {k : Nat} {l r : Port} (side sibling : Port) (right : Bool
     (pack : (a : (Port.pair l r).El) → {b : (side.distribute sibling right).El //
       cells b = cells a ∧ held b = held a ∧
       ∃ i < width side, ∀ xs : Vector Word k, (distributePath right i).Rel xs (tags a) (tags b)}) :
-    Body k (.pair l r) (side.distribute sibling right) :=
-  ⟨rowFlow side right, fun xs a _ _ =>
+    TotalBody k (.pair l r) (side.distribute sibling right) :=
+  ⟨⟨rowFlow side right, fun xs a _ _ =>
     let ⟨b, hc, hh, seen⟩ := pack a
     .ok ⟨⟨b, 0, 0, 0, 0, 0, by simp [hh], by simp [hc], Nat.zero_le _, 0, Nat.zero_le _⟩, by
       obtain ⟨i, hi, rel⟩ := seen
@@ -89,10 +89,11 @@ private def rearrange {k : Nat} {l r : Port} (side sibling : Port) (right : Bool
       split
       · exact ⟨_, _, List.mem_cons_self, Path.any_rel, by simp [Effect.Covers, hc], by simp [Facts.Holds]⟩
       · exact ⟨_, {}, List.mem_map.mpr ⟨i, List.mem_range.mpr hi, rfl⟩, rel xs,
-          by simp [Effect.Covers, hc], by simp [Facts.Holds]⟩⟩⟩
+          by simp [Effect.Covers, hc], by simp [Facts.Holds]⟩⟩⟩,
+    fun _ _ _ => ⟨_, fun _ _ => rfl⟩⟩
 
 def distributeFirst {k : Nat} (side sibling : Port) :
-    Except String (Body k (.pair side sibling) (side.distribute sibling false)) := do
+    Except String (TotalBody k (.pair side sibling) (side.distribute sibling false)) := do
   let pack ← regroup side sibling false
   return rearrange side sibling false fun pair => by
     let ⟨v, hc, hh, seen⟩ := pack pair.1 pair.2
@@ -104,7 +105,7 @@ def distributeFirst {k : Nat} (side sibling : Port) :
     exact distribute_rel false i t (tags pair.2)
 
 def distributeSecond {k : Nat} (side sibling : Port) :
-    Except String (Body k (.pair sibling side) (side.distribute sibling true)) := do
+    Except String (TotalBody k (.pair sibling side) (side.distribute sibling true)) := do
   let pack ← regroup side sibling true
   return rearrange side sibling true fun pair => by
     let ⟨v, hc, hh, seen⟩ := pack pair.2 pair.1

@@ -23,29 +23,14 @@ example (f : Client) : f.flow = (broken f).flow ∧ ¬ Portable f (broken f) := 
   have bad := run (fun _ => .ok ()) (fun _ _ => rfl)
   contradiction
 
-private structure Provider where
-  body : Body 1 .array arrayLoanResult
-  spec : Interface 1
-  valid : spec.Accepts .array arrayLoanResult body.flow
+private structure Supplier (k : Nat) (a b : Port) where
+  body : Body k a b
+  spec : Interface k
+  valid : spec.Accepts a b body.flow
   responsive : body.Responsive
 
-/-- Rebuild the adapter from the real checked array program. The
-    certificates come from the provider's public clauses. -/
-private def adapter (p : Borrow.Program 1 true) (decl : OwnFn) : Except String Provider := do
-  let ⟨cost, covers⟩ ← loanPrice 1 p.bound
-  let args : Vector (Operand 1) 1 := #v[.param 0]
-  let body := ((borrowGrowing p args cost covers).seq skip).charge 1
-  let names := ["sample"]
-  let [cert] ← Certificate.checkAll names body.flow decl.hints | throw "expected one grant"
-  let [("full", full)] := decl.exitBudgets | throw "expected full budget"
-  let refusal ← CheckedBudget.check names body.flow "full" [true, false] full
-  if ha : cert.guard = .always then
-    match hg : cert.grant, he : cert.extra, hd : cert.frames with
-    | some _, some _, some _ =>
-      return ⟨body, _, Interface.accepts_of_checks cert ha hg he hd true [] [] [refusal],
-        (((Responsive.borrowGrowing p args cost covers).seq Responsive.skip).charge 1)⟩
-    | _, _, _ => throw "incomplete grant"
-  else throw "expected unconditional grant"
+private abbrev Provider := Supplier 1 .array arrayLoanResult
+private abbrev ReportBody := TotalBody 3 owners owners
 
 private def typed (p : Provider) : Client :=
   Report.recordReport p.body p.valid #v[.param 0] #v[.param 1] #v[.param 2]
@@ -64,25 +49,27 @@ private def models (p q : Provider) :
   if same : p.spec = q.spec then .ok ⟨(typed p, typed q), replace same⟩
   else .error "report providers no longer have the same interface"
 
-private def link (pool : Pool) : Except String (Provider × Client) := do
+/-- Obtain the actual provider and client from the compiler. The test
+    does not inspect the helper name, body, or budget clauses. -/
+private def link (pool : Pool) : Except String (Provider × ReportBody) := do
   let table ← Borrow.link pool
-  let some helper := table.functions.find? (·.decl.name == "appendReading") | throw "missing append"
-  let some owner := pool.owners.find? (·.name == "tryReading") | throw "missing adapter"
+  let some owner := table.owners.find? (·.decl.name == "tryReading") | throw "missing adapter"
   let some report := table.owners.find? (·.decl.name == "recordReport") | throw "missing client"
-  let .growing p := helper.impl | throw "expected a growing helper"
-  if size : helper.decl.params.length = 1 then
-    if ret : helper.decl.returnsWord = true then
-      let source : Borrow.Program 1 true := ret ▸ size ▸ p
-      let provider ← adapter source owner
-      if a : report.input = owners then
-        if b : report.output = owners then
-          if k : report.decl.params.length = 3 then
-            let eq : Body report.decl.params.length report.input report.output = Client := by rw [a, b, k]
-            let client := cast eq (report.body.charge 1)
-            return (provider, client)
-  throw "trial signatures changed"
+  let ⟨spec, valid⟩ ← owner.interface (owner.output.publicExits pool.types)
+  if ho : owner.mayRequireSpace = false then
+    if hr : report.mayRequireSpace = false then
+      let supplier : Supplier owner.decl.params.length owner.input owner.output :=
+        ⟨owner.body.charge 1, spec, valid, owner.dispatch_responsive ho⟩
+      let client : TotalBody report.decl.params.length report.input report.output :=
+        ⟨report.body.charge 1, report.dispatch_responsive hr⟩
+      if hp : owner.decl.params.length = 1 ∧ owner.input = .array ∧ owner.output = arrayLoanResult then
+        if hc : report.decl.params.length = 3 ∧ report.input = owners ∧ report.output = owners then
+          return (cast (by rw [hp.1, hp.2.1, hp.2.2]) supplier,
+            cast (by rw [hc.1, hc.2.1, hc.2.2]) client)
+      throw "trial signatures changed"
+  throw "missing progress evidence for report or provider"
 
-private def load (provider : String) : IO (Provider × Client) := do
+private def load (provider : String) : IO (Provider × ReportBody) := do
   let root : System.FilePath := "trials/08-reports"
   let (_, .pool pool) ← Library.load (root / "tool" / (provider ++ ".vlib"))
     | throw (IO.userError "missing trial provider")
@@ -120,7 +107,7 @@ def run : IO Unit := do
           for (model, actual) in [(pair.1, first), (pair.2, second)] do
             let .ok expected := observe model words (history, audit) space
               | throw (IO.userError "proof case failed admission")
-            let .ok result := observe actual words (history, audit) space
+            let .ok result := observe actual.val words (history, audit) space
               | throw (IO.userError "compiled report failed admission")
             unless expected == result do
               throw (IO.userError s!"report mismatch {expected} vs {result}")

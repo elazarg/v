@@ -28,7 +28,7 @@ private theorem Effect.Covers.monoWords {x : A} {s : Nat} {r : Receipt x B s} {e
     Nat.le_trans peak (e.peak.monoWords _ h),
     Nat.le_trans growth (Nat.add_le_add_left (e.growth.monoWords _ h) _), depth⟩
 
-private def extend (w : Word) (args : Vector Word k) : Vector Word (k+1) :=
+def extend (w : Word) (args : Vector Word k) : Vector Word (k+1) :=
   Vector.ofFn (Fin.cases w fun i => args[i.val])
 
 private def prices (cap : Operand k) : Vector (Operand k) (k+1) :=
@@ -133,7 +133,7 @@ def Code.bindWord {a b : Port} (read : Vector Word k → a.El → Word) (cap : O
 
 /-- The test tags the unchanged owner so ordinary branch composition
     can match each arm with its own fact about the operand. -/
-private def Code.testZero (op : Operand k) : Code k A (A ⊕ A) :=
+def Code.testZero (op : Operand k) : Code k A (A ⊕ A) :=
   ⟨⟨[(.push false, { facts := { zero := [op], stable := true } }),
      (.push true, { facts := { positive := [op], stable := true } })]⟩,
    fun xs x _ _ =>

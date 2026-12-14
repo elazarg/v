@@ -114,6 +114,14 @@ namespace Code
 variable {A B C : Type} [Footprint A] [Footprint B] [Footprint C]
   [Tagged A] [Tagged B] [Tagged C] {k : Nat}
 
+/-- The receipt depends on the arguments, owner and available storage.
+    Any gate admitting all requests up to its grant produces that receipt. -/
+def Responsive (f : Code k A B) : Prop :=
+  ∀ (xs : Vector Word k) (x : A) (s : Nat),
+    ∃ r : {r : Receipt x B s // f.flow.Covers xs r},
+      ∀ gate : Nat → Except String Unit,
+        (∀ n, n ≤ r.val.need → gate n = .ok ()) → f.run xs x s gate = .ok r
+
 def skip : Code k A A :=
   ⟨.one (e := { facts.stable := true }), fun _ a s _ => .ok ⟨Action.skip.run a s,
     ⟨_, _, List.mem_cons_self, Path.same_rel, by simp [Effect.Covers, Action.skip], by simp [Facts.Holds, Action.skip]⟩⟩⟩
@@ -178,11 +186,16 @@ end Code
 
 abbrev Body (k : Nat) (a b : Port) := Code k a.El b.El
 
+abbrev TotalBody (k : Nat) (a b : Port) := {f : Body k a b // f.Responsive}
+
 structure Function where
   decl : OwnFn
   input : Port
   output : Port
   body : Body decl.params.length input output
+  /-- A mandatory storage request can fail before producing a receipt. -/
+  mayRequireSpace : Bool
+  responsive : mayRequireSpace = false → body.Responsive
   certificates : List (Certificate (body.flow.charge 1))
   spares : List (SpareProof (body.flow.charge 1))
   conditions : List (ExitFact (body.flow.charge 1))
@@ -257,10 +270,11 @@ def Function.summary (f : Function) (types : List LinearType := []) : String :=
   let params := f.input.name :: names.map ("word " ++ ·)
   let flow := f.flow
   let head := s!"own {f.decl.name}({String.intercalate ", " params}) returns {f.output.name} {flow.summary.pretty names}"
+  let storage := if f.mayRequireSpace then ["  progress may require free cells (save)"] else []
   String.intercalate "\n" (head :: publicRows types f.input "from" flow.fromTag names ++
     publicRows types f.output "on" flow.toTag names ++ f.certificates.map (proofRow names) ++
     f.spares.map (·.pretty f.output.name names) ++
     f.conditions.map (conditionRow names f.output.name) ++
-    f.budgets.map (budgetRow names f.output.name) ++ dependencies f.decl)
+    f.budgets.map (budgetRow names f.output.name) ++ dependencies f.decl ++ storage)
 
 end V.Linear

@@ -43,6 +43,44 @@ def check_examples(cli):
             array_drop(lines, 'samples', [WORD_MAX - 1, 5, 17, 4], 4)
 
 
+def check_progress(cli, path):
+    # Identical budgets. Only the second implementation can fail at zero space.
+    declarations = """
+own fn store(array) returns array
+prove { grant <= 4, extra_cells <= 1, frames <= 1; } { BODY }
+own fn direct(array) returns array { call store(); }
+own fn viaContract(array) returns array { call contract store(); }
+own fn guarded(array, word n) returns array {
+  if n == 0 {} else { call viaContract(); }
+}
+own fn paired(array, array) returns (array, array) {
+  first {} second { call direct(); }
+}
+"""
+    note = '  progress may require free cells (save)'
+    summaries = []
+    for body in ('', 'save 7; take wordValue;'):
+        defs = declarations.replace('BODY', body)
+        run = 'array a; let a = call guarded(a, 1); drop a;'
+        fixture(path, defs, run, cells=2, frames=3)
+        checked = invoke(cli, 'check', path)
+        rows = checked.split('\nown ')
+        require(checked.count(note) == (5 if body else 0), checked)
+        if body:
+            require(all(note in row for row in rows if '(' in row and 'returns' in row), checked)
+        summaries.append(checked[checked.index('own viaContract('):checked.index('own guarded(')]
+                         .replace(note + '\n', ''))
+        fixture(path, defs, run, cells=1, frames=3)
+        if body:
+            reject(cli, path, 'save requires one free cell')
+        else:
+            invoke(cli, 'check', path)
+        # The annotation is conservative across alternatives.
+        fixture(path, defs, run.replace('guarded(a, 1)', 'guarded(a, 0)'), cells=1, frames=3)
+        invoke(cli, 'check', path)
+    require(summaries[0] == summaries[1], summaries)
+
+
 def check_receipts(cli, path):
     stash = 'array data; let (held, data) = call stash(data, 42);'
     restore = 'let data = call restore(held, data);'
@@ -246,6 +284,7 @@ def main():
         for library in ('word-walk', 'segmented-delta'):
             shutil.copy(LIBRARY / f'{library}.vlib', folder)
         path = folder / 'saved-words.v'
+        check_progress(cli, path)
         check_receipts(cli, path)
         check_reorder(cli, path)
         check_prefixes(cli, path)

@@ -5,8 +5,10 @@
     "readAndMark(mut array readings, word position, word pending, word threshold) returns word steps at_most 31 frames 1 length n capacity unchanged",
     "own openSession(array) returns Session grant at_most 8 extra_cells at_most 2 frames 1",
     "  all inputs grant at_most 8 extra_cells at_most 2 frames 1 verified grant <= 8, extra_cells <= 2, frames <= 1",
+    "  progress may require free cells (save)",
     "own tick(Session, word arg) returns Session grant at_most 59 extra_cells at_most 0 frames 2",
     "  all inputs grant at_most 59 extra_cells at_most 0 frames 2 verified grant <= 59, extra_cells <= 0, frames <= 2",
+    "  progress may require free cells (save)",
     "own closeSession(Session) returns array grant at_most 2 extra_cells at_most 0 frames 1",
     "  all inputs grant at_most 2 extra_cells at_most 0 frames 1 verified grant <= 2, extra_cells <= 0, frames <= 1"
   ],

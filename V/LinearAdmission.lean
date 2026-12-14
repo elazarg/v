@@ -71,3 +71,24 @@ theorem Portable.certified (h : Portable f g) (cert : Certificate f.flow)
   exact ⟨v, hv check fun n le => openGate n (Nat.le_trans le (bounds.grant grant published)), bounds⟩
 
 end V.Linear.Code
+
+namespace V.Linear.Function
+
+/-- The compiled body includes its own progress evidence. Dispatch
+    adds one charge and one frame, just as in bindOwner. -/
+theorem dispatch_responsive (f : Function) (ok : f.mayRequireSpace = false) :
+    (f.body.charge 1).Responsive :=
+  (f.responsive ok).charge 1
+
+/-- Admission of a compiled owning function at its inferred price. This
+    quantifies over all free-space allowances, including zero. -/
+theorem funded (f : Function) (ok : f.mayRequireSpace = false)
+    (xs : Vector Word f.decl.params.length) (x : f.input.El) (space : Nat)
+    (check : Nat → Nat → Except String Unit)
+    (openGate : ∀ n, n ≤ ((f.body.charge 1).estimate xs x).grant.eval (Owned.cells x - 1) xs →
+      check n ((f.body.charge 1).estimate xs x).depth = .ok ()) :
+    ∃ r, (f.body.charge 1).runChecked xs x space check = .ok r := by
+  obtain ⟨r, run⟩ := (f.dispatch_responsive ok).funded xs x space
+  exact ⟨r, run check fun n le => openGate n (Nat.le_trans le r.property.2.1)⟩
+
+end V.Linear.Function

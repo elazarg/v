@@ -93,6 +93,66 @@ def step (f : WithResult k a b R) : WithResult k a b R :=
 
 end WithResult
 
+/-- The continuation can inspect the result, so a funded run must return
+    the same immutable value as well as the same receipt. -/
+def WithResult.Responsive {a b : Port} {R : Type} (f : WithResult k a b R) : Prop :=
+  ∀ xs x s, ∃ (v : R) (u : {u : Receipt x b.El s // f.flow.Covers xs u}),
+    ∀ gate : Nat → Except String Unit,
+      (∀ n, n ≤ u.val.need → gate n = .ok ()) → f.run xs x s gate = .ok (v, u)
+
+namespace WithResult.Responsive
+
+variable {R : Type} {f : WithResult k a b R}
+
+theorem ofBody {u : Body k a b} (h : u.Responsive) : (WithResult.ofBody u).Responsive := by
+  intro xs x s
+  obtain ⟨r, run⟩ := h xs x s
+  refine ⟨(), r, fun gate allow => ?_⟩
+  simp only [WithResult.ofBody, run gate allow]
+  rfl
+
+theorem discard (h : f.Responsive) : f.discard.Responsive := by
+  intro xs x s
+  obtain ⟨v, r, run⟩ := h xs x s
+  refine ⟨r, fun gate allow => ?_⟩
+  simp only [WithResult.discard, run gate allow]
+  rfl
+
+theorem first (h : f.Responsive) : (f.first (c := c)).Responsive := by
+  intro env x s
+  obtain ⟨v, u, run⟩ := h env x.1 s
+  have result : ∃ r, (f.first (c := c)).run env x s (fun _ => .ok ()) = .ok (v, r) ∧
+      r.val.need = u.val.need := by
+    simp only [WithResult.first, run (fun _ => .ok ()) (by simp)]
+    exact ⟨_, rfl, rfl⟩
+  obtain ⟨r, done, need⟩ := result
+  refine ⟨v, r, fun check allow => Eq.trans ?_ done⟩
+  rw [need] at allow
+  simp only [WithResult.first, run check allow, run (fun _ => .ok ()) (by simp)]
+
+theorem second (h : f.Responsive) : (f.second (c := c)).Responsive := by
+  intro env x s
+  obtain ⟨v, u, run⟩ := h env x.2 s
+  have result : ∃ r, (f.second (c := c)).run env x s (fun _ => .ok ()) = .ok (v, r) ∧
+      r.val.need = u.val.need := by
+    simp only [WithResult.second, run (fun _ => .ok ()) (by simp)]
+    exact ⟨_, rfl, rfl⟩
+  obtain ⟨r, done, need⟩ := result
+  refine ⟨v, r, fun check allow => Eq.trans ?_ done⟩
+  rw [need] at allow
+  simp only [WithResult.second, run check allow, run (fun _ => .ok ()) (by simp)]
+
+theorem step (h : f.Responsive) : f.step.Responsive := by
+  intro env x s
+  obtain ⟨v, u, run⟩ := h env x s
+  refine ⟨v, ⟨u.val.charge 0 1, u.property.charge 0 1⟩, fun check allow => ?_⟩
+  have entry := allow 1 (Nat.le_add_right _ _)
+  have inner := run (fun n => check (1 + n)) fun n le => allow _ (Nat.add_le_add_left le _)
+  simp only [WithResult.step, entry, inner]
+  rfl
+
+end WithResult.Responsive
+
 def first (f : Body k a b) : Body k (.pair a c) (.pair b c) :=
   (WithResult.ofBody f).first.discard
 

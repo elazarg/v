@@ -16,24 +16,16 @@ private def routeFirst (k : Nat) :=
 private def routeSecond (k : Nat) :=
   (distributeSecond (k := k) arrayLoanResult .array).toOption.get (by rfl)
 
-private theorem routeFirst_responsive : (routeFirst k).Responsive := by
-  intro xs x s
-  exact ⟨_, fun _ _ => rfl⟩
-
-private theorem routeSecond_responsive : (routeSecond k).Responsive := by
-  intro xs x s
-  exact ⟨_, fun _ _ => rfl⟩
-
 private def arms (ok full : Step k) :=
   branch ok (branch full absurd)
 
 private def onFirst (f : Attempt k) (ok full : Step k) : Step k :=
   ((first (c := .array) (f.seq skip)).charge 0).seq
-    ((((routeFirst k).seq (arms ok full)).charge 0).seq skip)
+    ((((routeFirst k).val.seq (arms ok full)).charge 0).seq skip)
 
 private def onSecond (f : Attempt k) (ok full : Step k) : Step k :=
   ((second (c := .array) (f.seq skip)).charge 0).seq
-    ((((routeSecond k).seq (arms ok full)).charge 0).seq skip)
+    ((((routeSecond k).val.seq (arms ok full)).charge 0).seq skip)
 
 private theorem arms_portable {ok ok' full full' : Step k}
     (h : Portable ok ok') (r : Portable full full') :
@@ -45,7 +37,7 @@ private theorem onFirst_portable {f g : Attempt k} {ok ok' full full' : Step k}
     Portable (onFirst f ok full) (onFirst g ok' full') :=
   let done := Portable.refl (Responsive.skip (k := k) (A := owners.El))
   let body := (call.seq (Portable.refl Responsive.skip)).first (c := .array)
-  let cases := (Portable.refl routeFirst_responsive).seq (arms_portable h r)
+  let cases := (Portable.refl (routeFirst k).property).seq (arms_portable h r)
   (body.charge 0).seq ((cases.charge 0).seq done)
 
 private theorem onSecond_portable {f g : Attempt k} {ok ok' full full' : Step k}
@@ -53,7 +45,7 @@ private theorem onSecond_portable {f g : Attempt k} {ok ok' full full' : Step k}
     Portable (onSecond f ok full) (onSecond g ok' full') :=
   let done := Portable.refl (Responsive.skip (k := k) (A := owners.El))
   let body := (call.seq (Portable.refl Responsive.skip)).second (c := .array)
-  let cases := (Portable.refl routeSecond_responsive).seq (arms_portable h r)
+  let cases := (Portable.refl (routeSecond k).property).seq (arms_portable h r)
   (body.charge 0).seq ((cases.charge 0).seq done)
 
 /-- The typed combinators for recordReport, including the caller's dispatch.

@@ -7,14 +7,6 @@ open Owned
 variable {k j : Nat} {A B C : Type} [Footprint A] [Footprint B] [Footprint C]
   [Tagged A] [Tagged B] [Tagged C]
 
-/-- The receipt depends on the arguments, owner and available storage.
-    Any gate admitting all requests up to its grant produces that receipt. -/
-def Responsive (f : Code k A B) : Prop :=
-  ∀ (xs : Vector Word k) (x : A) (s : Nat),
-    ∃ r : {r : Receipt x B s // f.flow.Covers xs r},
-      ∀ gate : Nat → Except String Unit,
-        (∀ n, n ≤ r.val.need → gate n = .ok ()) → f.run xs x s gate = .ok r
-
 namespace Responsive
 
 theorem seq {f : Code k A B} {g : Code k B C} (hf : f.Responsive) (hg : g.Responsive) :
@@ -25,9 +17,9 @@ theorem seq {f : Code k A B} {g : Code k B C} (hf : f.Responsive) (hg : g.Respon
   refine ⟨⟨u.val.seq v.val, u.property.seq v.property⟩, ?_⟩
   intro gate openGate
   change ∀ n, n ≤ u.val.credit.request v.val.need → gate n = .ok () at openGate
-  have left := hu gate fun n le => openGate n (Nat.le_trans le (Nat.le_add_right _ _))
-  have right := hv (fun n => gate (u.val.credit.request n)) fun n le =>
-    openGate _ (Nat.add_le_add_left (Nat.sub_le_sub_right le _) _)
+  obtain ⟨before, after⟩ := u.val.credit.split_gate openGate
+  have left := hu gate before
+  have right := hv _ after
   simp only [Code.seq, runNext, left, bind, pure, Except.bind, Except.pure, right]
 
 theorem charge {f : Code k A B} (hf : f.Responsive) (frames : Nat) (cost : Nat := 1) :
@@ -76,30 +68,12 @@ theorem branch {f : Code k A C} {g : Code k B C} (hf : f.Responsive) (hg : g.Res
 variable {a b c d : Port}
 
 theorem first {f : Body k a b} (hf : f.Responsive) :
-    (Code.first (c := c) f).Responsive := by
-  intro xs pair s
-  obtain ⟨u, hu⟩ := hf xs pair.1 s
-  obtain ⟨v, run, _, _, _, need, _⟩ := first_preserves f pair.2 (hu (fun _ => .ok ()) (by simp))
-  refine ⟨v, ?_⟩
-  intro gate openGate
-  rw [need] at openGate
-  refine Eq.trans ?_ run
-  simp only [Code.first, WithResult.discard, WithResult.first, WithResult.ofBody,
-    hu gate openGate, hu (fun _ => .ok ()) (by simp)]
-  rfl
+    (Code.first (c := c) f).Responsive :=
+  (WithResult.Responsive.ofBody hf).first.discard
 
 theorem second {f : Body k a b} (hf : f.Responsive) :
-    (Code.second (c := c) f).Responsive := by
-  intro xs pair s
-  obtain ⟨u, hu⟩ := hf xs pair.2 s
-  obtain ⟨v, run, _, _, _, need, _⟩ := second_preserves f pair.1 (hu (fun _ => .ok ()) (by simp))
-  refine ⟨v, ?_⟩
-  intro gate openGate
-  rw [need] at openGate
-  refine Eq.trans ?_ run
-  simp only [Code.second, WithResult.discard, WithResult.second, WithResult.ofBody,
-    hu gate openGate, hu (fun _ => .ok ()) (by simp)]
-  rfl
+    (Code.second (c := c) f).Responsive :=
+  (WithResult.Responsive.ofBody hf).second.discard
 
 /-- Replacing the evidence of coverage leaves progress unchanged when
     execution agrees for every gate, including the always-open one. -/
