@@ -31,7 +31,8 @@ private theorem needsGrowth_rel {n : Operand k} {p : Path} {b : Buffer} {xs : Ve
   exact ⟨out, by simp [needsGrowth, insuff, ok], rest⟩
 
 /-- An in-place reservation has zero peak and no copy charge. Both
-    growing policies and refusal require insufficient in-place room. -/
+    growing policies and refusal require insufficient in-place room.
+    Refusal returns the original buffer with all its observations. -/
 private def reservationFlow (count : Operand k) : Flow k :=
   let c := Form.capacity
   let n := Form.operand count
@@ -44,7 +45,7 @@ private def reservationFlow (count : Operand k) : Flow k :=
   let refused : Effect k := {
     grant := .single ask, debit := .const 2,
     facts := { positive := [count], refused := [count], stable := true } }
-  ⟨[ready c, ready n, (needsGrowth count (.emit [true]), refused),
+  ⟨[ready c, ready n, (needsGrowth count (.push true), refused),
     (reserveMark count, inPlace)]⟩
 
 private theorem reserve_covers (count : Operand k) (args : Vector Word k) (b : Buffer) (s : Nat) :
@@ -68,7 +69,7 @@ private theorem reserve_covers (count : Operand k) (args : Vector Word k) (b : B
         · simp [Effect.Covers, cells] <;> omega
         · simp [Facts.Holds, room, available, cells, total]; split <;> omega
     · refine ⟨_, _, List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self),
-        needsGrowth_rel short (Path.emit_rel [true] (tags b)), ?_, ?_⟩
+        needsGrowth_rel short (Path.push_rel true), ?_, ?_⟩
       · simp [Effect.Covers, cells] <;> omega
       · simp [Facts.Holds, room, available, cells, total]; split <;> omega
 

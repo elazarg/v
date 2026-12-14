@@ -226,6 +226,65 @@ def check_transfer(cli, path):
     reject(cli, path, 'cannot prove spare')
 
 
+def check_refused_reservation(cli, path):
+    source = """
+      own fn request(array, word width) returns reservation
+      prove {
+        grant <= capacity + width + 3, extra_cells <= 2*capacity + width, frames <= 1;
+        on refused spare >= input.spare;
+      } { reserve width; }
+
+      exits Attempt { Ready(array, array); Full(array, array); }
+      own fn attempt(array, array, word width) returns Attempt
+      prove { on Full spare first >= input.first.spare; } {
+        first { call contract request(width); }
+        match first {
+          ready { first { cancel; } wrap Attempt.Ready; }
+          refused { wrap Attempt.Full; }
+        }
+      }
+    """
+    fixture(path, source)
+    summary = invoke(cli, 'check', path)
+    require('on Attempt.Full verified spare first >= input.first.spare' in summary, summary)
+    # Leave a single spare slot, then occupy the rest of the pool. On the
+    # refusal path a smaller in-place request can use the original slot.
+    client = """
+      own fn prime(array) returns array {
+        reserve 1; match { ready { cancel; } refused {} }
+      }
+      own fn retry(Attempt) returns (array, array) {
+        match {
+          Ready {}
+          Full {
+            first { reserve 1; match { ready { fill 44; } refused {} } }
+          }
+        }
+      }
+    """
+    body = """
+      array a; let a = call prime(a);
+      array b;
+      let result = call attempt(a, b, 2);
+      let (a, b) = call retry(result);
+      drop a; drop b;
+    """
+    fixture(path, source + client, body, cells=3)
+    lines = invoke(cli, 'trace', path).splitlines()
+    for op in ('attempt', 'retry'):
+        event, ledger = trace_event(lines, f'call {op}(')
+        require(fields(event)['spent'] > 0 and fields(ledger)['cells'] == 3, event)
+    check_array(lines, 'drop a ', [44], 1)
+    check_array(lines, 'drop b ', [], 0)
+
+    # Refusal preserves the old allowance, regardless of what was requested.
+    for before, after in (('>= input.spare', '>= width'),
+                          ('input.first.spare', 'input.second.spare'),
+                          ('on refused spare >= input.spare;', '')):
+        fixture(path, source.replace(before, after))
+        reject(cli, path, 'cannot prove spare')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('cli', nargs='?', type=Path, default=ROOT / '.lake/build/bin/v')
@@ -242,6 +301,7 @@ def main():
         check_product_measure(cli, path)
         check_definitions(cli, path)
         check_transfer(cli, path)
+        check_refused_reservation(cli, path)
     print('Named measure checks passed.')
 
 
