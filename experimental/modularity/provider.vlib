@@ -1,0 +1,28 @@
+// Cancel on acquisition. The ticket owns an array with spare capacity.
+linear Ticket {
+  Space(array);
+  measure width = spare;
+}
+exits Attempt { Ready(Ticket); Refused(array); }
+
+own fn order(array, word width) returns Attempt
+prove {
+  progress with 0 free_cells;
+  grant <= capacity + width + 6, extra_cells <= 2*capacity + width, frames <= 1;
+  on Ready measure width >= width;
+} {
+  reserve width;
+  match {
+    ready { cancel; wrap Ticket.Space; wrap Attempt.Ready; }
+    refused { wrap Attempt.Refused; }
+  }
+}
+
+own fn releaseTicket(Ticket) returns array
+prove {
+  progress with 0 free_cells;
+  grant <= 2, extra_cells <= 0, frames <= 1;
+  spare >= input.width;
+} {
+  match { Space {} }
+}

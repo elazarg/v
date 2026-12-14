@@ -1,0 +1,17 @@
+use "provider.vlib";
+
+// Keep every Ticket operation inside this call.
+exits Room { Reserved(array); Full(array); }
+
+own fn prepare(array, word width) returns Room
+prove {
+  progress with 0 free_cells;
+  grant <= capacity + width + 11, extra_cells <= 2*capacity + width, frames <= 2;
+  on Reserved spare >= width;
+} {
+  call contract order(width);
+  match {
+    Ready { call contract releaseTicket(); wrap Room.Reserved; }
+    Refused { wrap Room.Full; }
+  }
+}
