@@ -1,6 +1,7 @@
 """Opt-in V trace replay. All prices and deadlines are external observations."""
 
 import argparse
+from dataclasses import dataclass
 from pathlib import Path
 import shutil
 import sys
@@ -82,6 +83,43 @@ def batch(cli, path, source, samples, log, grant, cost, peak=9):
     return receipt, public, lines
 
 
+def refusal_terms(cli, path):
+    """Test the promise available to a replacement-independent buyer."""
+    interface = path.with_name('contract-log.vlib')
+    original = interface.read_text()
+    buyer = path.with_name('buyer.vlib')
+    buyer.write_text("""use "contract-log.vlib";
+own fn buyer(array, array, word preferred, word compact) returns ContractLog
+prove { on Refused net_debit <= 19; } {
+  call contract recordBatch(preferred, compact);
+}
+""")
+    error = invoke(cli, 'check', buyer, accept=False)
+    require('in buyer: on Refused: all inputs: net_debit: cannot prove' in error, error)
+    # Test the same body with an explicit clause, in the temporary kit only.
+    published = original.replace('frames <= 4;', 'frames <= 4; on Refused net_debit <= 18;')
+    interface.write_text(published)
+    try:
+        checked = invoke(cli, 'check', buyer)
+        require('on ContractLog.Refused verified net_debit <= 19' in checked, checked)
+        buyer.write_text(buyer.read_text().replace('<= 19;', '<= 18;'))
+        error = invoke(cli, 'check', buyer, accept=False)
+        require('in buyer: on Refused: all inputs: net_debit: cannot prove 19 ≤ 18' in error, error)
+    finally:
+        interface.write_text(original)
+    print('Refusal debit published at 18, buyer verified at 19 including dispatch.')
+
+
+@dataclass(frozen=True, eq=False)
+class Settlement:
+    """A trace occurrence and an explicit minimum refund for the external agreement."""
+    need: int
+    spent: int
+    returned: int
+    held: int
+    guaranteed: int
+
+
 def delivery(cli, path):
     library = path.with_name('telemetry.vlib')
     original = library.read_text()
@@ -99,7 +137,7 @@ def delivery(cli, path):
                                 inputs, [10], 88, 18, peak=7)
     require(any(line.startswith('  on ContractLog.Refused ') and 'net_debit at_most 18 ' in line
                 for line in summary), summary)
-    refused['guaranteed'] = refused['need'] - 18
+    refusal_terms(cli, path)
 
     client = source.replace('107', '109').replace('  drop log;', '  read log 0;\n  drop log;')
     public, deadlines = [], []
@@ -135,7 +173,8 @@ def delivery(cli, path):
     merged, _, _ = batch(cli, path, source, inputs, output, 88, 51)
     print(f'Inlined helper: grant {merged["need"]}, cost {merged["spent"]}')
     print(f'Fourth sample: grant {big["need"]}, cost {big["spent"]}')
-    return base, big, refused
+    return (Settlement(**base, guaranteed=0), Settlement(**big, guaranteed=0),
+            Settlement(**refused, guaranteed=refused['need'] - 18))
 
 
 class Reserve:
@@ -143,6 +182,7 @@ class Reserve:
 
     def __init__(self, capital=0):
         self.owner = object()
+        self.settled = set()
         self.free = self.funded = capital
         self.pledged = self.refunded = self.spent = 0
 
@@ -150,14 +190,18 @@ class Reserve:
         if holder is None or holder is not self.owner:
             return False
         if action == 'settle':
-            refund = arg['need'] - 60
-            if (arg['held'] or refund < arg.get('guaranteed', 0)
-                    or self.free + arg['returned'] < refund):
+            if not isinstance(arg, Settlement) or arg in self.settled:
                 return False
-            self.funded += arg['need']
-            self.spent += arg['spent']
+            refund = arg.need - 60
+            if (arg.held or min(arg.guaranteed, arg.spent, arg.returned) < 0
+                    or arg.need != arg.spent + arg.returned or refund < arg.guaranteed
+                    or self.free + arg.returned < refund):
+                return False
+            self.settled.add(arg)
+            self.funded += arg.need
+            self.spent += arg.spent
             self.refunded += refund
-            self.free += arg['returned'] - refund
+            self.free += arg.returned - refund
         elif action == 'transfer':
             self.owner = object()
         elif action == 'pledge' and 0 < arg <= self.free:
@@ -183,6 +227,7 @@ def ownership(base, big, refused):
     require(fund.apply(first, 'pledge', 7) and fund.apply(first, 'transfer'), 'transfer failed')
     second = fund.owner
     require(not fund.apply(first, 'cancel'), 'stale holder')
+    require(not fund.apply(second, 'settle', base), 'settled a receipt twice')
     require(not fund.apply(second, 'settle', big), 'double use of pledged credits')
     require(not fund.apply(second, 'close'), 'stranded pledge')
     require(fund.apply(second, 'cancel') and fund.free == 7, 'pledge lost')

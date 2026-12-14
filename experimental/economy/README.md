@@ -104,7 +104,7 @@ excess of costs over charges at any prefix, including the empty prefix.
 
 ## Who can spend the seven?
 
-The replay models a single account with one current handle. The first
+The replay models a single account with one current handle. Each settlement has an explicit minimum refund. The account remembers which trace occurrences it has settled, even across a transfer. This checks replay within one simulated account. Python object identity cannot authenticate a receipt or prevent another account from using a copy. The first
 holder pledges the seven credits for another job and transfers the account.
 The old handle can no longer cancel the pledge. The new holder cannot close
 the account or use the pledged seven for the larger batch. Cancelling the
@@ -116,11 +116,29 @@ admitted grants equal spent work, buyer refunds, free balance and pledges
 combined. At closure, 198 funded credits equal 120 spent plus 78 refunded.
 
 **Try charging 60 on refusal.** With seven cells the batch needs 88, spends
-18 and returns 70. The checked `ContractLog.Refused` exit caps the debit at
-18, so all 70 are already promised. A fixed charge of 60 would return only
-28. The model rejects this agreement before booking any funds. It also
-excludes receipts with outstanding held credits. These account operations
-are hypothetical and unpriced. They confer no rights in V and incur no debt.
+18 and returns 70. A fixed charge of 60 would return only 28. Which part of
+that refund can a caller count on?
 
-These decisions need a client policy, a stated deadline or a funded price
-agreement. The examples give no reason to add a value scale to V's ledger.
+The [original provider](../../examples/library/contract-log.vlib) has an
+inferred debit bound of 18 on `ContractLog.Refused`. Its public declaration
+omits that bound. The replay checks a buyer using `call contract recordBatch`
+and confirms that V rejects the buyer's attempted refusal bound of 19.
+It then adds this clause to a temporary copy of the provider.
+
+```v
+on Refused net_debit <= 18;
+```
+
+The same buyer now proves 19, including its own dispatch. Tightening the
+buyer's bound to 18 fails. In the simulated agreement the published provider
+bound protects at least 70 of the 88 requested credits. The model rejects a
+refund of 28 before booking any funds. Successful batches in this agreement
+have a minimum refund of zero. The model excludes receipts with outstanding
+held credits. Account operations are hypothetical and unpriced. They confer
+no rights in V and incur no debt.
+
+The general [funding proof](../../V/Funding.lean) already handles the
+minimum reserve for a fixed sequence of credit transfers. A sale would also
+need an agreement on the price, who supplies any shortfall and who may
+settle each receipt. The examples give no reason to add a value scale to
+V's ledger.

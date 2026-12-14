@@ -1,6 +1,6 @@
 # Isolated experiments
 
-Run these studies separately. Neither contributes syntax, compiler assumptions, public resource contracts or a dependency of the normal test suite.
+Run the exploratory replays separately. The main build has no dependency on this directory. Two results from the readiness study now live in the main project, the [theorem for arbitrary free space](../V/OwnerObservations.lean) and a [regression for swapping providers](../tests/readiness.py). Both use existing V operations.
 
 | Study | Observation | What would justify a language feature? |
 | --- | --- | --- |
@@ -8,5 +8,7 @@ Run these studies separately. Neither contributes syntax, compiler assumptions, 
 | [Computational economy](economy/README.md) | Two allocations can have different external value even when both executions balance every credit. | Independent programs need the same enforceable obligation, with an explicit source of funding, a settlement rule and a checked counterexample to the current receipts. Prices and utility remain external policy. |
 
 The [in-place capacity guarantee](../docs/Ownership.md#spare-capacity-on-a-public-exit) depends only on the selected owner's allocation and initialized length. A sibling can consume free pool cells without invalidating that guarantee. This is why it can be published today.
+
+The [economy control](economy/README.md#who-can-spend-the-seven) now checks a modular buyer with and without an explicit refusal debit. The existing `net_debit` clause expresses the enforceable part. Prices, receipt identity and settlement authority belong to the test model. Neither study currently warrants new syntax or a further experiment. The next practical obstruction is [proving that released storage funds a later save](../docs/Roadmap.md#milestone-18-results).
 
 Before promoting a proposal, try implementing it with ordinary V functions. If a compiler rule is still needed, identify the invariant that unrelated clients can share, demonstrate the failure without it and check that the revised rule composes across calls. Keep a workload-specific proof beside its examples when the program already runs under general rules.

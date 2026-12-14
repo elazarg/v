@@ -348,7 +348,7 @@ prove { grant <= 2, extra_cells <= 0, frames <= 1; } {
 | `save value;` | `A → (cell, A)` | 3 | 2 | +1 | +1 |
 | `take name;` | `(cell, A) → A` | 0 | 1 | −1 | −1 |
 
-These prices exclude surrounding calls and constructors. Saving reads one literal, parameter or local word and initializes one new cell. The third credit pays for consuming it. A missing cell fails pool preflight. There is no refusal branch on `save`. Use a local `word` for an intermediate expression. A stored word can travel independently in a product or inside a private constructor. A pool cannot drop it. Pair it with another owner to consume it.
+These prices exclude surrounding calls and constructors. Saving reads one literal, parameter or local word and initializes one new cell. The third credit pays for consuming it. A missing cell fails pool preflight. There is no refusal branch on `save`. [The progress check](Modularity.md#what-the-compiler-proves) flags enclosing functions and callers, even when a preceding `take` releases enough storage. Use a local `word` for an intermediate expression. A stored word can travel independently in a product or inside a private constructor. A pool cannot drop it. Pair it with another owner to consume it.
 
 Taking the cell binds the exact word as an immutable local until the end of the current block. The checker prices uses of an unknown value with the full word range. The [receipt proof](../V/LinearSaved.lean) releases storage before pricing the rest of that block. For instance, two takes followed by two saves can run with zero free cells. The checker subtracts one from the constant part of each storage bound when possible. It conservatively forgets room tests when the owner changes.
 

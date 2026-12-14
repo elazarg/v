@@ -32,7 +32,8 @@
 | 15. Follow one fallible operation through its callers | Complete for a growing array | Exercise early success, refusal, retry and cleanup through a direct pool call, a borrowed helper and an owning wrapper. Compare exits, surviving owners, charges and refunds under linked and contract calls. Explain each unsupported combination. |
 | 16. Test an unfamiliar composition | Complete | The audited reports client passed 18/18 cases with each provider on its first submission. |
 | 17. Prove that funding survives provider substitution | Complete for typed compositions | Reuse a caller certificate through nested calls, branches and products. Establish progress at the pool gate and exercise the proof on the trial client. |
-| 18. Carry progress proofs through elaboration | Next | Have the compiler return evidence for the actual typed bodies it builds. Start with the report client and its providers. Check that an executor that can fail independently of the gate cannot acquire this evidence. |
+| 18. Carry progress proofs through elaboration | Complete for arbitrary free space without mandatory saves | The checker proves progress on the actual bodies and flags direct and transitive saves. The report test consumes the compiled providers and their proofs. |
+| 19. Compose mandatory storage requirements | Next | Prove that taking a cell can fund its replacement. Cover both resumable libraries, distinguish opening from resuming, and reject a second save without funding. Keep charged refusal available to fallible operations. |
 
 Advance by demonstrated capability. If an experiment exposes a more basic obstruction, record the failing case and change the next milestone explicitly. Replays of known tasks remain development evidence.
 
@@ -114,7 +115,13 @@ The [ingestion comparison](Interactions.md#following-a-refusal-across-calls) exp
 
 In [audited reports](../trials/08-reports/REPORT.md), a fresh implementer used only the public interface to update two arrays under a shared space limit. The two providers differ by one local copy. The caller's estimates agreed while actual work differed by two, four or six steps. A misplaced import in an optional smoke test prompted a [documentation change](Interactions.md#words-and-declarations).
 
-The [composition proof](Modularity.md#composing-a-funded-caller) separates progress from bounds on successful runs. It covers the typed operations behind the trial and the pool's admission checks. The compiler and typed model agreed in 378 comparisons. The next milestone should remove the need to reconstruct the typed example by hand. Keep the distinction between a charged refusal and an execution error throughout elaboration.
+The [composition proof](Modularity.md#composing-a-funded-caller) separates progress from bounds on successful runs. It covers the typed operations behind the trial and the pool's admission checks. The compiler and typed model agreed in 378 comparisons. The typed client supplies the general substitution proof.
+
+## Milestone 18 results
+
+[Elaboration](Modularity.md#what-the-compiler-proves) now carries progress evidence for the code it returns. The [workload audit](../Workloads.lean) counts 52 of 56 owning library functions with a proof for every free-space allowance. The four exceptions open or advance [word walks](../examples/library/word-walk.vlib) and [segmented delta encoders](../examples/library/segmented-delta.vlib). Each opening genuinely needs cells. Each advance releases enough cells to save its new state. These are the positive and negative examples for the next proof.
+
+The [readiness study](../experimental/continuations/README.md) supplied a general theorem and a [pool retry regression](Modularity.md#why-the-rest-of-the-pool-needs-checking). The [economy replay](../experimental/economy/README.md) now distinguishes a linked debit from a published refund guarantee. Existing clauses can express the guarantee. Keep settlement policies isolated and use these concrete obstructions before starting another study.
 
 ## Generalization
 

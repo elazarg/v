@@ -92,8 +92,33 @@ The sequencing proof accounts for resources at the point of reuse. For consecuti
 
 [`State.portable_call`](../V/Pool.lean) applies this to the pool's credit and frame checks. Once the pool has resolved the inputs, include word reads in the funding and dispatch in the body price. The theorem reaches the receipt returned by [the actual execution path](../V/LinearTransfer.lean). Binding the result to names and funding the rest of a pool schedule remain separate obligations. A grant for one exit alone cannot force that exit.
 
+### What the compiler proves
+
+The [ownership checker](../V/LinearChecker.lean) builds a [typed body with a progress proof](../V/LinearElaboration.lean) at each step. [`Function.funded`](../V/LinearAdmission.lean) applies to the actual compiled owning function. When `mayRequireSpace` is false, supplying the inferred grant and frame reservation guarantees a covered receipt at **every** free-space allowance. The compiler carries this proof through both linked and contract calls.
+
+One operation can fail even when every credit request is admitted. [`save`](../V/LinearSaved.lean) needs one free cell and has no refusal exit. The [negative proof](../Workloads/Linear.lean) runs it on an empty buffer with zero free cells and an open gate. If any branch or callee uses `save`, `v check` adds the following line to the owning function's summary.
+
+```text
+  progress may require free cells (save)
+```
+
+This warning is conservative. For instance, [advancing a traversal](../examples/library/word-walk.vlib) first consumes the old cell and then saves its replacement. Its peak is zero extra cells on successful executions. The general progress proof does not yet track the released cell. The usual resource checks and concrete pool preflight still apply.
+
+[Two providers](../tests/saved_words.py) publish identical numeric budgets. One returns immediately, the other saves and consumes a word. Only the latter fails with no free cells. The warning reaches the contract caller even though the inferred prices agree. To substitute under the stronger progress theorem, check both providers for progress as well as conformance to the numeric contract.
+
 ### Evidence from audited reports
 
-The [typed report client](../Workloads/Report.lean) proves substitution at all three call sites for arbitrary responsive providers meeting one interface. The [growing array loan](../V/LinearComposition.lean) has a progress proof for any checked growing array program. The [test](../Workloads/ReportCheck.lean) builds two such adapters from the [trial providers](../trials/08-reports/REPORT.md), checks their declared clauses and compares each typed client with its compiled V counterpart. Two providers, nine pairs of array layouts, three argument vectors and seven free-space budgets give 378 comparisons of data, capacities, receipt accounting and estimates.
+The [typed report client](../Workloads/Report.lean) proves substitution at all three call sites for arbitrary responsive providers meeting one interface. The [test](../Workloads/ReportCheck.lean) takes both providers, their interfaces and the client bodies directly from the compiler, including their progress evidence. It uses the [trial providers](../trials/08-reports/REPORT.md) without inspecting the array helpers. Two providers, nine pairs of array layouts, three argument vectors and seven free-space budgets give 378 comparisons of data, capacities, receipt accounting and estimates.
 
-The proof starts with typed operations. The compiler does not yet produce a progress proof for every source program. The comparisons test the translation on these inputs. General source elaboration, substitution across different port representations and functional equivalence remain open.
+Each compiled body has its own proof. The comparison with the typed client still tests the connection between the source translation and the general substitution theorem. Proving equality of the flows of arbitrary separately elaborated clients, changing port representations and establishing functional equivalence remain open.
+
+### Why the rest of the pool needs checking
+
+The [retry regression](../tests/readiness.py) exchanges two providers that enlarge different arrays. Both preparations request eight credits, spend seven, return one and leave five cells occupied. Their caller has the same checked bounds. The pool then creates a scratch array and asks for two more slots on A.
+
+| Preparation | A capacity | B capacity | Retry while scratch is live | Minimum credits for the whole pool |
+| --- | ---: | ---: | --- | ---: |
+| Enlarge A | 2 | 1 | Refused, A stays `[9]` | 21 |
+| Enlarge B | 1 | 2 | Succeeds, A becomes `[9, 8, 8]` | 24 |
+
+The allocator doubles capacity on growth when that exceeds the requested size. Three free cells let the smaller A grow to three slots. The larger A needs four. Dropping scratch before retry restores success for both at 24 credits. A client needing guaranteed success can rely on [spare capacity](../V/OwnerObservations.lean) on the selected owner. The theorem `reserve_at_any_space_iff` shows exactly which requests succeed for every free-space allowance on an unchanged array.
