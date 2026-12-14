@@ -600,5 +600,6 @@ python3 -B tests/variable_spare.py "$v"
 python3 -B tests/trim.py "$v"
 python3 -B tests/modular.py "$v"
 python3 -B tests/residuals.py "$v"
+python3 -B tests/limited.py "$v"
 
 printf 'CLI smoke tests passed.\n'

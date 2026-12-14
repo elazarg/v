@@ -83,7 +83,7 @@ def LoopRule.apply (rule : LoopRule) (body : Body k r) : Body k r :=
 /-- Normalize once at a declaration boundary to keep repeated calls cheap. -/
 def Routine.normalize (impl : Routine k r) : Routine k r :=
   match impl with
-  | .fixed p => .fixed (p.exportBound p.bound.normalize fun n =>
+  | .fixed p => .fixed (p.reprice p.bound.normalize fun n =>
       Nat.le_of_eq (Cost.eval_normalize _ n).symm)
   | .growing p => .growing (p.reprice p.bound.normalize p.spareBound.normalize
       (fun n => Nat.le_of_eq (Cost.eval_normalize _ n).symm)
@@ -124,8 +124,37 @@ theorem Program.entryPaid (p : Program k r) (b : Buffer) (args : Vector Word k) 
   · exact Nat.le_min.mpr ⟨paid, p.sparePaid b args space (by assumption)⟩
   · exact paid
 
-private def Routine.effect : Routine k r → String
-  | .fixed _ => "length n capacity unchanged"
+/-- Pool preflight and concrete target quotes use the same entry values.
+    A fixed helper prices visits against the initialized length. A growing
+    helper can instead use the guarantee for a spare capacity slot. -/
+def Function.entryCost (f : Function) (len capacity : Nat)
+    (words : Vector Word f.decl.params.length) : Nat :=
+  match f.impl with
+  | .fixed p => p.quote len words
+  | .growing p => p.entryCost len capacity
+
+theorem Function.entryPaid (f : Function) (b : Buffer)
+    (words : Vector Word f.decl.params.length) (space : Nat) :
+    (f.code.run b words space).work ≤ f.entryCost b.data.size b.capacity words := by
+  rcases f with ⟨decl, p | p, visit⟩
+  · exact p.quotePaid b words (by simp)
+  · exact p.entryPaid b words space
+
+theorem Function.entryCost_le (f : Function) (len capacity : Nat)
+    (words : Vector Word f.decl.params.length) :
+    f.entryCost len capacity words ≤ f.code.entryCost len capacity := by
+  rcases f with ⟨decl, p | p, visit⟩
+  · simpa [entryCost, code, Routine.code, Program.entryCost, Program.plain] using p.quote_le len words
+  · exact Nat.le_refl _
+
+private def Routine.effect (names : List String) : Routine k r → String
+  | .fixed p =>
+    let fixed := "length n capacity unchanged"
+    match p.wordBound with
+    | none => fixed
+    | some price =>
+      let sizeName := if names.contains "n" then "n(array)" else "n"
+      s!"{fixed} with_words steps at_most {price.val.prettyWith names sizeName}"
   | .growing p => s!"length n..n+1 may reserve when_spare steps at_most {p.spareBound.pretty}"
 
 def Function.summary (f : Function) : String :=
@@ -134,7 +163,7 @@ def Function.summary (f : Function) : String :=
   let visit := match f.visit with
     | none => ""
     | some v => s!" append only below {f.decl.params[v.index.val]}"
-  s!"{f.decl.name}({String.intercalate ", " params}){result} steps at_most {f.code.bound.pretty} frames {1 + f.code.depth} {f.impl.effect}{visit}"
+  s!"{f.decl.name}({String.intercalate ", " params}){result} steps at_most {f.code.bound.pretty} frames {1 + f.code.depth} {f.impl.effect f.decl.params}{visit}"
 
 private def typeSummary (d : LinearType) : String :=
   if d.publicCases then

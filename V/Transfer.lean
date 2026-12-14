@@ -120,8 +120,8 @@ private def lend {s : Store} {name : String} (owner : Store.Taken s name)
     {b : Buffer} (hb : owner.asset = .buffer b) (f : Borrow.Function)
     (words : Vector Word f.decl.params.length) (space : Nat) : Transfer s :=
   let out := f.code.run b words space
-  loan owner hb f.decl.name [] words.toList (f.code.entryCost b.data.size b.capacity) (1 + f.code.depth)
-    out.result out.after out.work out.scratch out.work (Nat.le_refl _) (f.code.entryPaid b words space)
+  loan owner hb f.decl.name [] words.toList (f.entryCost b.data.size b.capacity words) (1 + f.code.depth)
+    out.result out.after out.work out.scratch out.work (Nat.le_refl _) (f.entryPaid b words space)
 
 /-- All source loans come from the residual store, where the destination
     name is provably absent. A source may be read more than once. -/
@@ -156,7 +156,7 @@ private def invoke (table : Borrow.Table) (s : Store) (space : Nat) (fn name : S
   | .buffer b =>
     -- The exact refund requires evaluating the body. Check its advertised
     -- reservation first, even when the actual path might return immediately.
-    preflight (1 + f.code.entryCost b.data.size b.capacity) (1 + f.code.depth)
+    preflight (1 + f.entryCost b.data.size b.capacity words) (1 + f.code.depth)
     return lend owner h f words space
   | _ => throw s!"'{name}' is not an array"
 
@@ -369,7 +369,8 @@ theorem invoke_resources {env : List Entry} {s : Store} {fn name : String}
       (words : Vector Word f.decl.params.length),
       let out := f.code.run b words space
       Borrow.resolve table fn args = .ok ⟨f, words⟩ ∧ owner.asset = .buffer b ∧
-      t.need = 1 + f.code.entryCost b.data.size b.capacity ∧ t.give = f.code.entryCost b.data.size b.capacity - out.work ∧
+      t.need = 1 + f.entryCost b.data.size b.capacity words ∧
+      t.give = f.entryCost b.data.size b.capacity words - out.work ∧
       t.work = 1 + out.work ∧ t.full = out.full ∧ t.result = out.result.word? ∧
       t.frames = 1 + f.code.depth ∧ 1 + out.peak.val ≤ t.frames ∧
       (t.full = false → t.after.live = (name, .buffer out.after) :: owner.rest.live) := by
@@ -383,16 +384,16 @@ theorem invoke_resources {env : List Entry} {s : Store} {fn name : String}
       simp only [quote, invoke, Bind.bind, Except.bind, hr, ht] at h
       split at h
       · rename_i b hb
-        cases hp : preflight (1 + f.code.entryCost b.data.size b.capacity) (1 + f.code.depth) <;>
+        cases hp : preflight (1 + f.entryCost b.data.size b.capacity words) (1 + f.code.depth) <;>
           simp only [hp] at h
         · contradiction
         cases Except.ok.inj h
         let out := f.code.run b words space
         refine ⟨Nat.le_add_right _ _, ?_, rfl, ?_, owner, b, f, words, rfl, hb, rfl, rfl, rfl, rfl,
           rfl, rfl, Nat.add_le_add_left (Nat.le_of_lt_succ out.peak.isLt) _, ?_⟩
-        · have paid := f.code.entryPaid b words space
-          change 1 + f.code.entryCost b.data.size b.capacity =
-            1 + out.work + (f.code.entryCost b.data.size b.capacity - out.work)
+        · have paid := f.entryPaid b words space
+          change 1 + f.entryCost b.data.size b.capacity words =
+            1 + out.work + (f.entryCost b.data.size b.capacity words - out.work)
           unfold out
           omega
         · intro full

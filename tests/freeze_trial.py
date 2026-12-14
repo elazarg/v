@@ -43,6 +43,7 @@ REQUIRED = {
     "tests/trim.py",
     "tests/modular.py",
     "tests/residuals.py",
+    "tests/limited.py",
     "tests/selection_baseline.py",
     "README.md",
     "docs/Resources.md",

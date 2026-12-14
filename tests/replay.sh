@@ -57,3 +57,6 @@ printf 'Intake contract proofs and provider-specific receipts matched.\n'
 python3 -B trials/07-intake/development/residuals.py "$v" >"$scratch/intake-residuals.json"
 diff -u trials/07-intake/development/residuals.json "$scratch/intake-residuals.json"
 printf 'Intake net debit and growth comparisons reproduced.\n'
+python3 -B trials/07-intake/development/limited.py "$v" >"$scratch/intake-limited.json"
+diff -u trials/07-intake/development/limited.json "$scratch/intake-limited.json"
+printf 'Limited intake scans and admission boundaries reproduced.\n'

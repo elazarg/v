@@ -7,7 +7,7 @@ namespace V
 def ArrayStmt.calls : ArrayStmt → List String
   | .call fn .. | .tryCall fn .. | .forward fn .. | .prefixes _ _ _ fn => [fn]
   | .ifLength _ _ below full => below.flatMap ArrayStmt.calls ++ full.flatMap ArrayStmt.calls
-  | .each _ _ body _ | .drain _ _ _ _ _ _ body => body.flatMap ArrayStmt.calls
+  | .each _ _ body _ _ | .drain _ _ _ _ _ _ body => body.flatMap ArrayStmt.calls
   | .guardEq .. | .reserve .. | .mac .. | .push .. | .set .. | .emit .. | .ret ..
   | .commit .. | .partition .. | .indexed .. | .descend .. | .ascend .. | .atIndex .. => []
 

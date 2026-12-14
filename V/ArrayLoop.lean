@@ -104,40 +104,89 @@ private def visit (b : Body k r) (p : Pass k n r) (i : Fin n) : Pass k n r :=
   let out := b.run ⟨p.data[i], p.args⟩
   ⟨p.data.set i.val out.word i.isLt, out.args, out.returned, p.work + 1 + out.work⟩
 
-/-- Both orders count down the same remaining visits. Reverse traversal
-    selects the last remaining slot without reversing or copying the data. -/
-private def cursor (reverse : Bool) (n left : Nat) (h : left + 1 ≤ n) : Fin n :=
-  if reverse then ⟨left, by omega⟩ else ⟨n - (left + 1), by omega⟩
+/-- Measure the offset from the chosen end of the whole vector, even if
+    only a few elements will be visited. -/
+private def cursor (reverse : Bool) (n offset : Nat) (h : offset < n) : Fin n :=
+  if reverse then ⟨n - (offset + 1), by omega⟩ else ⟨offset, h⟩
 
 /-- Each step has a proof that the cursor is within the initialized prefix.
     A return halts the entire function, preserving all earlier writes. -/
-private def go (reverse : Bool) (b : Body k r) (p : Pass k n r) : (left : Nat) → left ≤ n → Pass k n r
+private def go (reverse : Bool) (b : Body k r) (p : Pass k n r) (offset : Nat) :
+    (left : Nat) → offset + left ≤ n → Pass k n r
   | 0, _ => p
   | left + 1, h =>
     if p.returned.isSome then p
-    else go reverse b (visit b p (cursor reverse n left h)) left (by omega)
+    else go reverse b (visit b p (cursor reverse n offset (by omega))) (offset + 1) left (by omega)
 
-private theorem go_safe (reverse : Bool) (b : Body k r) (p : Pass k n r) (left : Nat) (h : left ≤ n) :
-    (go reverse b p left h).work ≤ p.work + left * (1 + b.limit) := by
-  induction left generalizing p with
+private theorem go_safe (reverse : Bool) (b : Body k r) (p : Pass k n r)
+    (offset left : Nat) (h : offset + left ≤ n) :
+    (go reverse b p offset left h).work ≤ p.work + left * (1 + b.limit) := by
+  induction left generalizing p offset with
   | zero => simp [go]
   | succ left ih =>
     rw [go, Nat.succ_mul]
     split
     · omega
-    · apply Nat.le_trans (ih _ _)
-      let i := cursor reverse n left h
+    · apply Nat.le_trans (ih _ _ _)
+      let i := cursor reverse n offset (by omega)
       have := b.safe ⟨p.data[i], p.args⟩
       change p.work + 1 + (b.run ⟨p.data[i], p.args⟩).work + _ ≤ _
       omega
 
+private def scanCount (b : Body k r) (data : Vector Word n) (args : Vector Word k)
+    (reverse : Bool) (count : Nat) (h : count ≤ n) :
+    {p : Pass k n r // p.work ≤ 1 + count * (1 + b.limit)} :=
+  let p : Pass k n r := { data, args }
+  ⟨go reverse b p 0 count (by omega), go_safe reverse b p 0 count _⟩
+
 def scan (b : Body k r) (data : Vector Word n) (args : Vector Word k) (reverse : Bool) :
     {p : Pass k n r // p.work ≤ 1 + n * (1 + b.limit)} :=
-  let p : Pass k n r := { data, args }
-  ⟨go reverse b p n (Nat.le_refl _), go_safe reverse b p n _⟩
+  b.scanCount data args reverse n (Nat.le_refl _)
 
-private theorem go_returned (reverse : Bool) (b : Body k r) (p : Pass k n r) (left : Nat) (h : left ≤ n)
-    (done : p.returned.isSome = true) : go reverse b p left h = p := by
+/-- The caller evaluates and pays for the limit once before entry.
+    Updates to the arguments during the pass cannot change the count. -/
+def scanUpTo (b : Body k r) (data : Vector Word n) (args : Vector Word k)
+    (reverse : Bool) (limit : Nat) :
+    {p : Pass k n r // p.work ≤ 1 + min n limit * (1 + b.limit)} :=
+  b.scanCount data args reverse (min n limit) (Nat.min_le_left _ _)
+
+theorem scanUpTo_eq_scan (b : Body k r) (data : Vector Word n) (args : Vector Word k)
+    (reverse : Bool) (limit : Nat) (h : n ≤ limit) :
+    (b.scanUpTo data args reverse limit).val = (b.scan data args reverse).val := by
+  simp only [scanUpTo, scan, scanCount]
+  congr 1
+  exact Nat.min_eq_left h
+
+theorem scanUpTo_zero (b : Body k r) (data : Vector Word n) (args : Vector Word k)
+    (reverse : Bool) : (b.scanUpTo data args reverse 0).val = { data, args } := by
+  simp [scanUpTo, scanCount, go]
+
+private theorem go_unchanged (reverse : Bool) (b : Body k r) (p : Pass k n r)
+    (offset left : Nat) (h : offset + left ≤ n) (i : Nat) (hi : i < n)
+    (outside : if reverse then i + (offset + left) < n else offset + left ≤ i) :
+    (go reverse b p offset left h).data[i] = p.data[i] := by
+  induction left generalizing p offset with
+  | zero => rfl
+  | succ left ih =>
+    rw [go]
+    split
+    · rfl
+    · rw [ih _ _ _ (by rwa [Nat.add_right_comm offset 1, Nat.add_assoc])]
+      refine Vector.getElem_set_ne (Fin.isLt _) hi ?_
+      cases reverse <;> simp [cursor] at outside ⊢ <;> omega
+
+/-- A forward pass leaves the rest of the array untouched. A reverse
+    pass has the same guarantee measured from the other end. -/
+theorem scanUpTo_unchanged (b : Body k r) (data : Vector Word n) (args : Vector Word k)
+    (reverse : Bool) (limit i : Nat) (hi : i < n)
+    (outside : if reverse then i + limit < n else limit ≤ i) :
+    (b.scanUpTo data args reverse limit).val.data[i] = data[i] := by
+  apply go_unchanged
+  cases reverse <;> simp at outside ⊢ <;> omega
+
+private theorem go_returned (reverse : Bool) (b : Body k r) (p : Pass k n r)
+    (offset left : Nat) (h : offset + left ≤ n)
+    (done : p.returned.isSome = true) : go reverse b p offset left h = p := by
   cases left <;> simp [go, done]
 
 /-- If every path through the loop body returns, the continuation runs
@@ -161,13 +210,13 @@ theorem scan_cost (b : Body k r) (data : Vector Word n) (args : Vector Word k) (
       omega
     | succ n =>
       let start : Pass k (n+1) r := { data, args }
-      let i := cursor reverse (n+1) n (Nat.le_refl _)
+      let i := cursor reverse (n+1) 0 (by omega)
       let next := visit b start i
       have done : next.returned.isSome = true := b.returns stops _
       have eq : p = next := by
-        change go reverse b start (n+1) (Nat.le_refl _) = next
+        change go reverse b start 0 (n+1) (by omega) = next
         rw [go, ite_eq_right (by simp [start])]
-        exact go_returned reverse b next n _ done
+        exact go_returned reverse b next 1 n _ done
       rw [eq]
       constructor
       · have safe := b.safe ⟨data[i], args⟩

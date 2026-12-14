@@ -38,16 +38,19 @@ def poly (base slope square : Nat) : Time k :=
     (poly base slope square).eval c xs = base + slope * c + square * c * c := by
   cases square <;> simp [poly, eval, Terms.eval, Atom.eval]
 
-def pretty (p : Time k) (names : List String) : String :=
-  if p.terms.isEmpty then p.linear.pretty names
+def prettyWith (p : Time k) (names : List String) (sizeName : String) : String :=
+  if p.terms.isEmpty then p.linear.prettyWith names sizeName
   else
     let name := fun a => match (a : Atom k) with
-      | .capacity => if names.contains "capacity" then "capacity(owner)" else "capacity"
+      | .capacity => sizeName
       | .param i => names[i.val]?.getD "?"
     let products := p.terms.map fun ((x, y), n) =>
       (if n == 1 then "" else s!"{n}*") ++ s!"{name x}*{name y}"
-    let rest := p.linear.pretty names
+    let rest := p.linear.prettyWith names sizeName
     String.intercalate " + " (products ++ if rest == "0" then [] else [rest])
+
+def pretty (p : Time k) (names : List String) : String :=
+  p.prettyWith names (if names.contains "capacity" then "capacity(owner)" else "capacity")
 
 end Time
 end V.Linear

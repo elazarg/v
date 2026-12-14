@@ -132,7 +132,7 @@ All example libraries are development workloads. The [evaluation protocol](docs/
 * [Latency review](trials/04-latency/REPORT.md) passed all 18 held-out cases with each provider. The [submitted V client](trials/04-latency/attempt/review.v.in) computes the rank, uses the public selector and returns every qualifying index in acquisition order, including ties. A separate 109-case sweep passed with both providers.
 * [Sensor clipping](trials/05-clipping/REPORT.md) passed all 22 hidden cases and 260 additional cases with each provider. It used both selectors to clip a window and found the earliest longest run of changed readings.
 * [Resumable telemetry](trials/06-telemetry/REPORT.md) tested a new library behind an opaque owner. Both submissions returned all 20 arrays correctly and released all resources. **Neither met the full specification.** One reread consumed readings. The other scanned during close and exceeded its grant in 15 cases. A later [development replay](trials/06-telemetry/private/README.md) keeps two private words and exercises all 238 prefixes with the original input layout.
-* [Offline parcel intake](trials/07-intake/REPORT.md) staged all 22 initial batches correctly with either provider. Only 3/23 complete scenarios passed. An owning function could find a provisional record but could not remove it in place. The [development replay](trials/07-intake/development/README.md) now passes 23/23 with each provider using [suffix removal](examples/library/rollback.vlib), [projected loans and reverse scans](examples/library/backfill.vlib). The grant for a conditional scan still depends on the entire queue length.
+* [Offline parcel intake](trials/07-intake/REPORT.md) staged all 22 initial batches correctly with either provider. Only 3/23 complete scenarios passed. An owning function could find a provisional record but could not remove it in place. The [development replay](trials/07-intake/development/README.md) now passes 23/23 with each provider using [suffix removal](examples/library/rollback.vlib), [projected loans and reverse scans](examples/library/backfill.vlib). Using a [visit limit](trials/07-intake/development/README.md#limiting-the-numbering-scan) reduced the direct grant for finishing five tickets after 1,025 words from 15,508 to 123.
 
 A separate [settlement experiment](docs/Ownership.md#settlement-and-the-next-request) shows why a caller may need a guarantee about a particular owner. Two executions finish with the same data and resource totals. Only one can repeat a reservation on the first array. An [owning library](examples/library/spare-retry.vlib) can publish `on Kept spare first >= 3;` in its proof block to identify the array that can retry. The [client](examples/library/spare-retry.v) exercises both acquisition orders with zero free cells. See [spare capacity on a public exit](docs/Ownership.md#spare-capacity-on-a-public-exit).
 
@@ -211,6 +211,18 @@ fn bisect_left(mut array sorted_words, word key) returns word steps at_most 4*bi
 ```
 
 `partition` finds the first false index when the predicate holds on a prefix. The caller is responsible for that ordering. Lean proves that every access is in bounds for any input. `bits(n)` is the bit length of `n`, with `bits(0) = 1`. The maximum search reservation at length 47 is 30 steps. [Search library](examples/library/search.vlib) · [Proof and charges](docs/Design.md#binary-partition-search)
+
+### Limit the work of a scan
+
+```v
+fn clearRecent(mut array log, word count) steps infer {
+  for event in reverse log limit count {
+    set event = 0;
+  }
+}
+```
+
+The loop reads `count` once and visits up to that many initialized words from the end. Omit `reverse` for the front. Both estimates, `3*n + 2` and `3*count + 2`, are proved. At a concrete call the checker takes the smaller. The [alert library](examples/library/window.vlib) uses the same [rule](docs/Resources.md#limiting-a-scan) to publish a two-pass grant independent of array length.
 
 ### Quote a call before executing it
 

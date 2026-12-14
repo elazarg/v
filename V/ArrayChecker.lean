@@ -1,4 +1,5 @@
-import V.Local
+import V.Limited
+import V.ArrayFrame
 import V.IndexChecker
 import V.LinearChecker
 import V.OwnerPattern
@@ -91,10 +92,10 @@ private def forwardCall (fs : Table) (f : ArrayFn) (r : Bool) (name array : Stri
     (args : List Expr) : Except String (Routine f.params.length r) := do
   checkArray f array
   let g ← target fs name
-  let (cost, pass) ← arguments (param f) g args
+  let input ← prepareCall f g.decl args
   if same : g.decl.returnsWord = r then
     let callee : Routine g.decl.params.length r := same ▸ g.impl
-    return callee.forward cost pass fs.dispatch
+    return callee.forwardFrame input fs.dispatch
   if r then throw s!"'{name}' does not return a word"
   throw s!"'{name}' returns a word, bind it with 'into' or use 'return call'"
 
@@ -150,12 +151,15 @@ private def compileTail (rule : LoopRule) (fs : Table) (f : ArrayFn) (room r : B
     let index ← wordIndex f dest
     let predicate ← formula (loopWord f item) test
     return .partition index predicate.read predicate.cost (← compileTail rule fs f room r rest)
-  | .each item array body reverse :: rest => do
+  | .each item array body reverse limit :: rest => do
     checkArray f array
     if item == f.array || f.params.contains item then
       throw s!"loop item '{item}' shadows a parameter"
     let body ← compileBody f item r body
-    return .each (rule.apply body) (← compileTail rule fs f room r rest) reverse
+    let tail ← compileTail rule fs f room r rest
+    match limit with
+    | none => return .each (rule.apply body) tail reverse
+    | some arg => return .limited body tail reverse (← Linear.Operand.compile f.params arg)
   | .set name expr :: rest => do
     let i ← wordIndex f name
     let v ← formula (param f) expr
@@ -222,28 +226,6 @@ private def compileProgram (rule : LoopRule) (fs : Table) (f : ArrayFn) (r : Boo
     forwardCall fs f r name array args
   | stmts => return .fixed (← compileTail rule fs f false r stmts)
 
-/-- Private words extend the frame in declaration order. Initializers
-    close over only earlier slots. A call always prepares a fresh frame. -/
-private structure Init (k : Nat) where
-  names : List String
-  cost : Nat
-  run : Vector Word k → Vector Word names.length
-
-private def prepareLocals (f : ArrayFn) : Except String (Init f.params.length) := do
-  unless (f.array :: f.inputs ++ f.params).Nodup do
-    throw "array and word parameter names must be distinct"
-  let mut env : Init f.params.length := ⟨f.params, 0, id⟩
-  for (name, expr) in f.locals do
-    let root := (name.splitOn ".").headD name
-    if (f.array :: f.inputs ++ f.params).contains root || env.names.contains name then
-      throw s!"local '{name}' shadows an existing binding"
-    let v ← formula (param { f with params := env.names }) expr
-    let prior := env
-    env := ⟨prior.names ++ [name], prior.cost + v.cost + 1, fun args =>
-      let words := prior.run args
-      ⟨words.toArray.push (v.read words), by simp⟩⟩
-  return env
-
 /-- A library can declare its own visit by branching on destination length.
     The call in the full arm must preserve length and cannot refuse. -/
 private def visitArm (fs : Table) (f : ArrayFn) (body : List ArrayStmt) :
@@ -272,7 +254,7 @@ private def compileRoutine (fs : Table) (f : ArrayFn) (rule : Option LoopRule :=
   let scope := { f with params := init.names }
   let build := fun rule => do
     let core ← compileProgram rule fs scope f.returnsWord f.body
-    return core.init init.cost init.run
+    return core.init init.frame
   let impl ← match f.budget, rule with
     | none, some rule => do pure (← build rule).normalize
     | _, _ => Routine.choose build f.budget
@@ -328,8 +310,9 @@ private def compileScans (f : ArrayFn) :
     let expr ← formula (param f) value
     let (later, exit) ← compileScans f rest
     return (.emit expr.read expr.cost later, exit)
-  | .each _ _ _ true :: _ => .error "reverse requires a single mutable array"
-  | .each item array body false :: rest => do
+  | .each _ _ _ _ (some _) :: _ => .error "limit requires a single mutable array"
+  | .each _ _ _ true none :: _ => .error "reverse requires a single mutable array"
+  | .each item array body false none :: rest => do
     checkScan f item array
     let step ← compileSteps f item body
     let (later, exit) ← compileScans f rest
@@ -384,15 +367,15 @@ private def compileStreamCore (fs : Table) (f : ArrayFn) : Except String StreamF
     if let [.commit array fields] := rest then
       checkArray f array
       if void : f.returnsWord = false then
-        return ← Cursor.commit f void init.cost init.run prefer pred.cost step
+        return ← Cursor.commit f void init.frame.cost init.frame.run prefer pred.cost step
           (← fields.mapM (formula (param scope)))
       else throw "a committing cursor cannot return a word"
     let ret ← match rest with
       | [] => implicitExit f.returnsWord
       | [.ret value] => compileExit (param scope) f.returnsWord value
       | _ => throw "a cursor loop must end the stream or be followed by a return or commit"
-    Cursor.make f init.cost init.run prefer pred.cost step ret
-  | .each item src [.ifLength dst limit left right] false :: rest =>
+    Cursor.make f init.frame.cost init.frame.run prefer pred.cost step ret
+  | .each item src [.ifLength dst limit left right] false none :: rest =>
     checkScan scope item src
     checkArray f dst
     unless f.inputs == [src] do throw "a bounded batch requires a single read-only input"
@@ -402,18 +385,18 @@ private def compileStreamCore (fs : Table) (f : ArrayFn) : Except String StreamF
       | throw "the full branch must preserve length and cannot reserve"
     if void : f.returnsWord = false then
       let prepare := fun args =>
-        let frame := init.run args
+        let frame := init.frame.run args
         fun word => frame.push word
       withBatchFinish fs f rest fun budget =>
         match below with
         | .growing p => Batch.makeCapped { f with budget } void
-            (.branches index p.prepared full prepare) init.cost
+            (.branches index p.prepared full prepare) init.frame.cost
         | .fixed p =>
-          Batch.make { f with budget } void (Batch.chooseFixed p full) init.cost 0 0
+          Batch.make { f with budget } void (Batch.chooseFixed p full) init.frame.cost 0 0
             (fun args x => (prepare args x).push (args.get index))
     else throw "a batch loop cannot return a word"
-  | .each item src [.call name dst args none] false :: rest
-  | .each item src [.tryCall name dst args none] false :: rest =>
+  | .each item src [.call name dst args none] false none :: rest
+  | .each item src [.tryCall name dst args none] false none :: rest =>
     checkScan scope item src
     checkArray f dst
     unless f.inputs == [src] do throw "a batch call requires a single read-only input"
@@ -423,7 +406,7 @@ private def compileStreamCore (fs : Table) (f : ArrayFn) : Except String StreamF
       if child : g.decl.returnsWord = false then
         let callee : Routine g.decl.params.length false := child ▸ g.impl
         let prepare := fun vars =>
-          let frame := init.run vars
+          let frame := init.frame.run vars
           fun x => pass ⟨x, frame⟩
         -- An input item, local or computed limit may vary between visits.
         -- Only a bare incoming word names a stable public growth limit.
@@ -432,16 +415,16 @@ private def compileStreamCore (fs : Table) (f : ArrayFn) : Except String StreamF
             if let .ok i := wordIndex f limit then
               let policy ← v.policy i fs.dispatch cost prepare g.decl.budget
               return ← withBatchFinish fs f rest fun budget =>
-                Batch.makeCapped { f with budget } void policy init.cost
+                Batch.makeCapped { f with budget } void policy init.frame.cost
         withBatchFinish fs f rest fun budget =>
           match callee with
-          | .fixed p => Batch.make { f with budget } void p init.cost fs.dispatch cost prepare
-          | .growing p => Batch.make { f with budget } void p.prepared init.cost fs.dispatch cost prepare
+          | .fixed p => Batch.make { f with budget } void p init.frame.cost fs.dispatch cost prepare
+          | .growing p => Batch.make { f with budget } void p.prepared init.frame.cost fs.dispatch cost prepare
       else throw "a batch call requires a void helper"
     else throw "a batch loop cannot return a word"
   | _ =>
     let (body, ret) ← compileScans scope f.body
-    StreamFn.make f init.cost init.run body ret
+    StreamFn.make f init.frame.cost init.frame.run body ret
 
 /-- A parameter guard can be priced before borrowing any elements. The
     selected path pays for local initialization exactly once. -/
@@ -454,12 +437,12 @@ private def compileStream (fs : Table) (f : ArrayFn) : Except String StreamFn :=
     let scope := { tail.decl with params := init.names }
     let ret ← compileExit (param scope) tail.decl.returnsWord result
     tail.guard stmt f.budget index (← wordLiteral literal)
-      ⟨init.cost + ret.cost, fun args => ret.read (init.run args)⟩
+      ⟨init.frame.cost + ret.cost, fun args => ret.read (init.frame.run args)⟩
   | _ => compileStreamCore fs f
 termination_by f.body.length
 decreasing_by simp [_h]
 
-private def wordArgs (f : ArrayFn) (args : List Nat) :
+def wordArgs (f : ArrayFn) (args : List Nat) :
     Except String (Vector Word f.params.length) := do
   let words ← args.mapM wordLiteral
   if h : words.toArray.size = f.params.length then

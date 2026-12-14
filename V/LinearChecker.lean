@@ -126,6 +126,22 @@ private def loanOperands (params : List String) (name : String) (args : List Own
 private def priceLoan (k : Nat) (name : String) (c : Cost) :=
   (loanPrice k c).mapError fun msg => s!"borrowing '{name}': {msg}"
 
+/-- Symbolic flow carries a single debit expression. Prefer the estimate
+    with less dependence on the array length. Concrete gates can use both. -/
+private def priceFixed (name : String) (p : Borrow.Tail j false r) (args : Vector (Operand k) j) :
+    Except String {cost : Time k // ∀ n xs, p.quote n (args.map (Operand.read xs)) ≤ cost.eval n xs} := do
+  let ⟨general, paid⟩ ← priceLoan k name p.bound
+  match h : p.wordBound with
+  | none => pure ()
+  | some candidate =>
+    let other := candidate.val.pass args
+    if other.linear.cap < general.linear.cap then
+      return ⟨other, fun n xs => by
+        simp only [other, Time.eval_pass, Borrow.Tail.quote]
+        rw [h]
+        exact Nat.min_le_right _ _⟩
+  return ⟨general, fun n xs => Nat.le_trans (p.quote_le n _) (paid n xs)⟩
+
 /-- Array bodies are linked first. This one-way dependency lets a loan
     call a local helper without allowing a callback into an owned context. -/
 private def loan (arrays : Borrow.Table) (a : Port) (params : List String) (name : String)
@@ -137,7 +153,7 @@ private def loan (arrays : Borrow.Table) (a : Port) (params : List String) (name
     let words ← operands g.decl.params.length
     let .fixed p := g.impl
       | throw s!"borrow requires a fixed-length array helper, '{name}' may grow"
-    let ⟨price, sound⟩ ← priceFor p.bound
+    let ⟨price, sound⟩ ← priceFixed name p words
     return ⟨.array, eq.symm ▸ Code.borrowFixed p words price sound⟩
   let some g := arrays.streams.find? (·.decl.name == name)
     | throw s!"unknown array function '{name}'"
@@ -284,7 +300,7 @@ private def compileBlock (arrays : Borrow.Table) (ts : Types) (fs : List Functio
         if returns : g.decl.returnsWord = true then pure (returns ▸ p)
         else throw s!"borrow into requires 'returns word', '{name}' does not return a word"
       let words ← loanOperands f.params name args g.decl.params.length
-      let ⟨price, sound⟩ ← priceLoan f.params.length name p.bound
+      let ⟨price, sound⟩ ← priceFixed name p words
       let inner := f.bind dest true
       let ⟨b, code⟩ ← compileBlock arrays ts fs inner a tail
       return ⟨b, ← Code.borrowFocusedInto path p words price sound code⟩

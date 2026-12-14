@@ -151,10 +151,12 @@ def pass (a : Form j) (args : Vector (Operand k) j) : Form k :=
 private def term (n : Nat) (name : String) : List String :=
   if n == 0 then [] else [if n == 1 then name else s!"{n}*{name}"]
 
-def pretty (a : Form k) (names : List String) : String :=
-  let capName := if names.contains "capacity" then "capacity(owner)" else "capacity"
+def prettyWith (a : Form k) (names : List String) (capName : String) : String :=
   let vars := term a.cap capName ++ (a.weights.toList.zip names).flatMap fun (n, x) => term n x
   String.intercalate " + " (vars ++ if vars.isEmpty || a.base != 0 then [toString a.base] else [])
+
+def pretty (a : Form k) (names : List String) : String :=
+  a.prettyWith names (if names.contains "capacity" then "capacity(owner)" else "capacity")
 
 def dominated (a b : Form k) : Bool :=
   decide (a.base ≤ b.base) && decide (a.cap ≤ b.cap) &&

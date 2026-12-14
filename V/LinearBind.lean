@@ -5,32 +5,7 @@ open Owned
 
 variable {k : Nat} {A B : Type} [Footprint A] [Footprint B] [Tagged A] [Tagged B]
 
-/- All price coefficients are nonnegative, including those of products.
-   Consequently a pointwise increase of the word arguments can only raise
-   a price. This need not preserve an edge's logical conditions. -/
-private def WordsLE (xs ys : Vector Word k) : Prop :=
-  ∀ i : Fin k, xs[i.val].val ≤ ys[i.val].val
-
 variable {xs ys : Vector Word k}
-
-private theorem Form.monoWords (f : Form k) (c : Nat) (h : WordsLE xs ys) :
-    f.eval c xs ≤ f.eval c ys := by
-  apply Nat.add_le_add_left
-  induction List.finRange k with
-  | nil => exact Nat.le_refl _
-  | cons i _ ih => exact Nat.add_le_add (Nat.mul_le_mul_left _ (h i)) ih
-
-private theorem Time.monoWords (p : Time k) (c : Nat) (h : WordsLE xs ys) :
-    p.eval c xs ≤ p.eval c ys := by
-  have atom (a : Atom k) : a.eval c xs ≤ a.eval c ys := by
-    cases a with
-    | capacity => exact Nat.le_refl _
-    | param i => exact h i
-  apply Nat.add_le_add (p.linear.monoWords c h)
-  induction p.terms with
-  | nil => exact Nat.le_refl _
-  | cons t _ ih =>
-    exact Nat.add_le_add (Nat.mul_le_mul (Nat.mul_le_mul_left _ (atom t.1.1)) (atom t.1.2)) ih
 
 private theorem Upper.monoWords (u : Upper k) (c : Nat) (h : WordsLE xs ys) :
     u.eval c xs ≤ u.eval c ys := by

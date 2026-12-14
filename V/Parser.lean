@@ -950,9 +950,14 @@ mutual
         let (body, rest) ← parseArrayFnBody rest []
         return (.drain item array y right predicate chosen body, rest)
       | _ =>
+        let (limit, rest) ← match rest with
+          | ⟨.word "limit", _⟩ :: tail => do
+            let (arg, tail) ← parseOwnArg tail
+            pure (some arg, tail)
+          | _ => pure (none, rest)
         let rest ← expect (.symbol '{') rest
         let (body, rest) ← parseArrayFnBody rest []
-        return (.each item array body reverse, rest)
+        return (.each item array body reverse limit, rest)
     | ⟨.word "partition", _⟩ :: rest =>
       let (item, rest) ← parseName rest "an item name"
       let rest ← expect (.word "in") rest

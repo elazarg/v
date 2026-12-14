@@ -84,3 +84,32 @@ Reducing the allowed growth shrinks the capacity used to price later operations.
 Finish has a tighter estimate here than either linked implementation. The checker [merges wide flows](../../../V/LinearFlow.lean) above 16 paths or terms. Inspecting the flows showed six paths in `intakeFinishStaged` under the public contract, compared with eleven for linked direct calls and ten for linked tickets. The two uses of that helper and the empty branch fit in 13 paths under the public contract. Each linked `finishBatch` ended up with just two paths and a single grant term. Staging still benefits from linked analysis. At these inputs the linked direct and ticket grants for staging are 159 and 171 respectively.
 
 Reproduce with `python3 -B trials/07-intake/development/residuals.py .lake/build/bin/v`. These comparisons use temporary copies of the development client and providers. The frozen task and submission are unchanged.
+
+## Limiting the numbering scan
+
+The [visit-limit replay](limited.py) changes only the numbering loop in temporary copies. It replaces two conditional returns with a limit read at loop entry. The body still decrements the remaining count to compute ticket numbers.
+
+```v
+fn intakeNumberTickets(mut array queue, word parcel, word count) steps infer {
+  let remaining = count;
+  for ticket in reverse queue limit count {
+    set ticket = (parcel + remaining - 1) % 2147483648;
+    set remaining = remaining - 1;
+  }
+}
+```
+
+The helper has two verified ceilings, `13*n + 4` and `13*count + 4`. The runtime gate uses the smaller. Across 23 cases, all 49 prefixes per provider still pass the same oracle and agree with the original development run on ownership, storage, cleanup and peak cells. The credit receipts change because the loop no longer checks a separate exit condition on every visit. The [results](limited.json) include the one-ticket, empty and cleanup cases too.
+
+| Five tickets in place | Original grant | Original work | Limited grant | Limited work |
+| --- | ---: | ---: | ---: | ---: |
+| Direct after 17 words | 388 | 129 | 123 | 123 |
+| Direct after 1,025 words | 15,508 | 129 | 123 | 123 |
+| Tickets after 17 words | 394 | 135 | 129 | 129 |
+| Tickets after 1,025 words | 15,514 | 135 | 129 | 129 |
+
+These rows measure `finishBatch` alone. Both queues have space for all five new words. The funding probe supplies two later credits for the final drops to isolate the finish gate. At 1,025 words, the direct pool still needs an opening draw of 3,241 for setup, staging and finishing. With one fewer it reaches the finish gate with 122 available and is rejected. The original client is rejected even with 3,241.
+
+**The static contract still covers other paths.** Growth, copying and deferral can depend on capacity. At capacity eight and actual five the linked finish grants are 298 for direct and 307 for tickets. Combining the limited scan with [both public promises](#credit-and-storage-after-return) gives both providers the same two-term grant, `max(capacity + 15*actual + 71, 15*capacity + 112)`, which evaluates to 232. This final comparison checks the formulas. The prefix and funding probes above use linked calls.
+
+Reproduce with `python3 -B trials/07-intake/development/limited.py .lake/build/bin/v`. This is a development replay of a known task.

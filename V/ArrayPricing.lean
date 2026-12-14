@@ -40,20 +40,16 @@ def Price.quote (p : Price) (len capacity : Nat) (readers : List Nat)
     | .stream f => f.decl.inputs.length
   if readers.length != arity then
     throw s!"'{p.name}' expects {arity} input lengths, got {readers.length}"
-  let args ← match words with
-    | none => pure []
-    | some values => do
-      let count := match p.implementation with
-        | .array f => f.decl.params.length
-        | .stream f => f.decl.params.length
-      if count != values.length then
-        throw s!"'{p.name}' expects {count} word arguments, got {values.length}"
-      values.mapM fun value => do
-        let some word := Word.ofNat? value | throw s!"word literal {value} exceeds 4294967295"
-        return word
   match p.implementation with
-  | .array f => return f.code.entryCost len capacity
-  | .stream f => return f.plan.atLengths len capacity readers args
+  | .array f =>
+    -- A parameterless helper already has a complete argument list.
+    if words.isNone && !f.decl.params.isEmpty then return f.code.entryCost len capacity
+    return f.entryCost len capacity (← Borrow.wordArgs f.decl (words.getD []))
+  | .stream f =>
+    let args ← match words with
+      | none => pure []
+      | some values => Vector.toList <$> Borrow.wordArgs f.decl values
+    return f.plan.atLengths len capacity readers args
 
 private def find (table : Borrow.Table) (name : String) (inlineCalls : Bool)
     (allVisits : Bool := false) : Except String Price := do

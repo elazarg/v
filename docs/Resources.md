@@ -106,6 +106,41 @@ fn latestReading(mut array reference, word fallback) returns word steps infer {
 
 The [checker](../V/ArrayChecker.lean) infers four body steps here at any length. In [the intake replay](../trials/07-intake/development/README.md), a conditional return ends the scan after exactly the new tickets. The body grant still covers a full scan. Actual work can be much smaller than the liquid funding needed at entry.
 
+### Limiting a scan
+
+A single mutable array supports a visit limit in either direction. The [alert library](../examples/library/window.vlib) checks the first `count` records and can acknowledge just the three newest.
+
+```v
+fn countOpeningAlerts(mut array log, word count) returns word steps infer {
+  let alerts = 0;
+  for event in log limit count {
+    set alerts = alerts + (event == 1);
+  }
+  return alerts;
+}
+
+fn acknowledgeRecentAlerts(mut array log) steps infer {
+  for event in reverse log limit 3 {
+    set event = select(event == 1, 2, event);
+  }
+}
+```
+
+The limit is a word literal, parameter or local. The loop reads it once at entry. The first visit is at the same end as an ordinary scan. It takes at most `min(length, limit)` visits. Reassigning the word in the loop cannot extend or shorten the scan. Exhaustion continues after the loop, including for zero. A `return` exits the function immediately. Choose this form only when skipping the remaining elements is correct for the algorithm. A loop whose body always continues still stops at the limit.
+
+The [shared cursor](../V/ArrayLoop.lean) proves agreement with the ordinary scan for limits at least as large as the length, no change at zero and preservation of every element outside the selected range. Reading the limit costs one step in addition to the ordinary scan setup. The [cost proof](../V/Limited.lean) bounds the scan itself by `2 + min(length, limit) * (1 + body_bound)`. It charges the continuation separately. The checker does not infer that a conditional return implements a countdown.
+
+For the counter, `check` reports a length ceiling of `7*n + 6` and an additional `with_words` ceiling of `7*count + 6`. Both include initialization and the final return. At length 1,025 the former gives 7,181. A caller requesting five visits can enter with 41 body credits.
+
+```console
+$ .lake/build/bin/v quote examples/library/window.vlib countOpeningAlerts direct 1025 2048 --words 5
+countOpeningAlerts reserved=41 frames=1 ceiling=7181 (direct)
+```
+
+**Composition.** [Frame initialization](../V/ArrayFrame.lean) tracks parameter copies and literals through locals and forwarded calls. A computed initializer that can wrap is conservatively bounded by the largest word. Entry guards preserve the alternative estimate. A preceding assignment, a nonfinal array call or a previous scan can lose it. Later scans still read the actual updated words. Only fixed helpers currently export this refinement. A direct call through an explicit `steps at_most` budget uses that published ceiling. Streams and paired cursors have separate traversal and output growth rules and reject this syntax.
+
+The [entry gate](../V/ArrayRoutine.lean) takes the smaller certified estimate when it knows the words. With a literal limit the ordinary ceiling is constant for the scan and the other estimate accounts for shorter inputs. An [ownership loan](../V/LinearLoan.lean) uses the same concrete gate. Its symbolic summary needs a single debit polynomial, so the [checker](../V/LinearChecker.lean) prefers the estimate with the lower linear length coefficient. The two-pass alert owner publishes a grant of `15*count + 15` independent of capacity. A [client regression](../tests/limited.py) checks that a parameter survives renaming and forwarding and that a caller relying on this grant fails if the provider scans by a different word.
+
 ### What the checker knows
 
 - `try reserve buf else return;` ensures room for one append. A full buffer needs enough free cells for the whole new allocation. A spare slot needs no additional cells. The reservation happens before the first loop. It can fail even if a later calculation would have produced no carry. A preceding guard can bypass it.

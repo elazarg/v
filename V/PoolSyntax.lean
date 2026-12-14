@@ -51,12 +51,17 @@ inductive DescentStmt where
   | stop
   deriving Repr, Inhabited
 
+inductive OwnArg where
+  | lit (n : Nat)
+  | var (name : String)
+  deriving Repr, Inhabited
+
 inductive ArrayStmt where
   | commit (array : String) (fields : List Expr)
   | guardEq (word : String) (value : Nat) (result : Option Expr)
   | ifLength (array limit : String) (below full : List ArrayStmt)
   | reserve (array : String)
-  | each (item array : String) (body : List ArrayStmt) (reverse : Bool)
+  | each (item array : String) (body : List ArrayStmt) (reverse : Bool) (limit : Option OwnArg)
   | drain (x left y right : String) (predicate : Expr) (item : String) (body : List ArrayStmt)
   | mac (item factor carry : String)
   | push (array word : String)
@@ -93,11 +98,6 @@ structure ArrayFn where
   contract : Option StreamContract := none
   /-- Diagnostic flag set after loading, never by source syntax. -/
   traceIndex : Bool := false
-  deriving Repr, Inhabited
-
-inductive OwnArg where
-  | lit (n : Nat)
-  | var (name : String)
   deriving Repr, Inhabited
 
 /-- Product types and pool binding patterns share the same binary shape.

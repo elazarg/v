@@ -1,4 +1,5 @@
 import V.ArrayLoop
+import V.LinearTime
 
 namespace V.Borrow
 
@@ -20,6 +21,10 @@ structure Tail (k : Nat) (room r : Bool) where
   depth : Nat := 0
   run : (b : Buffer) → Vector Word k → (room = true → b.data.size < b.capacity) →
     TailOut b (bound.eval b.data.size) depth room r
+  /-- An independent estimate when the entry words are known. Its size
+      variable is the initialized length, just as in the ordinary bound. -/
+  wordBound : Option {price : Linear.Time k // ∀ b args h,
+    (run b args h).work ≤ price.eval b.data.size args} := none
 
 variable {room : Bool}
 
@@ -31,6 +36,27 @@ private theorem guardBound (c : Cost) (n : Nat) (cost : Nat := 1) :
    Nat.add_le_add_left (Cost.le_join_right (.lit cost) c n) 1⟩
 
 namespace Tail
+
+def quote (p : Tail k room r) (n : Nat) (args : Vector Word k) : Nat :=
+  match p.wordBound with
+  | none => p.bound.eval n
+  | some price => min (p.bound.eval n) (price.val.eval n args)
+
+theorem quotePaid (p : Tail k room r) (b : Buffer) (args : Vector Word k)
+    (h : room = true → b.data.size < b.capacity) :
+    (p.run b args h).work ≤ p.quote b.data.size args := by
+  unfold quote
+  split
+  · exact (p.run b args h).paid
+  · rename_i price _
+    exact Nat.le_min.mpr ⟨(p.run b args h).paid, price.property b args h⟩
+
+theorem quote_le (p : Tail k room r) (n : Nat) (args : Vector Word k) :
+    p.quote n args ≤ p.bound.eval n := by
+  unfold quote
+  split
+  · exact Nat.le_refl _
+  · exact Nat.min_le_left _ _
 
 def finish : Tail k room false where
   bound := .lit 0
@@ -66,23 +92,37 @@ def guardEq (x : Fin k) (v : Word) (ret : Exit (Vector Word k) r)
       let out := rest.run b args h
       ⟨out.result, out.after, 1 + out.work, Nat.le_trans (Nat.add_le_add_left out.paid _) bound.2,
         out.capacity, out.length, out.peak⟩
+  wordBound := rest.wordBound.map fun price =>
+    ⟨(Linear.Time.const 1).add ((Linear.Time.const ret.cost).join price.val), fun b args h => by
+      have hi := Linear.Time.eval_join (.const ret.cost) price.val b.data.size args
+      have paid := price.property b args h
+      simp only [Linear.Time.eval_const] at hi
+      simp only [Linear.Time.eval_add, Linear.Time.eval_const]
+      split <;> dsimp only <;> omega⟩
+
+/-- The continuation sees all writes up to an early return or exhaustion.
+    Both scan forms use the same result, length and resource accounting. -/
+def resume (rest : Tail k room r) (b : Buffer) (h : room = true → b.data.size < b.capacity)
+    (pass : Body.Pass k b.data.size r) (limit : Nat)
+    (paid : pass.work ≤ limit ∧ (pass.returned = none → pass.work + rest.bound.eval b.data.size ≤ limit)) :
+    {out : TailOut b limit rest.depth room r // out.work ≤ pass.work + rest.bound.eval b.data.size} :=
+  let mid : Buffer := ⟨pass.data.toArray, b.capacity, by simpa using b.fits⟩
+  have len : mid.data.size = b.data.size := pass.data.size_toArray
+  match ret : pass.returned with
+  | some result => ⟨⟨result, mid, pass.work, paid.1, rfl, by omega, 0⟩, Nat.le_add_right _ _⟩
+  | none =>
+    let out := rest.run mid pass.args (by rw [len]; exact h)
+    have small : out.work ≤ rest.bound.eval b.data.size := by rw [← len]; exact out.paid
+    have total := Nat.add_le_add_left small pass.work
+    ⟨⟨out.result, out.after, pass.work + out.work, Nat.le_trans total (paid.2 ret),
+      out.capacity, by rw [← len]; exact out.length, out.peak⟩, total⟩
 
 def each (body : Body k r) (rest : Tail k room r) (reverse : Bool) : Tail k room r where
   depth := rest.depth
   bound := body.loopBound rest.bound
   run b args h :=
-    let pass := body.scan b.data.toVector args reverse
-    let mid : Buffer := ⟨pass.val.data.toArray, b.capacity, by simpa using b.fits⟩
-    have len : mid.data.size = b.data.size := pass.val.data.size_toArray
-    have hp := body.scan_cost b.data.toVector args rest.bound reverse
-    match ret : pass.val.returned with
-    | some result => ⟨result, mid, pass.val.work, hp.1, rfl, by omega, 0⟩
-    | none =>
-      let out := rest.run mid pass.val.args (by rw [len]; exact h)
-      have paid : out.work ≤ rest.bound.eval b.data.size := by rw [← len]; exact out.paid
-      ⟨out.result, out.after, pass.val.work + out.work,
-        Nat.le_trans (Nat.add_le_add_left paid _) (hp.2 ret),
-        out.capacity, by rw [← len]; exact out.length, out.peak⟩
+    (rest.resume b h (body.scan b.data.toVector args reverse).val _
+      (body.scan_cost b.data.toVector args rest.bound reverse)).val
 
 def assign (cost : Nat) (update : Vector Word k → Vector Word k) (rest : Tail k room r) :
     Tail k room r where
@@ -99,6 +139,12 @@ def exportBound (p : Tail k room r) (c : Cost) (h : ∀ n, p.bound.eval n ≤ c.
     let out := p.run b args hr
     ⟨out.result, out.after, out.work, Nat.le_trans out.paid (h _),
       out.capacity, out.length, out.peak⟩
+
+/-- Normalizing the length bound preserves the independent word proof.
+    Publishing an explicit budget through exportBound hides that proof. -/
+def reprice (p : Tail k room r) (c : Cost) (h : ∀ n, p.bound.eval n ≤ c.eval n) : Tail k room r :=
+  { p.exportBound c h with
+    wordBound := p.wordBound.map fun v => ⟨v.val, v.property⟩ }
 
 /-- A word must be bound to an existing local. A void call has no write. -/
 inductive Destination (k : Nat) : Bool → Type where
