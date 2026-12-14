@@ -1,0 +1,6 @@
+// The second guard sees x unchanged and can never return 6.
+fn classify(mut array data, word x) returns word steps at_most 3 {
+  if x == 4294967295 { return 5; }
+  if x == 4294967295 { return 6; }
+  return x;
+}

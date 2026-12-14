@@ -6,6 +6,7 @@ from subprocess import run
 from tempfile import TemporaryDirectory
 
 from caller import check_caller
+from guard import check_guards
 from observe import observe
 
 HERE = Path(__file__).resolve().parent
@@ -54,6 +55,7 @@ def replay(tmp):
             native(out / f"{stage}.ll", delta - 1)
 
     check_caller(invoke, CLI, SOURCE, tmp / "fold")
+    check_guards(invoke, CLI, tmp)
     report = observe(tmp / "fold")
     if (report["function"], report["source"]["v_body_steps"], report["optimized"]["v_body_steps"],
             report["steps_at_most"]) != ("offset", 6, 4, 4):
