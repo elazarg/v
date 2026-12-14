@@ -1,0 +1,21 @@
+use "reading.vlib";
+
+own fn recordReport(array, array, word sample, word received, word dropped) returns (array, array) {
+  second { call contract tryReading(received); }
+  match second {
+    full {}
+    ok {
+      first { call contract tryReading(sample); }
+      match first {
+        ok {}
+        full {
+          second { call contract tryReading(dropped); }
+          match second {
+            ok {}
+            full {}
+          }
+        }
+      }
+    }
+  }
+}

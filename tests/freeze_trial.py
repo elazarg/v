@@ -63,6 +63,7 @@ REQUIRED = {
     "trials/05-clipping/kit/v",
     "trials/06-telemetry/kit/v",
     "trials/07-intake/kit/v",
+    "trials/08-reports/kit/v",
     "docs/Evaluation.md",
     "lakefile.toml",
     "lake-manifest.json",

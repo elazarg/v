@@ -60,3 +60,6 @@ printf 'Intake net debit and growth comparisons reproduced.\n'
 python3 -B trials/07-intake/development/limited.py "$v" >"$scratch/intake-limited.json"
 diff -u trials/07-intake/development/limited.json "$scratch/intake-limited.json"
 printf 'Limited intake scans and admission boundaries reproduced.\n'
+python3 -B trials/08-reports/score.py "$v" >"$scratch/reports.json"
+diff -u trials/08-reports/results.json "$scratch/reports.json"
+printf 'Audited device reports matched both providers and all shared-space outcomes.\n'
