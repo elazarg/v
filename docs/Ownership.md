@@ -505,9 +505,56 @@ The [proof](../V/LinearSpare.lean) applies to receipts covered by the function's
 
 A claim belongs to the function returning a value. Other producers of the same public exit type need not promise the same capacity. A helper accepting an arbitrary value of that type therefore cannot assume the claim. Pool admission can inspect the actual live owner.
 
-An [ordinary linked call](../V/LinearExport.lean) sees at most the declared minima when any spare clauses are present. Other positions get zero. Without spare clauses it retains inferred flow. Dispatch costs, exit paths and other prices still come from the linked code. A [contract call](Modularity.md) limits **all** those facts to the declared interface, even when no spare clause is present.
+An [ordinary linked call](../V/LinearExport.lean) sees at most the declared minima when any spare or measure clauses are present. Other positions get zero. Without these clauses it retains inferred flow. Dispatch costs, exit paths and other prices still come from the linked code. A [contract call](Modularity.md) limits **all** those facts to the declared interface, even when no spare clause is present.
 
 The [boundary regression](../tests/spare.py) reserves three slots and cancels. On the successful exit a client tries the same request with a costly fallback. Publishing three allows the checker to rule out the fallback and certify the whole call at `capacity + 16` credits. Publishing only two makes that proof fail even though the implementation has not changed. Publishing four fails at the provider.
+
+### Named measures on opaque owners
+
+A ticket can carry a promise about a later operation. In the [booking library](../examples/library/booking.vlib), the library author gives its reserved slot count a public name. The definition stays inside the private type.
+
+```v
+linear Ticket {
+  Run(pending);
+  measure width = reserved;
+}
+exits Attempt { Ready(Ticket); Refused(array); }
+```
+
+`v check` prints the name `width` on the opaque type. Only the defining module can construct or match `Run`. A measure is a logical observation for checking contracts. There is no extra stored word, runtime getter or associated charge.
+
+The two functions make different promises.
+
+| Operation | Published clause | Meaning |
+| --- | --- | --- |
+| `order(array, word width)` | `on Ready measure width >= width;` | The returned ticket covers at least the requested number of slots. The right side names the word argument. |
+| `releaseTicket(Ticket)` | `spare >= input.width;` | The returned array has at least the incoming ticket's width available in place. |
+
+The [client](../examples/library/booking.v) can now prove a fact about the result of both calls. It never opens a ticket.
+
+```v
+own fn prepare(array, word width) returns Room
+prove {
+  grant <= capacity + width + 11, extra_cells <= 2*capacity + width, frames <= 2;
+  on Reserved spare >= width;
+} {
+  call contract order(width);
+  match {
+    Ready { call contract releaseTicket(); wrap Room.Reserved; }
+    Refused { wrap Room.Full; }
+  }
+}
+```
+
+A subsequent `call contract prepare(width)` can fund an immediate retry on `Reserved` without a second growth allowance. The [trace](../examples/library/booking.out) also exercises a fresh order that cannot grow. It charges ten steps and returns the original contents.
+
+**Declaring a measure.** Put declarations after the single constructor of an opaque `linear` type. Use `reserved` for the count of a `pending` reservation or `spare` for uninitialized slots in an array. Follow either source with a product path such as `second.first`. Each name and selected leaf must be unique within that type. Multi-constructor types would need a definition for each alternative. V currently rejects them and measures on public `exits` types.
+
+**Writing a bound.** Use `measure name` or `spare` with an optional output path. On an exit the path starts at that exit's payload. The right side accepts a word, a literal or an input projection such as `input.first.width` or `input.second.spare`. The amount transferred from an input is capped at the largest word, the largest request V can express. A bound can preserve a quantity through a helper, as in `measure width >= input.width;`. The checker treats unrelated word arguments and sibling fields independently.
+
+The [prepared log](../examples/library/allowance.vlib) defines `measure allowance = spare second;` on a private pair of arrays. Opening the log reverses the pair and promises `spare first >= input.allowance;`. The [caller](../examples/library/allowance.v) appends two markers to the log without changing the source IDs. Publishing the same guarantee on the other output fails.
+
+The [regression](../tests/measures.py) also reproduces the motivating LAS counterexample. With only numeric budgets, two implementations can reserve the requested width or zero, satisfy the same contract and later return `[9, 8]` or `[9]`. Publishing the width rejects the zero-reservation provider. Omitting either guarantee prevents the client proof across both contract calls. All four combinations of linked and contract calls pass with the two guarantees.
 
 ### A guarantee that follows a parameter
 

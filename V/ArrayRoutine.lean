@@ -169,7 +169,9 @@ private def typeSummary (d : LinearType) : String :=
   if d.publicCases then
     let tags := d.cases.map fun (tag, payload) => s!"{tag}({payload})"
     s!"exits {d.name} = {String.intercalate " | " tags}"
-  else s!"linear {d.name} (opaque)"
+  else
+    let names := d.measures.map fun m => s!"  measure {m.name}"
+    String.intercalate "\n" (s!"linear {d.name} (opaque)" :: names)
 
 def Table.summaries (t : Table) : List String :=
   t.types.map typeSummary ++ t.functions.map Function.summary ++ t.streams.map StreamFn.summary ++

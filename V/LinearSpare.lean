@@ -65,27 +65,5 @@ theorem retry (cert : SpareProof f) (h : f.Covers xs r) {payload : Tags}
   have fit : b.data.size + n ≤ b.capacity := by omega
   simp [Owned.reserve, fit]
 
-def pretty (cert : SpareProof f) (owner : String) (names : List String) : String :=
-  let label := match cert.exitName with
-    | none => "all exits"
-    | some tag => s!"on {owner}.{tag}"
-  let whereAt := String.intercalate "." (cert.path.map fun b => if b then "second" else "first")
-  let loc := if whereAt.isEmpty then "" else " " ++ whereAt
-  let width := match cert.width with
-    | .lit n => toString n.val
-    | .param i => names[i.val]?.getD "?"
-  s!"  {label} verified spare{loc} >= {width}"
-
-def check (flow : Flow k) (exitName : Option String) (bs path : List Bool) (width : Operand k) :
-    Except String (SpareProof flow) := do
-  let supports := fun edge : Path × Effect k =>
-    ((edge.1.run .hole).bind (Tags.strip bs)).all fun t => width.endpoint.le (t.component path).freeSlots
-  if h : flow.edges.all supports then
-    return ⟨exitName, bs, path, width, by
-      intro e mem t ht
-      have yes := List.all_eq_true.mp h e mem
-      simpa [supports, ht] using yes⟩
-  else throw "cannot prove spare lower bound for this output component"
-
 end SpareProof
 end V.Linear

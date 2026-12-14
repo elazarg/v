@@ -1,0 +1,27 @@
+linear PreparedLog {
+  Packed(array, array);
+  measure allowance = spare second;
+}
+exits LogPreparation { Ready(PreparedLog); Full(array, array); }
+
+// Keep the source IDs together with the event log until delivery.
+own fn prepareLog(array, array, word count) returns LogPreparation
+prove {
+  grant <= capacity + count + 12, extra_cells <= 2*capacity + count, frames <= 1;
+  on Ready measure allowance >= count;
+} {
+  second { reserve count; }
+  match second {
+    ready { second { cancel; } wrap PreparedLog.Packed; wrap LogPreparation.Ready; }
+    refused { wrap LogPreparation.Full; }
+  }
+}
+
+// Return the event log first so the caller can append the delivery markers.
+own fn openLog(PreparedLog) returns (array, array)
+prove {
+  grant <= 4, extra_cells <= 0, frames <= 1;
+  spare first >= input.allowance;
+} {
+  match { Packed { reorder (sources, log) to (log, sources); } }
+}

@@ -42,6 +42,7 @@ REQUIRED = {
     "tests/funding.py",
     "tests/spare.py",
     "tests/variable_spare.py",
+    "tests/measures.py",
     "tests/trim.py",
     "tests/modular.py",
     "tests/readiness.py",

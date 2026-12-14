@@ -1,3 +1,4 @@
+import V.LinearMeasure
 import V.Walk
 import V.PoolSyntax
 import V.LinearExitFacts
@@ -197,7 +198,7 @@ structure Function where
   mayRequireSpace : Bool
   responsive : mayRequireSpace = false → body.Responsive
   certificates : List (Certificate (body.flow.charge 1))
-  spares : List (SpareProof (body.flow.charge 1))
+  measures : List (MeasureProof (body.flow.charge 1))
   conditions : List (ExitFact (body.flow.charge 1))
   budgets : List (CheckedBudget (body.flow.charge 1))
 
@@ -273,7 +274,7 @@ def Function.summary (f : Function) (types : List LinearType := []) : String :=
   let storage := if f.mayRequireSpace then ["  progress may require free cells (save)"] else []
   String.intercalate "\n" (head :: publicRows types f.input "from" flow.fromTag names ++
     publicRows types f.output "on" flow.toTag names ++ f.certificates.map (proofRow names) ++
-    f.spares.map (·.pretty f.output.name names) ++
+    f.measures.map (·.pretty f.output.name) ++
     f.conditions.map (conditionRow names f.output.name) ++
     f.budgets.map (budgetRow names f.output.name) ++ dependencies f.decl ++ storage)
 

@@ -164,11 +164,18 @@ partial def OwnStmt.calls : OwnStmt → List (CallMode × String)
   | .cases _ arms => arms.flatMap fun (_, body) => body.flatMap calls
   | _ => []
 
+structure MeasureDecl where
+  name : String
+  source : String
+  path : List Bool := []
+  deriving Repr, Inhabited
+
 structure LinearType where
   name : String
   cases : List (String × OwnShape)
   publicCases : Bool := false
   origin : String := ""
+  measures : List MeasureDecl := []
   deriving Repr, Inhabited
 
 structure OwnHint where
@@ -180,11 +187,16 @@ structure OwnHint where
   growth : Option Expr := none
   deriving Repr, Inhabited
 
-structure SpareClaim where
+inductive MeasureSource where
+  | word (value : OwnArg)
+  | input (path : List Bool) (name : String)
+  deriving Repr, Inhabited
+
+structure MeasureClaim where
   exitTag : Option String := none
-  /-- Each step selects `first` (`false`) or `second` (`true`) in the output. -/
   path : List Bool := []
-  width : OwnArg
+  target : String
+  source : MeasureSource
   deriving Repr, Inhabited
 
 structure ExitClaim where
@@ -201,7 +213,7 @@ structure OwnFn where
   body : List OwnStmt
   origin : String := ""
   hints : List OwnHint := []
-  spares : List SpareClaim := []
+  measures : List MeasureClaim := []
   conditions : List ExitClaim := []
   exitBudgets : List (String × OwnHint) := []
   /-- Diagnostic flag set after loading, never by source syntax. -/

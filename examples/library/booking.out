@@ -1,0 +1,9 @@
+draw 64 | work=0 host=0 free=64 held=0 cells=0 slots=0 burned=0
+array a length=0 capacity=0 words=[] | work=1 host=0 free=63 held=0 cells=1 slots=0 burned=0
+push a 9 length=1 capacity=1 words=[9] | work=2 host=0 free=61 held=0 cells=2 slots=0 burned=0
+call install(a, 1, 8) -> a array need=18 spent=18 returned=0 held=0 | work=18 host=0 free=43 held=0 cells=3 during=4 slots=0 burned=0
+array b length=0 capacity=0 words=[] | work=1 host=0 free=42 held=0 cells=4 slots=0 burned=0
+call install(a, 1, 7) -> a array need=10 spent=10 returned=0 held=0 | work=10 host=0 free=32 held=0 cells=4 slots=0 burned=0
+drop a length=2 capacity=2 words=[9, 8] | work=1 host=0 free=31 held=0 cells=1 slots=0 burned=0
+drop b length=0 capacity=0 words=[] | work=1 host=0 free=30 held=0 cells=0 slots=0 burned=0
+total host=0 free=30 work=34 burned=0

@@ -12,7 +12,7 @@ structure Interface (k : Nat) where
   debit : Option (Time k)
   growth : Option (Form k)
   visible : Bool
-  spares : List (PublicSpare k)
+  measures : List (PublicMeasure k)
   conditions : List (PublicFact k)
   budgets : List (ExitBudget k)
 
@@ -66,7 +66,7 @@ private def effect (d : Interface k) (bs : List Bool) : Effect k :=
     facts := publicFactsOf d.conditions bs }
 
 def flow (d : Interface k) (out : Port) : Flow k :=
-  ⟨(publicPathsOf out d.visible d.spares).map fun row => (row.2, d.effect row.1)⟩
+  ⟨(publicPathsOf out d.visible d.measures).map fun row => (row.2, d.effect row.1)⟩
 
 /-- The link obligation is about every covered receipt, with arbitrary
     arguments, ownership values and ambient free space. -/
@@ -81,11 +81,11 @@ theorem accepts_of_checks (cert : Certificate f)
     {grant : Time k} {extra : Form k} {frames : Nat}
     (hg : cert.grant = some grant) (he : cert.extra = some extra)
     (hd : cert.frames = some frames) (visible : Bool)
-    (spares : List (SpareProof f)) (conditions : List (ExitFact f)) (budgets : List (CheckedBudget f)) :
-    (Interface.mk grant extra frames cert.debit cert.growth visible (spares.map SpareProof.publicData)
+    (measures : List (MeasureProof f)) (conditions : List (ExitFact f)) (budgets : List (CheckedBudget f)) :
+    (Interface.mk grant extra frames cert.debit cert.growth visible (measures.map MeasureProof.toPublicMeasure)
       (conditions.map ExitFact.publicData) (budgets.map CheckedBudget.toExitBudget)).Accepts a out f := by
   intro xs x s r h
-  obtain ⟨row, mem, rel, payload, eq⟩ := publicPaths_cover (a := a) (out := out) visible spares h
+  obtain ⟨row, mem, rel, payload, eq⟩ := publicPaths_cover (a := a) (out := out) visible measures h
   have general := cert.sound h (by simp [all, Guard.active])
   have selected := forExit_sound row.1 budgets h eq
   have need := tighten_sound Time.dominated (fun cap => r.need ≤ cap.eval (cells x - 1) xs)
@@ -143,7 +143,7 @@ def Function.interface (g : Function) (visible : Bool) :
       | some grant, some extra, some frames =>
         return ⟨_, Interface.accepts_of_checks (a := g.input) (out := g.output)
           cert all (grant := grant) (extra := extra) (frames := frames)
-          hg he hd visible g.spares g.conditions g.budgets⟩
+          hg he hd visible g.measures g.conditions g.budgets⟩
       | _, _, _ => throw missing
   throw missing
 

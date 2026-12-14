@@ -26,6 +26,47 @@ private def Types.checkAccess (ts : Types) (origin name : String) (matching : Bo
     unless d.origin == origin || (matching && d.publicCases) do
       throw s!"constructors of '{name}' are private to its defining module"
 
+private def component (root : Port) (path : List Bool) (what : String) : Except String Port := do
+  let mut owner := root
+  for right in path do
+    let .pair a b := owner | throw s!"{what} path requires a pair of owners"
+    owner := if right then b else a
+  return owner
+
+/-- A definition projects an existing resource from a private payload.
+    Validate every declaration even when no function mentions its name. -/
+private def checkMeasures (d : LinearType) (root : Port) : Except String Unit := do
+  if d.measures.isEmpty then return
+  unless (d.measures.map MeasureDecl.name).Nodup do
+    throw s!"duplicate measure in '{d.name}'"
+  unless (d.measures.map MeasureDecl.path).Nodup do
+    throw s!"duplicate measure projection in '{d.name}'"
+  let .choice _ _ payload .void := root
+    | throw "measures require a single private constructor"
+  if d.publicCases then throw "measures require a single private constructor"
+  for m in d.measures do
+    if m.name == "spare" then throw "'spare' is reserved for arrays"
+    let leaf ← component payload m.path "measure"
+    match m.source with
+    | "spare" => unless leaf = .array do throw "spare measure requires an array"
+    | "reserved" => unless leaf = .pending do throw "reserved measure requires a pending reservation"
+    | _ => throw s!"unknown measure source '{m.source}'"
+
+/-- Resolve only against the selected nominal type. No constructor or
+    payload path is available in a client clause. -/
+private def Types.projection (ts : Types) (root : Port) (fields : List Bool) (name : String) :
+    Except String MeasurePath := do
+  let owner ← component root fields (if name == "spare" then "spare" else "measure")
+  let path := fields.map MeasureStep.field
+  if name == "spare" then
+    unless owner = .array do throw "spare requires an array at the selected component"
+    return path
+  let some d := ts.decls.find? (·.name == owner.name)
+    | throw s!"'{owner.name}' has no measure '{name}'"
+  let some m := d.measures.find? (·.name == name)
+    | throw s!"'{owner.name}' has no measure '{name}'"
+  return path ++ [.unwrap] ++ m.path.map MeasureStep.field
+
 private def elaborateTypes (decls : List LinearType) : Except String Types := do
   let mut ts : Types := {}
   for d in decls do
@@ -35,6 +76,7 @@ private def elaborateTypes (decls : List LinearType) : Except String Types := do
     let mut row := Port.void
     for (tag, name) in d.cases.reverse do
       row := .choice d.name tag (← ts.resolveShape name) row
+    checkMeasures d row
     ts := ⟨row :: ts.ports, d :: ts.decls⟩
   return ts
 
@@ -353,19 +395,30 @@ private def checkCondition (ts : Types) (out : Port) (names : List String)
   if (flow.toTag bs).edges.isEmpty then throw "word condition requires a reachable exit"
   ExitFact.check flow claim.exitTag bs value claim.positive
 
-private def checkSpare (ts : Types) (out : Port) (names : List String)
-    (flow : Flow names.length) (claim : SpareClaim) : Except String (SpareProof flow) := do
+private def fieldNames (fields : List Bool) :=
+  fields.map fun b => if b then "second" else "first"
+
+private def checkMeasure (ts : Types) (input out : Port) (names : List String)
+    (flow : Flow names.length) (claim : MeasureClaim) : Except String (MeasureProof flow) := do
   let (bs, root) ← match claim.exitTag with
     | none => pure ([], out)
     | some tag => pure (← publicExit ts out tag, ← payload tag out)
-  let mut owner := root
-  for right in claim.path do
-    let .pair a b := owner | throw "spare path requires a pair of owners"
-    owner := if right then b else a
-  unless owner = .array do throw "spare requires an array at the selected output component"
-  let n ← Operand.compile names claim.width
-  if (flow.toTag bs).edges.isEmpty then throw "spare requires a reachable exit"
-  SpareProof.check flow claim.exitTag bs claim.path n
+  let path ← ts.projection root claim.path claim.target
+  let (floor, rhs) ← match claim.source with
+    | .word value => do
+      let op ← Operand.compile names value
+      let text := match op with
+        | .lit n => toString n.val
+        | .param i => names[i.val]
+      pure (MeasureFloor.word op, text)
+    | .input fields name => do
+      let source ← ts.projection input fields name
+      pure (MeasureFloor.input source, String.intercalate "." (["input"] ++ fieldNames fields ++ [name]))
+  if (flow.toTag bs).edges.isEmpty then
+    throw (if claim.target == "spare" then "spare requires a reachable exit" else "measure requires a reachable exit")
+  let label := if claim.target == "spare" then "spare" else "measure " ++ claim.target
+  let loc := if claim.path.isEmpty then "" else " " ++ String.intercalate "." (fieldNames claim.path)
+  MeasureProof.check flow claim.exitTag s!"{label}{loc} >= {rhs}" ⟨bs, path, floor⟩
 
 private def elaborate (arrays : Borrow.Table) (ts : Types) (fs : List Function) (f : OwnFn) : Except String Function := do
   unless f.params.Nodup do throw "duplicate word parameter"
@@ -376,7 +429,7 @@ private def elaborate (arrays : Borrow.Table) (ts : Types) (fs : List Function) 
   let result : Elaborated f.params.length a b := eq ▸ code
   let body := result.code
   let certificates ← Certificate.checkAll f.params (body.flow.charge 1) f.hints
-  let spares ← f.spares.mapM (checkSpare ts b f.params (body.flow.charge 1))
+  let measures ← f.measures.mapM (checkMeasure ts a b f.params (body.flow.charge 1))
   let conditions ← f.conditions.mapM (checkCondition ts b f.params (body.flow.charge 1))
   unless (f.exitBudgets.map Prod.fst).Nodup do throw "duplicate budget for the same exit"
   let budgets ← f.exitBudgets.mapM fun (tag, caps) => do
@@ -384,7 +437,7 @@ private def elaborate (arrays : Borrow.Table) (ts : Types) (fs : List Function) 
     if ((body.flow.charge 1).toTag bs).edges.isEmpty then throw "budget requires a reachable exit"
     (CheckedBudget.check f.params (body.flow.charge 1) tag bs caps).mapError
       fun err => s!"on {tag}: {err}"
-  return ⟨f, a, b, body, result.mayRequireSpace, result.responsive, certificates, spares, conditions, budgets⟩
+  return ⟨f, a, b, body, result.mayRequireSpace, result.responsive, certificates, measures, conditions, budgets⟩
 
 def compile (types : List LinearType) (owners : List OwnFn) (arrays : Borrow.Table := {}) :
     Except String (List Function) := do

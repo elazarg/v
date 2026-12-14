@@ -38,9 +38,9 @@ The retry costs at most `width + 2` and takes no further cells. The dispatch, tw
 | Grant, peak cells and frames | Linked estimates | Explicit unconditional caps, including dispatch |
 | Possible outcomes | Inferred paths | Every public top-level exit, or one opaque result |
 | Facts about input words on return | Inferred path tests | Published implications on the selected exit |
-| Spare slots | Inferred if no spare clauses are given, otherwise limited to published minima | Published minima only |
+| Spare slots and named measures | Inferred if no such clauses are given, otherwise limited to published minima | Published minima only |
 | Net debit and retained growth | Separate inferred bounds | Optional explicit bounds, defaulting to the selected grant and peak |
-| Preservation of incoming ownership observations | Inferred when supported | Forgotten across the selected call |
+| Preservation of incoming ownership observations | Inferred when supported | Only declared lower bounds such as `spare >= input.width` survive |
 
 The three unconditional caps `grant`, `extra_cells` and `frames` are required. A missing field yields a diagnostic even if the provider is cheap. Input-specific `when` proofs still check the supplier but do not cross this boundary. A provider can publish `net_debit` and `growth` independently. Write at most one budget line for an exit, with any subset of the five caps.
 
@@ -50,6 +50,14 @@ on Full implies width > 0;
 ```
 
 These two clauses make independent promises. A refusal can spend credits even though it acquires no cells. A refusal also rules out a zero-width request. The second promise lets the client prove that an expensive recovery path guarded by `width == 0` is unreachable. The [delivery example](../examples/library/portable-retry.vlib) uses the same rule for empty orders without any reservation. Currently the accepted comparisons are a word parameter equal to zero or greater than zero. A provider must prove each claim on **every compatible path**. If the checker finds no compatible path, it rejects the clause. A compatible path alone does not prove that an exit is reachable.
+
+## How a measure crosses an opaque boundary
+
+In the [booking example](Ownership.md#named-measures-on-opaque-owners), the caller learns one inequality when it gets a ticket and another when it releases the ticket. The same [proof checker](../V/LinearMeasure.lean) handles ordinary array spare bounds and named measures. It checks every compatible edge. A word bound uses the argument vector. An input bound places a fresh symbolic amount at just the specified [projection](../V/LinearMeasurePath.lean) and leaves argument words unknown. This prevents an unrelated word at index zero from standing in for the amount.
+
+`MeasureProof.sound` proves that the resulting lower bound holds for a covered receipt. `MeasureProof.asSpare` recovers the specialized in-place retry proof for an exposed array and word bound. At a contract call, the [interface proof](../V/LinearInterfaceShape.lean) reconstructs only declared amounts, with no credit for retaining the original allocation. The proof uses the actual caller's input observations when instantiating `input.width`. Losing the observation loses the corresponding positive guarantee.
+
+A public name hides the field from V clients. The compiler still resolves that name against the type definition, and the Lean interface contains the resolved path. The substitution theorem still fixes the port representation. It does not establish representation independence for two different implementations of the opaque type. Arbitrary invariants, equations between sums of measures and exact functional behavior remain outside this rule.
 
 ## What remains available after a call?
 
@@ -68,7 +76,7 @@ For each exit the checker first selects its grant, peak and frame caps. It start
 
 ## Evidence and limits
 
-[The interface](../V/LinearContract.lean) is data. Its flow can be constructed without the provider body. The [shape proof](../V/LinearInterfaceShape.lean) builds a new observation of the output using only public constructors and spare declarations. The [exit checks](../V/LinearExitFacts.lean) reuse the existing budget certificates and word facts. No hidden retention mark, path predicate or price is copied from the original flow.
+[The interface](../V/LinearContract.lean) is data. Its flow can be constructed without the provider body. The [shape proof](../V/LinearInterfaceShape.lean) builds a new observation of the output using the typed result, visible exits and declared measure paths. The [exit checks](../V/LinearExitFacts.lean) reuse the existing budget certificates and word facts. No hidden retention mark, path predicate or price is copied from the original flow.
 
 * `Interface.accepts_of_checks` proves that the published flow covers every receipt covered by the implementation, for arbitrary words, input owners and free space.
 * `Interface.substitute` proves equality of the call flows for any two implementations accepted by the same interface with the same typed ports and argument substitution. This includes the path transformations used by later proofs.

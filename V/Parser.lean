@@ -540,23 +540,58 @@ mutual
     | _ => expected "an owned function statement or '}'" tokens
 end
 
+private def parseMeasurePathTail (tokens : List Token) (reversed : List Bool) :
+    Except String (List Bool × List Token) :=
+  match tokens with
+  | ⟨.symbol '.', _⟩ :: ⟨.word "first", _⟩ :: rest =>
+    parseMeasurePathTail rest (false :: reversed)
+  | ⟨.symbol '.', _⟩ :: ⟨.word "second", _⟩ :: rest =>
+    parseMeasurePathTail rest (true :: reversed)
+  | ⟨.symbol '.', _⟩ :: rest => expected "'first' or 'second'" rest
+  | _ => .ok (reversed.reverse, tokens)
+
+private def parseMeasurePath (tokens : List Token) (endToken : Lexeme) :
+    Except String (List Bool × List Token) :=
+  match tokens with
+  | ⟨.word "first", _⟩ :: rest => parseMeasurePathTail rest [false]
+  | ⟨.word "second", _⟩ :: rest => parseMeasurePathTail rest [true]
+  | ⟨token, _⟩ :: _ =>
+    if token == endToken then pure ([], tokens)
+    else expected s!"'first', 'second', or {endToken.describe}" tokens
+  | [] => expected s!"'first', 'second', or {endToken.describe}" tokens
+
+private partial def parseMeasureDecls (tokens : List Token) (reversed : List MeasureDecl) :
+    Except String (List MeasureDecl × List Token) := do
+  match tokens with
+  | ⟨.word "measure", _⟩ :: rest =>
+    let (name, rest) ← parseName rest "a measure name"
+    let (source, rest) ← parseName (← expect (.symbol '=') rest) "a measure source"
+    let (path, rest) ← parseMeasurePath rest (.symbol ';')
+    let rest ← expect (.symbol ';') rest
+    parseMeasureDecls rest ({ name, source, path } :: reversed)
+  | _ => return (reversed.reverse, ← expect (.symbol '}') tokens)
+
 private partial def parseLinearCases (tokens : List Token) (reversed : List (String × OwnShape)) :
     Except String (List (String × OwnShape) × List Token) := do
-  match tokens with
-  | ⟨.symbol '}', _⟩ :: rest => return (reversed.reverse, rest)
-  | _ =>
+  let parseCase := do
     let (tag, rest) ← parseName tokens "a linear type case tag"
     let rest ← expect (.symbol '(') rest
     let (payload, rest) ← parseOwnInput rest "a linear type case payload" parseOwnTypeName
     let rest ← expect (.symbol ')') rest
     let rest ← expect (.symbol ';') rest
     parseLinearCases rest ((tag, payload) :: reversed)
+  match tokens with
+  | ⟨.word "measure", _⟩ :: ⟨.symbol '(', _⟩ :: _ => parseCase
+  | ⟨.symbol '}', _⟩ :: _ | ⟨.word "measure", _⟩ :: _ =>
+    return (reversed.reverse, tokens)
+  | _ => parseCase
 
 private def parseLinearType (tokens : List Token) : Except String (LinearType × List Token) := do
   let (name, rest) ← parseName tokens "a linear type name"
   let rest ← expect (.symbol '{') rest
   let (cases, rest) ← parseLinearCases rest []
-  return ({ name, cases }, rest)
+  let (measures, rest) ← parseMeasureDecls rest []
+  return ({ name, cases, measures }, rest)
 
 private partial def parseOwnCaps (tokens : List Token) (hint : OwnHint) :
     Except String (OwnHint × List Token) := do
@@ -598,34 +633,43 @@ private def parseOwnHint (tokens : List Token) : Except String (OwnHint × List 
     throw s!"line {line}: 'infer' requires a 'when' guard"
   | _ => parseOwnCaps tokens {}
 
-private def parseSparePathTail (tokens : List Token) (reversed : List Bool) :
-    Except String (List Bool × List Token) :=
+private partial def parseInputMeasure (tokens : List Token) (reversed : List Bool) :
+    Except String (MeasureSource × List Token) := do
   match tokens with
-  | ⟨.symbol '.', _⟩ :: ⟨.word "first", _⟩ :: rest =>
-    parseSparePathTail rest (false :: reversed)
-  | ⟨.symbol '.', _⟩ :: ⟨.word "second", _⟩ :: rest =>
-    parseSparePathTail rest (true :: reversed)
-  | ⟨.symbol '.', _⟩ :: rest => expected "'first' or 'second'" rest
-  | _ => .ok (reversed.reverse, tokens)
+  | ⟨.word "first", _⟩ :: ⟨.symbol '.', _⟩ :: rest =>
+    parseInputMeasure rest (false :: reversed)
+  | ⟨.word "second", _⟩ :: ⟨.symbol '.', _⟩ :: rest =>
+    parseInputMeasure rest (true :: reversed)
+  | _ =>
+    let (name, rest) ← parseName tokens "an input measure name"
+    return (.input reversed.reverse name, rest)
 
-private def parseSpareClaim (tokens : List Token) : Except String (SpareClaim × List Token) := do
+private def parseMeasureClaim (tokens : List Token) :
+    Except String (MeasureClaim × List Token) := do
   let (exitTag, rest) ← match tokens with
     | ⟨.word "on", _⟩ :: rest => do
       let (tag, rest) ← parseName rest "an exit tag"
       pure (some tag, rest)
     | _ => pure (none, tokens)
-  let rest ← expect (.word "spare") rest
-  let (path, rest) ← match rest with
-    | ⟨.word "first", _⟩ :: rest => parseSparePathTail rest [false]
-    | ⟨.word "second", _⟩ :: rest => parseSparePathTail rest [true]
-    | ⟨.paired '>' '=', _⟩ :: _ => pure ([], rest)
-    | _ => expected "'first', 'second', or '>='" rest
-  let (width, rest) ← parseOwnArg (← expect (.paired '>' '=') rest)
-  return ({ exitTag, path, width }, rest)
+  let (target, rest) ← match rest with
+    | ⟨.word "spare", _⟩ :: rest => pure ("spare", rest)
+    | _ => do
+      let (name, rest) ← parseName (← expect (.word "measure") rest) "a measure name"
+      if name == "spare" then throw "'spare' is reserved for arrays"
+      pure (name, rest)
+  let (path, rest) ← parseMeasurePath rest (.paired '>' '=')
+  let rest ← expect (.paired '>' '=') rest
+  match rest with
+  | ⟨.word "input", _⟩ :: ⟨.symbol '.', _⟩ :: rest =>
+    let (source, rest) ← parseInputMeasure rest []
+    return ({ exitTag, path, target, source }, rest)
+  | _ =>
+    let (width, rest) ← parseOwnArg rest
+    return ({ exitTag, path, target, source := .word width }, rest)
 
 private structure OwnProof where
   hints : List OwnHint := []
-  spares : List SpareClaim := []
+  measures : List MeasureClaim := []
   conditions : List ExitClaim := []
   exitBudgets : List (String × OwnHint) := []
 
@@ -633,7 +677,8 @@ private partial def parseOwnProof (tokens : List Token) (proof : OwnProof) :
     Except String (OwnProof × List Token) := do
   match tokens with
   | ⟨.symbol '}', _⟩ :: rest =>
-    if proof.hints.isEmpty && proof.spares.isEmpty && proof.conditions.isEmpty && proof.exitBudgets.isEmpty then
+    if proof.hints.isEmpty && proof.measures.isEmpty &&
+        proof.conditions.isEmpty && proof.exitBudgets.isEmpty then
       expected "an owned proof clause" tokens
     else return (proof, rest)
   | ⟨.word "on", _⟩ :: ⟨.word exitTag, _⟩ :: ⟨.word "implies", _⟩ :: rest =>
@@ -645,9 +690,12 @@ private partial def parseOwnProof (tokens : List Token) (proof : OwnProof) :
     let rest ← expect (.number 0) rest
     let claim := { exitTag, param, positive : ExitClaim }
     parseOwnProof (← expect (.symbol ';') rest) { proof with conditions := claim :: proof.conditions }
-  | ⟨.word "on", _⟩ :: _ :: ⟨.word "spare", _⟩ :: _ | ⟨.word "spare", _⟩ :: _ =>
-    let (claim, rest) ← parseSpareClaim tokens
-    parseOwnProof (← expect (.symbol ';') rest) { proof with spares := claim :: proof.spares }
+  | ⟨.word "on", _⟩ :: _ :: ⟨.word "spare", _⟩ :: _
+  | ⟨.word "on", _⟩ :: _ :: ⟨.word "measure", _⟩ :: _
+  | ⟨.word "spare", _⟩ :: _
+  | ⟨.word "measure", _⟩ :: _ =>
+    let (claim, rest) ← parseMeasureClaim tokens
+    parseOwnProof (← expect (.symbol ';') rest) { proof with measures := claim :: proof.measures }
   | ⟨.word "on", _⟩ :: ⟨.word tag, _⟩ :: rest =>
     let (caps, rest) ← parseOwnCaps rest {}
     parseOwnProof (← expect (.symbol ';') rest)
@@ -672,7 +720,8 @@ private def parseOwnFn (tokens : List Token) : Except String (OwnFn × List Toke
   let rest ← expect (.symbol '{') rest
   let (body, rest) ← parseOwnBody rest []
   return ({ name, input, output, params, body, hints := proof.hints.reverse,
-            spares := proof.spares.reverse, conditions := proof.conditions.reverse,
+            measures := proof.measures.reverse,
+            conditions := proof.conditions.reverse,
             exitBudgets := proof.exitBudgets.reverse }, rest)
 
 private def parseArrayCall (tokens : List Token) :

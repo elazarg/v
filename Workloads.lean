@@ -17,6 +17,7 @@ private def required : List String :=
   variants% V.Stmt ++ variants% V.Count ++ variants% V.Expr ++ variants% V.Cmp ++
   variants% V.Bin ++ variants% V.Driver ++ variants% V.ArrayStmt ++
   variants% V.IndexExpr ++ variants% V.IndexStmt ++ variants% V.DescentStmt ++
+  variants% V.MeasureSource ++ ["reserved measure", "spare measure"] ++
   variants% V.OwnShape ++ variants% V.OwnStmt ++ variants% V.OwnArg ++
   ["contract call", "net debit cap", "growth cap", "limited element scan", "reverse element scan", "focused word loan", "opaque linear type", "public exits", "live owner argument", "fixed array loan", "growing array loan", "stream loan", "contract loan", "commit loan", "first owner", "second owner", "match first", "match second", "nested owner", "owner split", "owner caps", "conditional owner caps", "owner parameter equality", "frames", "spent", "array steps infer", "array steps at_most", "pool call fallback", "library import",
     "returns word", "guard returns word", "call into word", "call then push", "fallible word delivery",
@@ -614,6 +615,12 @@ private def runExample (file : FilePath) (scripts : List FilePath) :
       if coveredOwners.any (fun f => f.input.names.contains t.name || f.output.names.contains t.name) then
         some (if t.publicCases then "public exits" else "opaque linear type")
       else none
+    let measures := coveredOwners.flatMap fun fn => fn.measures.map fun claim =>
+      (variants% V.MeasureSource)[claim.source.ctorIdx]!
+    let definitions := p.types.flatMap fun t =>
+      if coveredOwners.any (fun f => f.input.names.contains t.name || f.output.names.contains t.name) then
+        t.measures.map (fun m => m.source ++ " measure")
+      else []
     let proofs := coveredOwners.flatMap fun fn => fn.hints.map fun hint =>
       if hint.guard.isNone then "owner caps"
       else if let some (_, .var _) := hint.guard then "owner parameter equality"
@@ -623,7 +630,8 @@ private def runExample (file : FilePath) (scripts : List FilePath) :
     let caps := coveredOwners.flatMap fun fn => fn.hints ++ fn.exitBudgets.map Prod.snd
     let residuals := (if caps.any (·.debit.isSome) then ["net debit cap"] else []) ++
       (if caps.any (·.growth.isSome) then ["growth cap"] else [])
-    return (common ++ imports ++ arrayLoans ++ streamLoans ++ typeFeatures ++ proofs ++ residuals ++ covered.flatMap arrayFn ++
+    return (common ++ imports ++ arrayLoans ++ streamLoans ++ typeFeatures ++ measures ++ definitions ++
+      proofs ++ residuals ++ covered.flatMap arrayFn ++
       coveredOwners.flatMap (fun fn => ownShape fn.input ++ ownShape fn.output ++ fn.body.flatMap ownStmt) ++ p.body.flatMap poolOp,
       [file.withExtension "out"],
       origins.filter fun (_, name) => reached.contains name)

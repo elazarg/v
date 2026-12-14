@@ -1,0 +1,26 @@
+// A client can name the amount without opening the reservation.
+linear Ticket {
+  Run(pending);
+  measure width = reserved;
+}
+exits Attempt { Ready(Ticket); Refused(array); }
+
+own fn order(array, word width) returns Attempt
+prove {
+  grant <= capacity + width + 6, extra_cells <= 2*capacity + width, frames <= 1;
+  on Ready measure width >= width;
+} {
+  reserve width;
+  match {
+    ready { wrap Ticket.Run; wrap Attempt.Ready; }
+    refused { wrap Attempt.Refused; }
+  }
+}
+
+own fn releaseTicket(Ticket) returns array
+prove {
+  grant <= 2, extra_cells <= 0, frames <= 1;
+  spare >= input.width;
+} {
+  match { Run { cancel; } }
+}
