@@ -836,7 +836,7 @@ Register functions share the register and the same `n` across calls. Calls targe
 - [Design notes](docs/Design.md) describe the model, checking rules, and proof boundaries.
 - [Resource accounting](docs/Resources.md) describes pool credit, storage capacity, and task settlement.
 - [Research directions](docs/Research.md) record prior work and proposals for extending V.
-- [V/Syntax.lean](V/Syntax.lean) and [V/Parser.lean](V/Parser.lean) define the source language and parse it.
+- [V/Parser.lean](V/Parser.lean) exposes the source parsers. The [grammar modules](V/Parser) build register, pool and terminal syntax using common token and block parsers. See the [compiler review](docs/Review.md#compiler-structure) for the boundaries between parsing, linking and checking.
 - [V/Polynomial.lean](V/Polynomial.lean) normalizes cost expressions and proves the comparison rule sound.
 - [V/Cases.lean](V/Cases.lean) and [V/Summary.lean](V/Summary.lean) track register-sensitive step costs and frame bounds.
 - [V/Receipt.lean](V/Receipt.lean) tracks exact step costs by the returned register.
@@ -848,7 +848,7 @@ Register functions share the register and the same `n` across calls. Calls targe
 - [V/Sharing.lean](V/Sharing.lean) prices candidate lowerings using shared source proofs and cached target summaries.
 - [V/Examples.lean](V/Examples.lean) provides a worked Hoare proof and a backend with different primitive costs.
 - [V/PoolSyntax.lean](V/PoolSyntax.lean) defines the pool commands. [V/Pool.lean](V/Pool.lean) checks and traces pool ledgers.
-- [V/LinearChecker.lean](V/LinearChecker.lean) elaborates owned calls and matches. [V/Linear.lean](V/Linear.lean) certifies their [flow summaries](V/LinearFlow.lean) and [V/LinearTransfer.lean](V/LinearTransfer.lean) integrates them with the pool.
+- [V/LinearTypes.lean](V/LinearTypes.lean) resolves names, private constructors and measure projections. [V/LinearChecker.lean](V/LinearChecker.lean) elaborates owned calls and matches. [V/Linear.lean](V/Linear.lean) certifies their [flow summaries](V/LinearFlow.lean) and [V/LinearTransfer.lean](V/LinearTransfer.lean) integrates them with the pool.
 - [V/Transfer.lean](V/Transfer.lean) quotes operations and accounts for their resource transfers.
 - [V/Buffer.lean](V/Buffer.lean) implements word arrays and proves limb arithmetic and resize accounting properties.
 - [V/Library.lean](V/Library.lean) resolves relative library imports and checks dependency visibility.
@@ -867,4 +867,4 @@ Register functions share the register and the same `n` across calls. Calls targe
 - [V/Queue.lean](V/Queue.lean) accounts for queue reversal work. [V/Job.lean](V/Job.lean) runs jobs with bounded fuel and frames. [V/Allocator.lean](V/Allocator.lean) tracks pool capacity.
 - [V/TerminalSyntax.lean](V/TerminalSyntax.lean) defines terminal programs. [V/Turn.lean](V/Turn.lean) proves block bounds and [V/Terminal.lean](V/Terminal.lean) checks and executes sessions.
 - [Workloads.lean](Workloads.lean) checks the example suite and [tests/cli.sh](tests/cli.sh) exercises the command-line interface.
-- [Main.lean](Main.lean) connects the parser, checker, and machine to the CLI. [Tests.lean](Tests.lean) exercises those components.
+- [Main.lean](Main.lean) connects the parser, checker, and machine to the CLI. [Tests.lean](Tests.lean) runs the [Lean suites](TestSuite), [example workloads](Workloads.lean) and [CLI tests](tests/cli.sh).

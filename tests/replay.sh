@@ -5,63 +5,53 @@ set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
-v=.lake/build/bin/v
-python3 -B trials/01-bisect/score.py "$v" --search >"$scratch/search-spare.json"
-diff -u trials/01-bisect/search-spare.json "$scratch/search-spare.json"
+# Keep the same executable for every case, even if another build relinks v.
+v="$scratch/v"
+cp .lake/build/bin/v "$v"
+
+replay() {
+  local expected=$1 script=$2
+  shift 2
+  python3 -B "$script" "$v" "$@" >"$scratch/result.json"
+  diff -u "$expected" "$scratch/result.json"
+}
+
+replay trials/01-bisect/search-spare.json trials/01-bisect/score.py --search
 printf 'Sorted-array development replay matched.\n'
-python3 -B trials/02-heapq/development.py "$v" --guards >"$scratch/guards-spare.json"
-diff -u trials/02-heapq/guards-spare.json "$scratch/guards-spare.json"
+replay trials/02-heapq/guards-spare.json trials/02-heapq/development.py --guards
 printf 'Selection and merge development replay matched.\n'
-python3 -B trials/02-heapq/development.py "$v" --bounded >"$scratch/bounded-spare.json"
-diff -u trials/02-heapq/bounded-spare.json "$scratch/bounded-spare.json"
+replay trials/02-heapq/bounded-spare.json trials/02-heapq/development.py --bounded
 printf 'Bounded selection development replay matched.\n'
-python3 -B trials/02-heapq/development.py "$v" --heap >"$scratch/heap.json"
-diff -u trials/02-heapq/heap.json "$scratch/heap.json"
+replay trials/02-heapq/heap.json trials/02-heapq/development.py --heap
 printf 'Heap selection development replay matched.\n'
-python3 -B trials/03-parcel-audit/score.py "$v" >"$scratch/parcel.json"
-diff -u trials/03-parcel-audit/results.json "$scratch/parcel.json"
+replay trials/03-parcel-audit/results.json trials/03-parcel-audit/score.py
 printf 'Parcel client replay matched both providers.\n'
-python3 -B trials/03-parcel-audit/development.py "$v" >"$scratch/parcel-development.json"
-diff -u trials/03-parcel-audit/development.json "$scratch/parcel-development.json"
+replay trials/03-parcel-audit/development.json trials/03-parcel-audit/development.py
 printf 'Computed parcel audit matched both providers.\n'
-python3 -B trials/04-latency/score.py "$v" >"$scratch/latency.json"
-diff -u trials/04-latency/results.json "$scratch/latency.json"
-python3 -B trials/04-latency/boundaries.py "$v" >"$scratch/latency-boundaries.json"
-diff -u trials/04-latency/boundaries.json "$scratch/latency-boundaries.json"
+replay trials/04-latency/results.json trials/04-latency/score.py
+replay trials/04-latency/boundaries.json trials/04-latency/boundaries.py
 printf 'Latency review matched both providers and all three budget boundaries.\n'
-python3 -B trials/05-clipping/score.py "$v" >"$scratch/clipping.json"
-diff -u trials/05-clipping/results.json "$scratch/clipping.json"
-python3 -B trials/05-clipping/boundaries.py "$v" >"$scratch/clipping-boundaries.json"
-diff -u trials/05-clipping/boundaries.json "$scratch/clipping-boundaries.json"
+replay trials/05-clipping/results.json trials/05-clipping/score.py
+replay trials/05-clipping/boundaries.json trials/05-clipping/boundaries.py
 printf 'Sensor clipping matched both providers, call ranks, work bounds and resource boundaries.\n'
-python3 -B trials/06-telemetry/score.py "$v" >"$scratch/telemetry.json"
-diff -u trials/06-telemetry/results.json "$scratch/telemetry.json"
-python3 -B trials/06-telemetry/contrast.py "$v" >"$scratch/contrast.json"
-diff -u trials/06-telemetry/contrast.json "$scratch/contrast.json"
+replay trials/06-telemetry/results.json trials/06-telemetry/score.py
+replay trials/06-telemetry/contrast.json trials/06-telemetry/contrast.py
 printf 'Telemetry ownership results and prefix observations reproduced.\n'
-python3 -B trials/06-telemetry/development/replay.py "$v" >"$scratch/telemetry-development.json"
-diff -u trials/06-telemetry/development/results.json "$scratch/telemetry-development.json"
+replay trials/06-telemetry/development/results.json trials/06-telemetry/development/replay.py
 printf 'Telemetry development layout, prefix results and storage overhead reproduced.\n'
-python3 -B trials/06-telemetry/private/replay.py "$v" >"$scratch/telemetry-private.json"
-diff -u trials/06-telemetry/private/results.json "$scratch/telemetry-private.json"
+replay trials/06-telemetry/private/results.json trials/06-telemetry/private/replay.py
 printf 'Private telemetry state, access traces and prefix results reproduced.\n'
-python3 -B trials/07-intake/score.py "$v" >"$scratch/intake.json"
-diff -u trials/07-intake/results.json "$scratch/intake.json"
+replay trials/07-intake/results.json trials/07-intake/score.py
 printf 'Frozen intake attempt reproduced with both providers.\n'
-python3 -B trials/07-intake/development/replay.py "$v" >"$scratch/intake-development.json"
-diff -u trials/07-intake/development/results.json "$scratch/intake-development.json"
+replay trials/07-intake/development/results.json trials/07-intake/development/replay.py
 printf 'Intake development replay matched both providers, including suffix work probes.\n'
-python3 -B trials/07-intake/development/modular.py "$v" >"$scratch/intake-modular.json"
-diff -u trials/07-intake/development/modular.json "$scratch/intake-modular.json"
+replay trials/07-intake/development/modular.json trials/07-intake/development/modular.py
 printf 'Intake contract proofs and provider-specific receipts matched.\n'
-python3 -B trials/07-intake/development/residuals.py "$v" >"$scratch/intake-residuals.json"
-diff -u trials/07-intake/development/residuals.json "$scratch/intake-residuals.json"
+replay trials/07-intake/development/residuals.json trials/07-intake/development/residuals.py
 printf 'Intake net debit and growth comparisons reproduced.\n'
-python3 -B trials/07-intake/development/limited.py "$v" >"$scratch/intake-limited.json"
-diff -u trials/07-intake/development/limited.json "$scratch/intake-limited.json"
+replay trials/07-intake/development/limited.json trials/07-intake/development/limited.py
 printf 'Limited intake scans and admission boundaries reproduced.\n'
-python3 -B trials/08-reports/score.py "$v" >"$scratch/reports.json"
-diff -u trials/08-reports/results.json "$scratch/reports.json"
+replay trials/08-reports/results.json trials/08-reports/score.py
 printf 'Audited device reports matched both providers and all shared-space outcomes.\n'
 stock=trials/09-stock
 (
@@ -69,11 +59,7 @@ stock=trials/09-stock
   sha256sum --quiet -c protocol.sha256 hidden/task.sha256 scorer.sha256 submission.sha256 audit.sha256 results.sha256
   python3 -B hidden/oracle.py | cmp - hidden/cases.json
 )
-python3 -B "$stock/score.py" "$v" >"$scratch/stock.json"
-diff -u "$stock/results.json" "$scratch/stock.json"
-for test in audit modular; do
-  python3 -B "$stock/$test.py" "$v" >"$scratch/$test.json"
-done
-diff -u "$stock/prefixes.json" "$scratch/audit.json"
-diff -u "$stock/modular.json" "$scratch/modular.json"
+replay "$stock/results.json" "$stock/score.py"
+replay "$stock/prefixes.json" "$stock/audit.py"
+replay "$stock/modular.json" "$stock/modular.py"
 printf 'Stock transfers matched both submissions, all prefixes and the contract control.\n'

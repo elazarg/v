@@ -17,3 +17,6 @@ needs = ["v"]
 
 [[lean_lib]]
 name = "Workloads"
+
+[[lean_lib]]
+name = "TestSuite"

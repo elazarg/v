@@ -4,7 +4,7 @@ An independent Astra 6.3 reviewer started without project history on 13 December
 
 ## Linking
 
-**An import could depend on its siblings.** A library calling a hidden helper from either arm of `if len(dst) < k` failed in isolation but succeeded if its client imported the helper first. The visibility walk skipped the length branch. [ArrayStmt.calls](../V/Library.lean) now visits both arms and explicitly handles every statement constructor. The workload harness uses the same traversal. [CLI tests](../tests/cli.sh) isolate each arm and exercise the missing import.
+**An import could depend on its siblings.** A library calling a hidden helper from either arm of `if len(dst) < k` failed in isolation but succeeded if its client imported the helper first. The visibility walk skipped the length branch. [ArrayStmt.calls](../V/PoolSyntax.lean) now visits both arms and explicitly handles every statement constructor. The workload harness uses the same traversal. [CLI tests](../tests/cli.sh) isolate each arm and exercise the missing import.
 
 **A budget could apply to a different function.** A register function and an array function could both be named `ping`. The register price was one step with no frame, while the array quote was zero steps with one frame. [Pool preparation](../V/Pool.lean) now rejects collisions between register names and array or ownership functions before execution. The CLI tests exercise checking, tracing, running, pricing and quoting.
 
@@ -32,6 +32,21 @@ The [memory regression](../tests/pool_memory.py) checks the difference against t
 ## Open proof obligation
 
 The [register compiler](../V/Sharing.lean) proves preservation of register effects. The array price certificate proves step and frame bounds for each candidate. A general proof that array implementations preserve results, contents, capacity, and refusal behavior remains open. The current differential tests compare those observations. Prove this relation before moving an allocation across an edit or relying on implementation substitution in client proofs.
+
+## Compiler structure
+
+The follow-up review after [trial 09](../trials/09-stock/REPORT.md) found repeated decisions in the parser, import checks and workload harness. The following boundaries describe the current implementation.
+
+| Decision | Where it belongs | Regression |
+| --- | --- | --- |
+| Which grammar consumes a token? | [Entry points](../V/Parser.lean) choose the driver. [Pool declarations](../V/Parser/Pool.lean) share one import and declaration region with libraries. | [Import placement and sequence order](../TestSuite/Parsing.lean) |
+| Which declarations does this statement reference? | [Pool syntax](../V/PoolSyntax.lean) keeps owner calls, borrowed array functions and type names distinct. [Linking](../V/Library.lean) checks these names against each module's imports. | [Nested references](../TestSuite/Parsing.lean) and [traced reachability](../Workloads.lean) |
+| Which constructors can the caller use? | [TypeEnv](../V/LinearTypes.lean) stores each source declaration with its resolved port. Only the defining module can wrap it. Public exits permit matching. Primitive results require the corresponding operation. | [All primitive ports and both declaration kinds](../TestSuite/LinearTypes.lean) |
+| Which implementation did the CLI select? | [ArrayPricing.Mode](../V/ArrayPricing.lean) describes inlining and loop pricing. Both `price` and `quote` recognize the same names. Automatic search remains a separate operation. | [Named mode round trips](../TestSuite/ArrayCalls.lean) and [CLI quotes](../tests/cli.sh) |
+
+The [shared block reader](../V/Parser/Tokens.lean) checks closing braces and collects statements in reverse order. Array, ownership and pool bodies become lists in source order. Register and terminal bodies become right-associated trees whose final command has no trailing skip. Each grammar still consumes its own statement terminators. That distinction matters for pool operations with nested branches and a final semicolon.
+
+The [test driver](../Tests.lean) calls focused suites in [TestSuite](../TestSuite), then the example workloads and CLI regressions. To check a single module during development, run `lake build TestSuite.Parsing`. Use `lake test` to execute the tests. The [trial replay](../tests/replay.sh) takes a private copy of the built CLI at startup so a concurrent relink cannot change the executable between cases.
 
 ## Reproduction
 

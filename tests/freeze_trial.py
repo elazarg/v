@@ -9,74 +9,22 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-REQUIRED = {
+REQUIRED_FILES = {
     "Main.lean",
     "V.lean",
     "Workloads.lean",
     "Tests.lean",
     "tests/cli.sh",
-    "tests/pool_memory.py",
     "tests/replay.sh",
-    "tests/shortlist.py",
-    "tests/visits.py",
-    "tests/checked_index.py",
-    "tests/word_flow.py",
-    "tests/duplex.py",
-    "tests/settlement.py",
-    "tests/walk.py",
-    "tests/loan.py",
-    "tests/loan_shapes.py",
-    "tests/ingest.py",
-    "tests/loan_results.py",
-    "tests/relay.py",
-    "tests/nested.py",
-    "tests/ranked.py",
-    "tests/parcel_report.py",
-    "tests/heartbeat.py",
-    "tests/focus.py",
-    "tests/audit.py",
-    "tests/local_words.py",
-    "tests/parcel_audit.py",
-    "tests/preview.py",
-    "tests/saved_words.py",
-    "tests/funding.py",
-    "tests/spare.py",
-    "tests/variable_spare.py",
-    "tests/measures.py",
-    "tests/trim.py",
-    "tests/modular.py",
-    "tests/readiness.py",
-    "tests/residuals.py",
-    "tests/limited.py",
-    "tests/word_scope.py",
-    "tests/owner_alias.py",
-    "tests/selection_baseline.py",
-    "README.md",
-    "docs/Resources.md",
-    "docs/Interactions.md",
-    "docs/Funding.md",
-    "docs/Roadmap.md",
-    "docs/workloads.md",
-    "docs/ResourceFlow.md",
-    "docs/Ownership.md",
-    "docs/Modularity.md",
     "tests/freeze_trial.py",
-    "trials/04-latency/kit/v",
-    "trials/05-clipping/kit/v",
-    "trials/06-telemetry/kit/v",
-    "trials/07-intake/kit/v",
-    "trials/08-reports/kit/v",
-    "docs/Evaluation.md",
+    "README.md",
     "lakefile.toml",
     "lake-manifest.json",
     "lean-toolchain",
 }
-TREES = {
-    "V": {".lean"},
-    "Workloads": {".lean"},
-    "examples": {".v", ".vlib", ".in", ".out"},
-    # Completed trials serve as regression fixtures for subsequent baselines.
-    "trials": {".v", ".vlib", ".pool", ".template", ".py", ".json", ".md", ".sha256", ".txt"},
+# Completed trials and experimental controls are inputs to subsequent evaluations.
+INPUT_DIRECTORIES = {
+    "V", "Workloads", "TestSuite", "docs", "examples", "experimental", "tests", "trials",
 }
 CLI = ".lake/build/bin/v"
 
@@ -86,18 +34,24 @@ def raise_walk_error(error):
 
 
 def input_paths():
-    paths = set(REQUIRED)
-    for name, suffixes in TREES.items():
+    paths = set(REQUIRED_FILES)
+    for name in INPUT_DIRECTORIES:
         tree = ROOT / name
         if tree.is_symlink():
             raise ValueError(f"input directory is a symlink: {name}")
         if not tree.exists():
             continue
         for parent, directories, files in walk(tree, onerror=raise_walk_error):
-            directories[:] = [name for name in directories if not name.startswith(".")]
+            directories[:] = [name for name in directories
+                              if not name.startswith(".") and name != "__pycache__"]
+            parent = Path(parent)
+            for directory in directories:
+                path = parent / directory
+                if path.is_symlink():
+                    raise ValueError(f"input directory is a symlink: {path.relative_to(ROOT)}")
             for filename in files:
-                path = Path(parent) / filename
-                if not filename.startswith(".") and path.suffix in suffixes:
+                path = parent / filename
+                if not filename.startswith(".") and path.suffix not in {".pyc", ".pyo"}:
                     paths.add(path.relative_to(ROOT).as_posix())
     return paths
 
@@ -125,8 +79,8 @@ def snapshot():
 
 def record(file):
     current = snapshot()
-    missing = REQUIRED - current["inputs"].keys()
-    missing.update(name for name in TREES if not (ROOT / name).is_dir())
+    missing = REQUIRED_FILES - current["inputs"].keys()
+    missing.update(name for name in INPUT_DIRECTORIES if not (ROOT / name).is_dir())
     if current["cli_sha256"] is None:
         missing.add(CLI)
     if missing:

@@ -53,7 +53,7 @@ Both public calls require an empty destination for their selection semantics. Th
 ## Before opening the task
 
 1. Have an independent person or isolated agent select the task from outside the development examples. Before revealing it, they should record its version, public operations, inputs, edge cases, reference outputs and whether asymptotic bounds are required. When relevant, include pairs with equal total size but different input lengths. Keep reference cases separate from examples used to develop the translation. Select by the intended use of V, without filtering for the features currently supported.
-2. Run the commands below from the repository root. The baseline tool uses Python 3.11 or later. Save the baseline outside the source tree. Keep the binary and source snapshot if the evaluation will run on another machine. The digest identifies exact files and cannot reconstruct them.
+2. Run the commands below from the repository root. The baseline tool uses Python 3.11 or later. Save the baseline outside the source tree. Keep the binary and source snapshot if the evaluation will run on another machine. The digest identifies exact files and cannot reconstruct them. The [freeze tool](../tests/freeze_trial.py) discovers source, documentation, tests, examples, experimental controls and archived trials in their maintained directories. It skips hidden entries and Python bytecode caches. Keep temporary evaluation files outside those directories.
 3. Record the task version or digest, baseline digest, evaluator, time allowance and allowed dependencies. Fix the required behavior and limits before seeing results. Keep trial files outside the development corpus until the first result has been recorded.
 
 ```sh
