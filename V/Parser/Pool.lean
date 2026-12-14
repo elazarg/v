@@ -1,0 +1,200 @@
+import V.Parser.Ownership
+import V.Parser.Array
+
+namespace V.Parser
+
+/-- Libraries and pools have the same declaration region after imports.
+    Preserve source order within each dependency chain. The linker checks
+    array helpers before the owning functions that borrow them. -/
+private partial def parseDeclarations (tokens : List Token) (types : List LinearType)
+    (owners : List OwnFn) (functions : List ArrayFn) :
+    Except String (List LinearType × List OwnFn × List ArrayFn × List Token) := do
+  match tokens with
+  | ⟨.word "fn", _⟩ :: rest =>
+    let (fn, rest) ← parseArrayFn rest
+    parseDeclarations rest types owners (fn :: functions)
+  | ⟨.word "contract", _⟩ :: rest =>
+    let (fn, rest) ← parseStreamContract rest
+    parseDeclarations rest types owners (fn :: functions)
+  | ⟨.word "own", _⟩ :: rest =>
+    let (fn, rest) ← parseOwnFn rest
+    parseDeclarations rest types (fn :: owners) functions
+  | ⟨.word "linear", _⟩ :: rest =>
+    let (decl, rest) ← parseLinearType rest
+    parseDeclarations rest (decl :: types) owners functions
+  | ⟨.word "exits", _⟩ :: rest =>
+    let (decl, rest) ← parseLinearType rest
+    parseDeclarations rest ({ decl with publicCases := true } :: types) owners functions
+  | _ => return (types.reverse, owners.reverse, functions.reverse, tokens)
+
+private partial def parseImports (tokens : List Token) (reversed : List String) :
+    Except String (List String × List Token) := do
+  match tokens with
+  | ⟨.word "use", _⟩ :: rest =>
+    let (path, rest) ← parseText rest
+    let rest ← expect (.symbol ';') rest
+    parseImports rest (path :: reversed)
+  | _ => return (reversed.reverse, tokens)
+
+/-- A library ends after this region. A pool continues with operations. -/
+def parsePreamble (tokens : List Token) :
+    Except String (List String × List LinearType × List OwnFn × List ArrayFn × List Token) := do
+  let (imports, rest) ← parseImports tokens []
+  let (types, owners, functions, rest) ← parseDeclarations rest [] [] []
+  if let ⟨.word "use", line⟩ :: _ := rest then
+    throw s!"line {line}: place 'use' before local declarations"
+  return (imports, types, owners, functions, rest)
+
+private partial def parsePoolInputs (tokens : List Token) (reversed : List String) :
+    Except String (List String × List Token) := do
+  match tokens with
+  | ⟨.symbol ',', _⟩ :: ⟨.word "word", _⟩ :: ⟨.word _, _⟩ :: _ =>
+    return (reversed.reverse, tokens)
+  | ⟨.symbol ',', _⟩ :: ⟨.word name, _⟩ :: rest =>
+    parsePoolInputs rest (name :: reversed)
+  | _ => return (reversed.reverse, tokens)
+
+private def parsePoolArg (tokens : List Token) : Except String (PoolArg × List Token) := do
+  match tokens with
+  | ⟨.word "word", _⟩ :: ⟨.word name, _⟩ :: rest => return (.word name, rest)
+  | _ =>
+    let (value, rest) ← parseNat tokens "a natural number word argument"
+    return (.lit value, rest)
+
+mutual
+  private partial def parseOp (tokens : List Token) : Except String (Op × List Token) := do
+    let count (ctor : Nat → Op) (rest : List Token) := do
+      let (amount, rest) ← parseNat rest
+      return (ctor amount, rest)
+    let named (ctor : String → Op) (rest : List Token) := do
+      let (name, rest) ← parseName rest "a handle name"
+      return (ctor name, rest)
+    let namedCount (ctor : String → Nat → Op) (rest : List Token) := do
+      let (name, rest) ← parseName rest "a handle name"
+      count (ctor name) rest
+    let arrayOperands (ctor : String → Nat → Nat → Op) (first second : String)
+        (rest : List Token) := do
+      let (name, rest) ← parseName rest "an array handle name"
+      let (a, rest) ← parseNat rest first
+      let (b, rest) ← parseNat rest second
+      return (ctor name a b, rest)
+    let wordAssignment (ctor : String → PoolExpr → Op) (rest : List Token) := do
+      let (name, rest) ← parseName rest "a pool word name"
+      let rest ← expect (.symbol '=') rest
+      let (value, rest) ← parsePoolExpr rest
+      return (ctor name value, rest)
+    match tokens with
+    | ⟨.word "word", _⟩ :: rest => wordAssignment .word rest
+    | ⟨.word "set", _⟩ :: rest => wordAssignment .assign rest
+    | ⟨.word "if", _⟩ :: rest =>
+      let (test, rest) ← parsePoolExpr rest
+      let rest ← expect (.paired '=' '=') rest
+      let (value, rest) ← parseNat rest
+      let (yes, rest) ← parsePoolBody (← expect (.symbol '{') rest)
+      let rest ← expect (.word "else") rest
+      let (no, rest) ← parsePoolBody (← expect (.symbol '{') rest)
+      return (.branch test value yes no, rest)
+    | ⟨.word "draw", _⟩ :: rest => count .draw rest
+    | ⟨.word "release", _⟩ :: rest => count .release rest
+    | ⟨.word "burn", _⟩ :: rest => count .burn rest
+    | ⟨.word "queue", _⟩ :: rest => named .queue rest
+    | ⟨.word "array", _⟩ :: rest => named .array rest
+    | ⟨.word "push", _⟩ :: rest => namedCount .push rest
+    | ⟨.word "pop", _⟩ :: rest => named .pop rest
+    | ⟨.word "read", _⟩ :: rest => namedCount .read rest
+    | ⟨.word "write", _⟩ :: rest =>
+      arrayOperands .write "a natural number index" "a natural number value" rest
+    | ⟨.word "muladd", _⟩ :: rest =>
+      arrayOperands .muladd "a natural number factor" "a natural number addend" rest
+    | ⟨.word "move", _⟩ :: rest =>
+      let (name, rest) ← parseName rest "a source handle name"
+      let (dest, rest) ← parseName rest "a destination handle name"
+      return (.move name dest, rest)
+    | ⟨.word "drop", _⟩ :: rest => named .drop rest
+    | ⟨.word "spawn", _⟩ :: rest =>
+      let (name, rest) ← parseName rest "a job name"
+      let (fn, rest) ← parseName rest
+      let rest ← expect (.symbol '(') rest
+      let (n, rest) ← parseNat rest "a natural number for n"
+      let rest ← expect (.symbol ',') rest
+      match rest with
+      | ⟨.word "pop", _⟩ :: rest =>
+        let (queue, rest) ← parseName rest "a source queue name"
+        return (.spawnFrom name fn n queue, ← expect (.symbol ')') rest)
+      | _ =>
+        let (x, rest) ← parseNat rest "a natural number or 'pop' for the initial register"
+        return (.spawn name fn n x, ← expect (.symbol ')') rest)
+    | ⟨.word "grant", _⟩ :: rest => namedCount .grant rest
+    | ⟨.word "dispatch", _⟩ :: rest => named .dispatch rest
+    | ⟨.word "cancel", _⟩ :: rest => named .cancel rest
+    | ⟨.word "let", _⟩ :: rest =>
+      let (dest, rest) ← parseOwnShape rest "a destination handle name"
+      let rest ← expect (.symbol '=') rest
+      let rest ← expect (.word "call") rest
+      let (fn, rest) ← parseName rest "an owned function name"
+      let rest ← expect (.symbol '(') rest
+      let (source, rest) ← parseOwnInput rest "a source handle name"
+      let (args, rest) ← parseCommaTail parsePoolArg rest []
+      return (.bindOwner dest fn source args, ← expect (.symbol ')') rest)
+    | ⟨.word "call", _⟩ :: rest =>
+      let (fn, rest) ← parseName rest "an array function name"
+      let rest ← expect (.symbol '(') rest
+      let (array, rest) ← parseName rest "an array handle name"
+      let (inputs, rest) ← parsePoolInputs rest []
+      let (args, rest) ← parseCommaTail parsePoolArg rest []
+      let rest ← expect (.symbol ')') rest
+      let (delivery, success, rest) ← parsePoolThen rest
+      let (fallback, rest) ← match rest with
+        | ⟨.word "else", _⟩ :: rest => do
+          let (fallback, rest) ← parsePoolBody (← expect (.symbol '{') rest)
+          pure (some fallback, rest)
+        | _ => pure (none, rest)
+      let literals : Option (List Nat) := args.mapM fun
+        | .lit value => some value
+        | .word _ => none
+      let legacyCall (values : List Nat) (pushTo : Option String) :=
+        if inputs.isEmpty then Op.invoke fn array values fallback pushTo
+        else Op.stream fn array inputs values fallback pushTo
+      let op := match literals, success, delivery with
+        | some values, none, .discard => legacyCall values none
+        | some values, none, .push dest => legacyCall values (some dest)
+        | _, _, _ => Op.apply fn array inputs args delivery (success.getD []) fallback
+      return (op, rest)
+    | _ => expected "a pool operation or '}'" tokens
+
+  private partial def parsePoolThen (tokens : List Token) :
+      Except String (Delivery × Option (List Op) × List Token) := do
+    let ⟨.word "then", _⟩ :: rest := tokens | return (.discard, none, tokens)
+    let (delivery, rest) ← match rest with
+      | ⟨.symbol '{', _⟩ :: _ => pure (.discard, rest)
+      | ⟨.word "word", _⟩ :: rest => do
+        let (dest, rest) ← parseName rest "a pool word name"
+        pure (.bind dest, rest)
+      | _ => do
+        let rest ← expect (.word "push") rest
+        let (dest, rest) ← parseName rest "a destination handle name"
+        pure (.push dest, rest)
+    match rest with
+    | ⟨.symbol '{', _⟩ :: rest =>
+      let (success, rest) ← parsePoolBody rest
+      return (delivery, some success, rest)
+    | _ => return (delivery, none, rest)
+
+  private partial def parsePoolBody (tokens : List Token) :
+      Except String (List Op × List Token) :=
+    parseBody "pool" (fun ts => do
+      let (op, rest) ← parseOp ts
+      return (op, ← expect (.symbol ';') rest)) tokens
+end
+
+def parsePoolDecl (tokens : List Token) : Except String (Pool × List Token) := do
+  let (steps, rest) ← parseCapacity "steps" tokens
+  let (cells, rest) ← parseCapacity "cells" rest
+  let (slots, rest) ← parseCapacity "slots" rest
+  let (frames, rest) ← parseCapacity "frames" rest
+  let rest ← expect (.symbol '{') rest
+  let (imports, types, owners, functions, rest) ← parsePreamble rest
+  let (body, rest) ← parsePoolBody rest
+  return ({ steps, cells, slots, frames, body, functions, imports, types, owners }, rest)
+
+end V.Parser
