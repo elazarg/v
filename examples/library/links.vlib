@@ -1,0 +1,47 @@
+export compressPath;
+
+// Each word names its parent. A root names itself. If the selected path
+// has a missing parent or a cycle without a root, keep every link intact.
+own fn compressPath(array, word start) returns array
+prove {
+  grant <= 25*capacity + 20, extra_cells <= 0, frames <= 2;
+  progress with 0 free_cells;
+} {
+  borrow compressLinks(start);
+}
+
+fn compressLinks(mut array links, word start) steps infer {
+  let position = start;
+  let parent = 0;
+  let found = 0;
+  let root = 0;
+
+  // Any path to a root reaches it within one visit per node.
+  repeat len(links) {
+    if index node = position in links {
+      load links[node] into parent;
+      if parent == position {
+        set found = 1;
+        break;
+      } else {
+        set position = parent;
+        next;
+      }
+    } else { break; }
+  }
+  if found == 0 { return; }
+
+  // Save the old parent before linking the node directly to the root.
+  set root = position;
+  set position = start;
+  repeat len(links) {
+    if index node = position in links {
+      load links[node] into parent;
+      if parent == root { break; } else {
+        store links[node] root;
+        set position = parent;
+        next;
+      }
+    } else { break; }
+  }
+}

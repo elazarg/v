@@ -1,0 +1,14 @@
+draw 500 | work=0 host=0 free=500 held=0 cells=0 slots=0 burned=0
+array a length=0 capacity=0 words=[] | work=1 host=0 free=499 held=0 cells=1 slots=0 burned=0
+push a 2 length=1 capacity=1 words=[2] | work=2 host=0 free=497 held=0 cells=2 slots=0 burned=0
+push a 3 length=2 capacity=2 words=[2, 3] | work=3 host=0 free=494 held=0 cells=3 during=4 slots=0 burned=0
+push a 5 length=3 capacity=4 words=[2, 3, 5] | work=4 host=0 free=490 held=0 cells=5 during=7 slots=0 burned=0
+push a 8 length=4 capacity=4 words=[2, 3, 5, 8] | work=1 host=0 free=489 held=0 cells=5 slots=0 burned=0
+push a 8 length=5 capacity=8 words=[2, 3, 5, 8, 8] | work=6 host=0 free=483 held=0 cells=9 during=13 slots=0 burned=0
+push a 13 length=6 capacity=8 words=[2, 3, 5, 8, 8, 13] | work=1 host=0 free=482 held=0 cells=9 slots=0 burned=0
+call gallop(a, 2) -> ok result=0 reserved=158 spent=32 returned=126 length=6 capacity=8 words=[2, 3, 5, 8, 8, 13] | work=33 host=0 free=449 held=0 cells=9 slots=0 burned=0
+call gallop(a, 8) -> ok result=3 reserved=158 spent=103 returned=55 length=6 capacity=8 words=[2, 3, 5, 8, 8, 13] | work=104 host=0 free=345 held=0 cells=9 slots=0 burned=0
+call gallop(a, 10) -> ok result=5 reserved=158 spent=136 returned=22 length=6 capacity=8 words=[2, 3, 5, 8, 8, 13] | work=137 host=0 free=208 held=0 cells=9 slots=0 burned=0
+call gallop(a, 21) -> ok result=6 reserved=158 spent=130 returned=28 length=6 capacity=8 words=[2, 3, 5, 8, 8, 13] | work=131 host=0 free=77 held=0 cells=9 slots=0 burned=0
+drop a length=6 capacity=8 words=[2, 3, 5, 8, 8, 13] | work=1 host=0 free=76 held=0 cells=0 slots=0 burned=0
+total host=0 free=76 work=424 burned=0

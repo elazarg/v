@@ -1,0 +1,44 @@
+// First position whose value is at least key, or the initialized length.
+// Input must be sorted. Positions beyond the word range saturate at MAX.
+fn gallop(mut array a, word key) returns word steps at_most 48*bits(n) + 14 {
+  let lo = 0;
+  let hi = 0;
+  let mid = 0;
+  let value = 0;
+
+  // Probe 0, 1, 3, 7, ... until the first miss or a value large enough.
+  repeat bits(len(a)) {
+    if hi == 4294967295 { break; } else {
+      if index i = hi in a {
+        load a[i] into value;
+        if value >= key { break; } else {
+          set lo = hi + 1;
+          set hi = 2 * hi + 1;
+          next;
+        }
+      } else { break; }
+    }
+  }
+
+  // Refine the bracket. A missing midpoint is also an upper bound.
+  // The bracket has width below 2^bits(n). Each visit at least halves it.
+  repeat bits(len(a)) {
+    if lo == hi { break; } else {
+      set mid = lo + (hi - lo) / 2;
+      if index j = mid in a {
+        load a[j] into value;
+        if value < key {
+          set lo = mid + 1;
+          next;
+        } else {
+          set hi = mid;
+          next;
+        }
+      } else {
+        set hi = mid;
+        next;
+      }
+    }
+  }
+  return lo;
+}

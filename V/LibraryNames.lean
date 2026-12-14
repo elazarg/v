@@ -63,7 +63,7 @@ private def renameArrayStmt (names : Names) (stmt : ArrayStmt) : ArrayStmt :=
   | .drain x left y right predicate item body =>
     .drain x left y right predicate item (body.map names.renameArrayStmt)
   | .guardEq .. | .reserve .. | .mac .. | .push .. | .set .. | .emit .. | .ret ..
-  | .commit .. | .partition .. | .indexed .. | .descend .. | .ascend .. | .atIndex .. => stmt
+  | .commit .. | .partition .. | .indexed .. | .bounded .. | .descend .. | .ascend .. | .atIndex .. => stmt
 
 def renameArray (names : Names) (fn : ArrayFn) : ArrayFn :=
   { fn with

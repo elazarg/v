@@ -1,13 +1,16 @@
 import V.IndexLoop
+import V.Traversal
 
 namespace V.Borrow.Indexed
 
 /-- A step can stop or choose a checked successor. Its work includes
     the decision to stop or advance. -/
-structure Step (dir : Direction) (k n : Nat) (i : Fin n) where
+structure Decision (k n : Nat) (Resume : Type) where
   state : State k n
-  next : Option (Successor dir i)
+  next : Option Resume
   work : Nat
+
+abbrev Step (dir : Direction) (k n : Nat) (i : Fin n) := Decision k n (Successor dir i)
 
 structure Walk (dir : Direction) (k : Nat) where
   cost : Nat
@@ -25,68 +28,81 @@ def start (dir : Direction) (h : 0 < n) : Fin n :=
   | .down => ⟨0, h⟩
   | .up => ⟨n - 1, by omega⟩
 
-/-- With `left` visits left, descending would pass the end of the
-    array, or ascending would push the one-based index below one. -/
-def Remaining : Direction → Fin n → Nat → Prop
-  | .down, i, left => n < 2 ^ left * (i.val + 1)
-  | .up, i, left => i.val + 1 < 2 ^ left
-
-theorem initial (dir : Direction) (h : 0 < n) :
-    dir.Remaining (dir.start h) (n.log2 + 1) := by
-  cases dir <;> simpa [Remaining, start, Nat.sub_add_cancel h] using Nat.lt_log2_self (n := n)
-
-theorem live {i : Fin n} (h : dir.Remaining i 0) : False := by
-  cases dir <;> simp [Remaining] at h <;> omega
-
-theorem advance {left : Nat} {i : Fin n} (h : dir.Remaining i (left + 1))
-    (j : Successor dir i) : dir.Remaining j.val left := by
-  have step := j.property
-  cases dir with
-  | down =>
-    simp only [Remaining, Advances, Nat.pow_succ, Nat.mul_assoc] at h step ⊢
-    exact Nat.lt_of_lt_of_le h (Nat.mul_le_mul_left _ (by omega))
-  | up =>
-    simp only [Remaining, Advances, Nat.pow_succ] at h step ⊢
-    omega
-
 end Direction
 
 namespace Walk
 
-def go (body : Walk dir k) (i : Fin n) (s : State k n) (work : Nat) :
-    (left : Nat) → dir.Remaining i left → State k n × Nat
-  | 0, h => False.elim (Direction.live h)
-  | left + 1, h =>
-    let out := (body.run i s).val
-    match out.next with
-    | none => (out.state, work + out.work)
-    | some j => go body j.val out.state (work + out.work) left (Direction.advance h j)
+abbrev Cursor (k n : Nat) := Option (Fin n) × State k n
 
-private theorem go_paid (body : Walk dir k) (i : Fin n) (s : State k n) (work left : Nat)
-    (h : dir.Remaining i left) :
-    (body.go i s work left h).2 ≤ work + body.cost * left := by
-  induction left generalizing i s work with
-  | zero => exact False.elim (Direction.live h)
-  | succ left ih =>
-    have paid := (body.run i s).property
-    rw [go, Nat.mul_succ]
+/-- For descent, use the number of whole copies of the one-based index
+    that fit in the length. Doubling the index at least halves that number. -/
+def width (dir : Direction) : Cursor k n → Nat
+  | (none, _) => 0
+  | (some i, _) => match dir with
+    | .up => i.val + 1
+    | .down => n / (i.val + 1)
+
+def step (body : Walk dir k) : Traversal.Step (Cursor k n)
+  | (none, _) => none
+  | (some i, s) =>
+    let out := (body.run i s).val
+    some ((out.next.map Subtype.val, out.state), out.work)
+
+theorem halves {i : Fin n} (j : Successor dir i) (s t : State k n) :
+    2 * width dir (some j.val, t) ≤ width dir (some i, s) := by
+  have edge := j.property
+  cases dir with
+  | up => exact edge
+  | down =>
+    change 2 * i.val + 1 ≤ j.val.val at edge
+    simp only [width]
+    apply (Nat.le_div_iff_mul_le (by omega)).mpr
+    rw [Nat.mul_comm 2, Nat.mul_assoc]
+    exact Nat.le_trans (Nat.mul_le_mul_left _ (show 2 * (i.val + 1) ≤ j.val.val + 1 by omega))
+      (Nat.div_mul_le_self ..)
+
+theorem valid (body : Walk dir k) :
+    Traversal.Valid (step (n := n) body) (width dir) body.cost := by
+  rintro ⟨_ | i, s⟩
+  · rfl
+  · refine ⟨?_, ?_, (body.run i s).property⟩
+    · cases dir with
+      | up => exact Nat.succ_pos _
+      | down => exact Nat.div_pos i.isLt (Nat.succ_pos _)
+    cases (body.run i s).val.next with
+    | none => simp [width]
+    | some j => exact halves j _ _
+
+def start (dir : Direction) (s : State k n) : Cursor k n :=
+  (if h : 0 < n then some (dir.start h) else none, s)
+
+/-- No live cursor is discarded when the logarithmic fuel runs out. -/
+theorem complete (body : Walk dir k) (s : State k n) :
+    let out := Traversal.run (step body) (start dir s) 2 (n.log2 + 1)
+    out.1.1 = none ∧ out.2 ≤ 2 + body.cost * (n.log2 + 1) := by
+  have w : width dir (start dir s) = n := by
+    unfold start
     split
-    · simp only; omega
-    · apply Nat.le_trans (ih ..)
-      omega
+    · cases dir <;> simp [width, Direction.start] <;> omega
+    · simp [width]; omega
+  have ok := valid (n := n) body
+  obtain ⟨done, paid⟩ := Traversal.complete ok (start dir s) 2 (n.log2 + 1)
+    (by rw [w]; exact Nat.lt_log2_self)
+  refine ⟨?_, paid⟩
+  have stop := (Traversal.terminal ok _).mp done
+  generalize Traversal.run _ _ _ _ = out at stop ⊢
+  rcases out with ⟨⟨_ | i, s⟩, work⟩
+  · rfl
+  · contradiction
 
 /-- Charge setup and the empty test once, even on empty arrays. -/
 def scan (body : Walk dir k) (s : State k n) : State k n × Nat :=
-  if h : 0 < n then
-    body.go (dir.start h) s 2 (n.log2 + 1) (dir.initial h)
-  else (s, 2)
+  let out := Traversal.run (step body) (start dir s) 2 (n.log2 + 1)
+  (out.1.2, out.2)
 
 theorem scan_paid (body : Walk dir k) (s : State k n) :
-    (body.scan s).2 ≤ 2 + body.cost * (n.log2 + 1) := by
-  unfold scan
-  split
-  · exact go_paid ..
-  · exact Nat.le_add_right ..
+    (body.scan s).2 ≤ 2 + body.cost * (n.log2 + 1) :=
+  (body.complete s).2
 
 end Walk
 end V.Borrow.Indexed

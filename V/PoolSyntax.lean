@@ -67,12 +67,23 @@ inductive IndexStmt where
   | set (name : String) (value : Expr)
   deriving Repr, Inhabited
 
-inductive DescentStmt where
-  | step (op : IndexStmt) (rest : DescentStmt)
-  | branch (test : Expr) (yes no : DescentStmt)
-  | probe (name : String) (index : IndexExpr) (yes no : DescentStmt)
-  | next (name : String)
+/-- A traversal path ends in one explicit decision. The driver specifies
+    what evidence a probe supplies and what can start the next visit. -/
+inductive PathStmt (Probe Next : Type) where
+  | step (op : IndexStmt) (rest : PathStmt Probe Next)
+  | branch (test : Expr) (yes no : PathStmt Probe Next)
+  | probe (name : String) (index : Probe) (yes no : PathStmt Probe Next)
+  | next (value : Next)
   | stop
+  deriving Repr, Inhabited
+
+abbrev DescentStmt := PathStmt IndexExpr String
+abbrev RepeatStmt := PathStmt (Expr × String) Unit
+
+inductive RepeatBound where
+  | fixed (visits : Nat)
+  | length (array : String)
+  | bits (array : String)
   deriving Repr, Inhabited
 
 inductive OwnArg where
@@ -97,6 +108,7 @@ inductive ArrayStmt where
   | ret (value : Option Expr)
   | partition (item array : String) (predicate : Expr) (dest : String)
   | indexed (cursor array : String) (divisor : Nat) (body : List IndexStmt)
+  | bounded (limit : RepeatBound) (body : RepeatStmt)
   | descend (cursor array : String) (body : DescentStmt)
   | ascend (cursor array : String) (body : DescentStmt)
   | prefixes (cursor array : String) (body : List IndexStmt) (fn : String)
@@ -131,7 +143,7 @@ def ArrayStmt.calls : ArrayStmt → List String
   | .ifLength _ _ below full => below.flatMap ArrayStmt.calls ++ full.flatMap ArrayStmt.calls
   | .each _ _ body _ _ | .drain _ _ _ _ _ _ body => body.flatMap ArrayStmt.calls
   | .guardEq .. | .reserve .. | .mac .. | .push .. | .set .. | .emit .. | .ret ..
-  | .commit .. | .partition .. | .indexed .. | .descend .. | .ascend .. | .atIndex .. => []
+  | .commit .. | .partition .. | .indexed .. | .bounded .. | .descend .. | .ascend .. | .atIndex .. => []
 
 def ArrayFn.calls (fn : ArrayFn) : List String :=
   fn.contract.toList.map (·.target) ++ fn.body.flatMap ArrayStmt.calls

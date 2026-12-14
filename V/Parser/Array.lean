@@ -154,40 +154,50 @@ private def parseIndexLoop (cursor : String) (tokens : List Token) :
   let (body, rest) ← parseIndexBlock rest
   return (.indexed cursor array divisor body, rest)
 
+private structure PathParser (P N : Type) where
+  probe : List Token → Except String (P × List Token)
+  next : List Token → Except String (N × List Token)
+
+private def parseWordProbe (tokens : List Token) : Except String ((Expr × String) × List Token) := do
+  let (offset, rest) ← parseArrayExpr tokens
+  let rest ← expect (.word "in") rest
+  let (array, rest) ← parseName rest "an array parameter name"
+  return ((offset, array), rest)
+
 mutual
-  private partial def parseDescentBlock (tokens : List Token) :
-      Except String (DescentStmt × List Token) := do
+  private partial def parsePathBlock (syntaxFor : PathParser P N) (tokens : List Token) :
+      Except String (PathStmt P N × List Token) := do
     let rest ← expect (.symbol '{') tokens
-    let (body, rest) ← parseDescentBody rest
+    let (body, rest) ← parsePathBody syntaxFor rest
     return (body, ← expect (.symbol '}') rest)
 
-  private partial def parseDescentArms (tokens : List Token) :
-      Except String (DescentStmt × DescentStmt × List Token) := do
-    let (yes, rest) ← parseDescentBlock tokens
+  private partial def parsePathArms (syntaxFor : PathParser P N) (tokens : List Token) :
+      Except String (PathStmt P N × PathStmt P N × List Token) := do
+    let (yes, rest) ← parsePathBlock syntaxFor tokens
     let rest ← expect (.word "else") rest
-    let (no, rest) ← parseDescentBlock rest
+    let (no, rest) ← parsePathBlock syntaxFor rest
     return (yes, no, rest)
 
-  private partial def parseDescentBody (tokens : List Token) :
-      Except String (DescentStmt × List Token) := do
+  private partial def parsePathBody (syntaxFor : PathParser P N) (tokens : List Token) :
+      Except String (PathStmt P N × List Token) := do
     match tokens with
     | ⟨.word "if", _⟩ :: ⟨.word "index", _⟩ :: ⟨.word name, _⟩ :: rest =>
       let rest ← expect (.symbol '=') rest
-      let (index, rest) ← parseIndexExpr rest
-      let (yes, no, rest) ← parseDescentArms rest
+      let (index, rest) ← syntaxFor.probe rest
+      let (yes, no, rest) ← parsePathArms syntaxFor rest
       return (.probe name index yes no, rest)
     | ⟨.word "if", _⟩ :: rest =>
       let (test, rest) ← parseArrayExpr rest
-      let (yes, no, rest) ← parseDescentArms rest
+      let (yes, no, rest) ← parsePathArms syntaxFor rest
       return (.branch test yes no, rest)
     | ⟨.word "next", _⟩ :: rest =>
-      let (name, rest) ← parseName rest "an index name"
+      let (name, rest) ← syntaxFor.next rest
       return (.next name, ← expect (.symbol ';') rest)
     | ⟨.word "break", _⟩ :: rest => return (.stop, ← expect (.symbol ';') rest)
     | _ =>
       let (op, rest) ← parseIndexStmt tokens
         "an indexed operation, 'if', 'next', or 'break' in an indexed traversal"
-      let (body, rest) ← parseDescentBody rest
+      let (body, rest) ← parsePathBody syntaxFor rest
       return (.step op body, rest)
 end
 
@@ -195,8 +205,19 @@ private def parseWalk (up : Bool) (tokens : List Token) : Except String (ArraySt
   let (cursor, rest) ← parseName tokens "a traversal cursor name"
   let rest ← expect (.word "in") rest
   let (array, rest) ← parseName rest "an array parameter name"
-  let (body, rest) ← parseDescentBlock rest
+  let (body, rest) ← parsePathBlock ⟨parseIndexExpr, (parseName · "an index name")⟩ rest
   return ((if up then ArrayStmt.ascend else ArrayStmt.descend) cursor array body, rest)
+
+private def parseRepeatBound (tokens : List Token) : Except String (RepeatBound × List Token) := do
+  match tokens with
+  | ⟨.number n, _⟩ :: rest => return (.fixed n, rest)
+  | ⟨.word "len", _⟩ :: _ =>
+    let (name, rest) ← parseArrayLength tokens
+    return (.length name, rest)
+  | ⟨.word "bits", _⟩ :: rest =>
+    let (name, rest) ← parseArrayLength (← expect (.symbol '(') rest)
+    return (.bits name, ← expect (.symbol ')') rest)
+  | _ => expected "a literal, len(array) or bits(len(array))" tokens
 
 /-- Both scan modifiers are contextual. A complete limit clause can
     follow an array whose name happens to be "reverse". -/
@@ -219,9 +240,7 @@ mutual
     match tokens with
     | ⟨.word "if", _⟩ :: ⟨.word "index", _⟩ :: ⟨.word cursor, _⟩ :: rest =>
       let rest ← expect (.symbol '=') rest
-      let (offset, rest) ← parseArrayExpr rest
-      let rest ← expect (.word "in") rest
-      let (array, rest) ← parseName rest "an array parameter name"
+      let ((offset, array), rest) ← parseWordProbe rest
       let (hit, rest) ← parseIndexBlock rest
       let rest ← expect (.word "else") rest
       let (miss, rest) ← parseIndexBlock rest
@@ -262,6 +281,10 @@ mutual
       let rest ← expect (.word "else") rest
       let rest ← expect (.word "return") rest
       return (.reserve array, ← expect (.symbol ';') rest)
+    | ⟨.word "repeat", _⟩ :: rest => do
+      let (limit, rest) ← parseRepeatBound rest
+      let (body, rest) ← parsePathBlock ⟨parseWordProbe, fun ts => .ok ((), ts)⟩ rest
+      return (.bounded limit body, rest)
     | ⟨.word "ascend", _⟩ :: rest => parseWalk true rest
     | ⟨.word "descend", _⟩ :: rest => parseWalk false rest
     | ⟨.word "for", _⟩ :: ⟨.word cursor, _⟩ :: ⟨.word "in", _⟩ ::

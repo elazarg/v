@@ -50,12 +50,43 @@ An ordinary `return;` or `return expr;` succeeds and keeps completed writes. A v
 
 | Form | Supported composition |
 | --- | --- |
-| Single-array edit | Use element scans such as `for x in reverse a limit count { ... }`, checked single-position edits, counted index loops, logarithmic `descend` and `ascend` traversals, or shrinking prefixes. A scan snapshots its visit limit at entry and can stop with an early return. An element loan excludes nested traversal or a second loan of the whole array. Use `partition` for binary search over a true prefix. The checker bounds the search. The library supplies any sortedness or monotonicity invariant. |
+| Single-array edit | Use element scans such as `for x in reverse a limit count { ... }`, checked single-position edits, counted index loops, bounded `repeat` blocks, logarithmic `descend` and `ascend` traversals, or shrinking prefixes. A scan snapshots its visit limit at entry and can stop with an early return. An element loan excludes nested traversal or a second loan of the whole array. Use `partition` for binary search over a true prefix. The checker bounds the search. The library supplies any sortedness or monotonicity invariant. |
 | Single-array call | A fixed-length helper can run between edits. `call f(a, expr) into w;` writes a returned word to an existing slot after evaluating the arguments. `return call f(a, expr);` forwards a word. A growing helper can be forwarded at entry or used with `try call ... else return;` at entry followed by fixed-length work. A chain of read-only equality guards can precede these fallible operations. |
 | Single append | `try reserve a else return;` at entry secures one `push a w;`. A possible refusal must precede writes. The checker admits one such reservation, possibly after read-only early-return guards. The successful continuation can edit the extended array. |
 | Stream | A function with readers has a checked traversal form. It can scan readers to update private words and emit, or use a two-reader cursor with a preference expression and an optional final commit. A one-reader batch may run one void helper per visit, optionally branching below and at an incoming word limit, followed by at most one fixed pass on the destination with no word operands. Use `call finish(dst);` for a void pass or `return call finish(dst);` to forward its word. The full branch must preserve length. The batch reserves sufficient storage before editing. |
 
 These forms have different bodies. An array scan does not acquire arbitrary nested blocks. A stream batch cannot mix a destination call with more statements in its visit. A two-reader commit writes specified fields into the initialized prefix, preserving the suffix. A guard may return successfully before a commit. See the [checked access and traversal rules](Resources.md#checking-one-position) and [stream forms and pricing](Resources.md#variable-length-output).
+
+### Bounded visits
+
+A single-array function can choose its own next position. Here each word names a parent. A node that names itself is a root.
+
+```v
+fn reachesRoot(mut array links, word pos) returns word steps infer {
+  let parent = 0;
+  let found = 0;
+  repeat len(links) {
+    if index i = pos in links {
+      load links[i] into parent;
+      if parent == pos {
+        set found = 1;
+        break;
+      } else {
+        set pos = parent;
+        next;
+      }
+    } else { break; }
+  }
+  return found;
+}
+```
+
+A missing parent takes the outer `else`. A cycle consumes the visit limit. Both return zero. An empty buffer runs no visits. The [path compression library](../examples/library/links.vlib) uses a second pass to edit only paths that reach a root.
+
+- `repeat 32`, `repeat len(a)` and `repeat bits(len(a))` fix a maximum number of visits on entry. Length is the initialized length. The bit length of zero is one in V.
+- Each path ends in `break;` or `next;`. A break or exhausted count continues after the loop. All completed edits survive. If exhaustion matters, record success explicitly as in `found` above.
+- A visit can set frame words, branch on word expressions and check positions with `if index i = expr in a`. A checked position is fixed for the successful arm, including any nested branches. Loads, stores and swaps require such positions. Each new visit starts without any checked bindings.
+- The [grant](Resources.md#bounded-visits) covers two setup steps and the most expensive path for every allowed visit. Execution pays for the paths taken. The author still has to justify that the chosen count suffices for the algorithm.
 
 ## Owners and loans
 

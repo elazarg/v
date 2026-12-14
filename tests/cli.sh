@@ -577,6 +577,8 @@ done
 python3 -B tests/shortlist.py "$v"
 python3 -B tests/visits.py "$v"
 python3 -B tests/checked_index.py "$v"
+python3 -B tests/bounded.py "$v"
+python3 -B tests/gallop.py "$v"
 python3 -B tests/word_flow.py "$v"
 python3 -B tests/duplex.py "$v"
 python3 -B tests/settlement.py "$v"
