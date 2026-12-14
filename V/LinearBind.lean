@@ -146,8 +146,4 @@ def Code.testZero (op : Operand k) : Code k A (A ⊕ A) :=
         ⟨_, _, List.mem_cons_of_mem _ List.mem_cons_self, Path.push_rel true,
          by simp [Effect.Covers, cells], by simp [Facts.Holds, room, Nat.pos_of_ne_zero h]⟩⟩⟩
 
-/-- Inspect one word for one step, without opening a call frame. -/
-def Code.ifZero {a b : Port} (op : Operand k) (yes no : Body k a b) : Body k a b :=
-  charge 0 ((testZero op).seq (branch yes no))
-
 end V.Linear

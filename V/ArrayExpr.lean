@@ -1,3 +1,4 @@
+import V.WordExpr
 import V.ArrayLoop
 
 namespace V.Borrow
@@ -36,40 +37,34 @@ structure Formula (α : Type) where
   read : α → Word
   cost : Nat
 
-private def arithmetic (op : Bin) (x y : Word) : Word :=
-  let v := match op with
-    | .add => x.val + y.val
-    | .sub => x.val + radix - y.val
-    | .mul => x.val * y.val
-    | .div => x.val / y.val
-    | .mod => x.val % y.val
-  ⟨v % radix, Nat.mod_lt _ (by decide)⟩
-
-def formula (resolve : String → Except String (α → Word)) :
-    Expr → Except String (Formula α)
+private def compileWord {α : Type} (resolve : String → Except String (α → Word)) :
+    Expr → Except String (α → Word)
   | .lit n => do
     let v ← wordLiteral n
-    return ⟨fun _ => v, 1⟩
-  | .var x => do return ⟨← resolve x, 1⟩
+    return fun _ => v
+  | .var x => resolve x
   | .bin op a b => do
-    let l ← formula resolve a
-    let r ← formula resolve b
-    return ⟨fun env => arithmetic op (l.read env) (r.read env), l.cost + r.cost + 1⟩
-
+    let l ← compileWord resolve a
+    let r ← compileWord resolve b
+    return fun env => op.evalWord (l env) (r env)
   | .compare op a b => do
-    let l ← formula resolve a
-    let r ← formula resolve b
-    return ⟨fun env => if op.test (l.read env).val (r.read env).val then ⟨1, by decide⟩ else ⟨0, by decide⟩,
-      l.cost + r.cost + 1⟩
+    let l ← compileWord resolve a
+    let r ← compileWord resolve b
+    return fun env => op.evalWord (l env) (r env)
   | .select condition yes no => do
-    let c ← formula resolve condition
-    let y ← formula resolve yes
-    let n ← formula resolve no
-    return ⟨fun env =>
-      let a := y.read env
-      let b := n.read env
-      if (c.read env).val != 0 then a else b,
-      c.cost + y.cost + n.cost + 1⟩
+    let c ← compileWord resolve condition
+    let y ← compileWord resolve yes
+    let n ← compileWord resolve no
+    return fun env => Word.select (c env) (y env) (n env)
+  | .min a b => do
+    let l ← compileWord resolve a
+    let r ← compileWord resolve b
+    return fun env => min (l env) (r env)
+  | .length .. => .error "length requires a count expression"
+
+def formula (resolve : String → Except String (α → Word)) (e : Expr) :
+    Except String (Formula α) := do
+  return ⟨← compileWord resolve e, e.cost⟩
 
 def param (f : ArrayFn) (name : String) :
     Except String (Vector Word f.params.length → Word) := do

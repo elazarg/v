@@ -106,6 +106,37 @@ private def Scope.uninformative (f : Scope) : Operand f.params.length → Bool
 private def Scope.bind (f : Scope) (name : String) (wide : Bool) : Scope :=
   ⟨f.origin, name :: f.params, Fin.cases wide f.fullRange, f.trimBound⟩
 
+/-- A word test sends the same owner down either path. This internal
+    sum is consumed immediately by the ordinary branch combinator. -/
+private abbrev TestResult (a : Port) := Port.choice "test" "zero" a a
+
+private def testWord (a : Port) (op : Operand k) :
+    Elaborated k a (TestResult a) :=
+  ⟨Code.testZero op, _, Ready.testZero op⟩
+
+private def bindLocal (value : LocalWord k a) (cost : Nat) (body : Elaborated (k+1) a b) :
+    Elaborated k a b :=
+  body.map (Code.bindRange value.read value.cap value.bound cost body.code
+    value.floor value.lower) Ready.bindRange
+
+/-- Keep the single-tick instruction and its flow facts for operand
+    tests. For a computed predicate, bind a temporary only inside the
+    test. Its zero exit corresponds to the false arm. -/
+private def condition (f : Scope) (a : Port) (expr : Expr) :
+    Except String (Elaborated f.params.length a (TestResult a) × Bool) := do
+  let operand : Expr → Option OwnArg
+    | .lit n => some (.lit n)
+    | .var name => some (.var name)
+    | _ => none
+  let (value, onZero) := match expr with
+    | .compare .eq e (.lit 0) | .compare .eq (.lit 0) e => (operand e, true)
+    | .compare .ne e (.lit 0) | .compare .ne (.lit 0) e => (operand e, false)
+    | _ => (operand expr, false)
+  if let some arg := value then
+    return (testWord a (← Operand.compile f.params arg), onZero)
+  let v ← LocalWord.compile f.params a expr f.uninformative
+  return (bindLocal v expr.cost (testWord a (.param ⟨0, by omega⟩)), false)
+
 private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Derivations) (f : Scope)
     (a : Port) (body : List OwnStmt) : Except String (Result f.params.length a) := do
   if let .focus right leftBlock :: .focus other rightBlock :: rest := body then
@@ -138,15 +169,16 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Deriv
       let value ← LocalWord.compile f.params a expr f.uninformative
       let inner := f.bind name (f.uninformative value.cap)
       let ⟨b, code⟩ ← compileBlock arrays ts fs inner a tail
-      return ⟨b, code.map (Code.bindRange value.read value.cap value.bound (expr.cost + 1)
-        code.code value.floor value.lower) Ready.bindRange⟩
-    | .ifZero arg yes no =>
-      let op ← Operand.compile f.params arg
+      return ⟨b, bindLocal value (expr.cost + 1) code⟩
+    | .branch expr yes no =>
+      let (test, onZero) ← condition f a expr
       let ⟨b, l⟩ ← compileBlock arrays ts fs f a yes
       let ⟨c, r⟩ ← compileBlock arrays ts fs f a no
       let ⟨eq⟩ ← expect c b
       let r : Elaborated f.params.length a b := eq ▸ r
-      finish ⟨b, l.combine r (Code.ifZero op l.code r.code) Ready.ifZero⟩
+      let arms : Elaborated f.params.length (TestResult a) b :=
+        if onZero then l.branch r else r.branch l
+      finish ⟨b, (test.seq arms).charge 0⟩
     | .scratch block refused =>
       let ⟨b, fallback⟩ ← compileBlock arrays ts fs f a refused
       let ⟨c, code⟩ ← compileBlock arrays ts fs f (.pair .array a) block

@@ -50,12 +50,8 @@ theorem bindWord {read : Vector Word k → a.El → Word} {cap : Operand k}
     (Code.bindWord read cap bound cost body).Ready (req.pass (prices cap)) :=
   bindRange h
 
-theorem ifZero {op : Operand k} {yes no : Body k a b} {r t : Form k}
-    (hy : yes.Ready r) (hn : no.Ready t) :
-    (Code.ifZero op yes no).Ready
-      ((Form.const 0).thenSpace (fun _ => (testZero (A := a.El) op).flow.summary.growth) (r.join t)) := by
-  apply charge
-  apply seq _ (hy.branch hn)
+theorem testZero (op : Operand k) :
+    (Code.testZero (A := a.El) op).Ready (.const 0) := by
   intro xs x s _
   simp only [RespondsAt, Code.testZero]
   split <;> exact ⟨_, fun _ _ => rfl⟩

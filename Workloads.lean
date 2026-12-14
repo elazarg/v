@@ -49,6 +49,8 @@ private def expr (e : Expr) : List String :=
     | .bin op x y => (variants% V.Bin)[op.ctorIdx]! :: expr x ++ expr y
     | .compare op x y => (variants% V.Cmp)[op.ctorIdx]! :: expr x ++ expr y
     | .select condition yes no => expr condition ++ expr yes ++ expr no
+    | .length _ => []
+    | .min l r => expr l ++ expr r
 
 private def count (n : Count) : List String :=
   (variants% V.Count)[n.ctorIdx]! :: match n with
@@ -147,9 +149,9 @@ private def poolExpr (e : PoolExpr) : List String :=
 
 private partial def ownStmt (s : OwnStmt) : List String :=
   (variants% V.OwnStmt)[s.ctorIdx]! :: match s with
-    | .word _ e => poolExpr e
+    | .word _ e => expr e
     | .commit args => args.flatMap ownArg
-    | .ifZero arg yes no => ownArg arg ++ yes.flatMap ownStmt ++ no.flatMap ownStmt
+    | .branch test yes no => expr test ++ yes.flatMap ownStmt ++ no.flatMap ownStmt
     | .scratch yes no => yes.flatMap ownStmt ++ no.flatMap ownStmt
     | .trim arg side => (variants% V.TrimEnd)[side.ctorIdx]! :: ownArg arg
     | .reserve arg | .fill arg | .save arg => ownArg arg

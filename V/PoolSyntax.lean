@@ -39,7 +39,16 @@ inductive Expr where
   | bin (op : Bin) (a b : Expr)
   | compare (op : Cmp) (a b : Expr)
   | select (condition yes no : Expr)
+  | length (path : String)
+  | min (left right : Expr)
   deriving Repr, Inhabited
+
+/-- A word operation costs one tick in addition to its operands.
+    Selection evaluates and charges both alternatives. -/
+def Expr.cost : Expr → Nat
+  | .lit _ | .var _ | .length _ => 1
+  | .bin _ l r | .compare _ l r | .min l r => l.cost + r.cost + 1
+  | .select c y n => c.cost + y.cost + n.cost + 1
 
 inductive IndexExpr where
   | lit (n : Nat)
@@ -167,8 +176,8 @@ inductive TrimEnd where
 inductive OwnStmt where
   | save (value : OwnArg)
   | take (name : String)
-  | word (name : String) (expr : PoolExpr)
-  | ifZero (arg : OwnArg) (yes no : List OwnStmt)
+  | word (name : String) (expr : Expr)
+  | branch (test : Expr) (yes no : List OwnStmt)
   | commit (values : List OwnArg)
   | scratch (body refused : List OwnStmt)
   | start
@@ -203,7 +212,7 @@ def OwnStmt.references : OwnStmt → List OwnReference
   | .borrow name _ | .borrowInto _ name _ _ => [.array name]
   | .borrowThen _ name _ _ yes no => .array name :: (yes.flatMap references ++ no.flatMap references)
   | .wrap name _ => [.typeName name]
-  | .ifZero _ yes no | .scratch yes no => yes.flatMap references ++ no.flatMap references
+  | .branch _ yes no | .scratch yes no => yes.flatMap references ++ no.flatMap references
   | .focus _ body => body.flatMap references
   | .cases _ arms => arms.flatMap fun arm => arm.2.flatMap references
   | .save .. | .take .. | .word .. | .commit .. | .start | .advance ..

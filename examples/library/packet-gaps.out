@@ -1,0 +1,14 @@
+draw 108 | work=0 host=0 free=108 held=0 cells=0 slots=0 burned=0
+array log length=0 capacity=0 words=[] | work=1 host=0 free=107 held=0 cells=1 slots=0 burned=0
+call recordGap(log, 4294967294, 1) -> result Gap need=24 spent=24 returned=0 held=0 | work=24 host=0 free=83 held=0 cells=2 slots=0 burned=0
+call resume(result) -> log array need=2 spent=2 returned=0 held=0 | work=2 host=0 free=81 held=0 cells=2 slots=0 burned=0
+call recordGap(log, 1, 2) -> result Gap need=10 spent=10 returned=0 held=0 | work=10 host=0 free=71 held=0 cells=2 slots=0 burned=0
+call resume(result) -> log array need=2 spent=2 returned=0 held=0 | work=2 host=0 free=69 held=0 cells=2 slots=0 burned=0
+call recordGap(log, 2, 1) -> result Gap need=14 spent=14 returned=0 held=0 | work=14 host=0 free=55 held=0 cells=2 slots=0 burned=0
+call resume(result) -> log array need=2 spent=2 returned=0 held=0 | work=2 host=0 free=53 held=0 cells=2 slots=0 burned=0
+call recordGap(log, 2, 500) -> result Gap need=25 spent=25 returned=0 held=0 | work=25 host=0 free=28 held=0 cells=3 during=4 slots=0 burned=0
+call resume(result) -> log array need=2 spent=2 returned=0 held=0 | work=2 host=0 free=26 held=0 cells=3 slots=0 burned=0
+call recordGap(log, 500, 504) -> result Gap need=24 spent=23 returned=1 held=0 | work=23 host=0 free=3 held=0 cells=3 slots=0 burned=0
+call resume(result) -> log array need=2 spent=2 returned=0 held=0 | work=2 host=0 free=1 held=0 cells=3 slots=0 burned=0
+drop log length=2 capacity=2 words=[2, 255] | work=1 host=0 free=0 held=0 cells=0 slots=0 burned=0
+total host=0 free=0 work=108 burned=0

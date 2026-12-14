@@ -39,6 +39,7 @@ def compileCap (names : List String) (expr : Expr) : Except String (Form names.l
   | .bin .mod _ _ => .error "resource caps do not support remainder"
   | .compare _ _ _ => .error "resource caps do not support comparisons"
   | .select _ _ _ => .error "resource caps do not support conditional expressions"
+  | .length .. | .min .. => .error "resource caps do not support length or minimum"
 
 /-- A time cap may multiply two affine factors. Keep the storage grammar
     affine so variable substitution can never raise the degree of time. -/

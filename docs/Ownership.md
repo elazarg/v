@@ -272,11 +272,39 @@ prove { when k == 0 grant <= 17, extra_cells <= 0, frames <= 1; } {
 
 **Reading a length.** Use `len(self)` on an array or follow the current product with `len(first)`, `len(second)` or a longer path such as `len(first.second)`. The path ends at a visible array. Only an authorized match can open a named alternative. The value is the initialized length when the statement runs. Later changes to the array leave the word unchanged.
 
-**Binding and testing.** A local word lasts for the rest of its block. It can be passed into calls and used in nested blocks. There is no shadowing or assignment. The binding costs one step plus the expression. Each literal, word read and length costs one, a minimum adds one and division by a positive literal adds two. The local lives with immutable arguments in the abstract frame. An `if` costs one step, compares a word operand to zero, and requires an `else` with the same output type. Only the chosen arm runs.
+#### Scalar expressions
 
-[Count compilation](../V/LinearCount.lean) uses exact natural intermediates. A word argument or a literal within word range supplies a ceiling. Division preserves a ceiling and either side of `min` can supply one. A bare length has no word bound in the abstract machine. For a saturating conversion write `min(4294967295, len(self))`. When the compiler cannot derive a ceiling it rejects the binding.
+An owning function can compute directly with words in its frame. A local lasts for the rest of its block, including nested blocks. It cannot be reassigned or shadowed. The [packet gap logger](../examples/library/packet-gaps.v) uses unsigned wraparound to measure the distance between two sequence numbers.
 
-**Writing a prefix.** On a single array, `commit(a, b)` takes one or more word operands and returns `patch`. Its `short` exit costs two and changes nothing, even if unused capacity would suffice. Its `ok` exit costs two plus two per field, preserving the suffix, length and capacity. The [proof](../V/LinearPatch.lean) shares the cursor's field writer. In the example, dispatch, binding, test, focus, two stores with their reads and length check, match and wrap cost `1 + 6 + 1 + 1 + 6 + 1 + 1 = 17`. A short report takes 13.
+```v
+word distance = current - previous;
+if distance <= 1 {
+  wrap Gap.Ignored;
+} else {
+  // Discard stale readings or log the number of missing packets.
+  …
+}
+```
+
+With `previous = 4294967294` and `current = 1`, the distance is three. The logger records two missing packets. The calculation needs no additional frame, allocation or loan.
+
+* Array and owning functions share [word operators](../V/WordExpr.lean) and [expression costs](../V/PoolSyntax.lean). Arithmetic wraps at each operation modulo 2³². Division by zero gives zero and remainder by zero gives the dividend. Comparisons produce zero or one. `select(test, a, b)` returns `a` for any nonzero test. Both alternatives must be valid and both are charged.
+* Each literal, word read, length and operator costs one step. Binding adds one. The subtraction above costs four steps including binding. The comparison costs three and branching adds one. Both blocks must yield the same owner shape. Only the selected block runs.
+* A direct test of a single word name or literal, including `if k == 0` or `if k != 0` in either operand order, takes one step total. These tests retain zero and positive facts about the operand. A computed condition uses a temporary inside the test and generally provides no facts about its inputs.
+
+**Where a count becomes a word.** [Count compilation](../V/LinearCount.lean) keeps lengths, minima and division by a positive literal exact. A literal within range or a word supplies a ceiling. Either side of `min` can bound the result. A bare length has no word bound in the abstract machine. Bound it before binding it or using it in a word operation.
+
+```v
+word clipped = min(4294967295, len(self));
+word next = clipped + 1;                 // wraps if clipped is the maximum word
+word pairs = min(limit, len(self) / 2);  // divide at natural precision
+```
+
+V rejects `min(limit, len(self) + 1)` because the addition needs a word before the outer minimum runs. A comparison supplies an upper bound of one. A selection keeps a common ceiling if one arm’s bound covers the other. General arithmetic can produce any word. To pass a calculation to an owning call, loan or `commit`, bind the result first.
+
+#### Editing an owned array
+
+**Writing a prefix.** On a single array, `commit(a, b)` takes one or more word operands and returns `patch`. Its `short` exit costs two and changes nothing, even if unused capacity would suffice. Its `ok` exit costs two plus two per field, preserving the suffix, length and capacity. The [proof](../V/LinearPatch.lean) shares the cursor's field writer. In `auditWeights` above, dispatch, binding, test, focus, two stores with their reads and length check, match and wrap cost `1 + 6 + 1 + 1 + 6 + 1 + 1 = 17`. A short report takes 13.
 
 **Removing words from either end.** On a single array, `trim width;` removes a suffix. Spelling it `trim width from back;` has the same effect. Use `trim width from front;` to remove a prefix and keep the surviving words in order. Both forms return `patch` and retain capacity. A successful trim makes exactly `width` more slots available to this owner. It releases no cells to the pool.
 

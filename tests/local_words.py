@@ -131,7 +131,7 @@ def check_rejections(cli, path):
         ('array', 'word n = k; word n = 0;', "duplicate word 'n'"),
         ('array', 'word n = min(k, len(self) / 0);', 'positive natural number divisor'),
         ('array', 'word n = 4294967296;', 'local count needs a word bound'),
-        ('array', 'if k == 1 {} else {}', "expected 0"),
+        ('array', 'if k == missing {} else {}', "unknown word 'missing'"),
         ('array', 'if 0 == 0 {} else { commit(missing); }', "unknown word 'missing'"),
         ('array', 'scratch {} else { wrap patch.ok; }', 'use commit'),
         ('array', 'commit();', 'natural number or word parameter'),

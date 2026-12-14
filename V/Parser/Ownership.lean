@@ -95,12 +95,11 @@ mutual
     match tokens with
     | ⟨.word "word", _⟩ :: rest =>
       let (name, rest) ← parseName rest "a local word name"
-      let (expr, rest) ← parsePoolExpr (← expect (.symbol '=') rest) true
+      let (expr, rest) ← parseExpr (← expect (.symbol '=') rest) .owned
       return (.word name expr, ← expect (.symbol ';') rest)
     | ⟨.word "if", _⟩ :: rest =>
-      let (arg, rest) ← parseOwnArg rest
-      let rest ← expect (.paired '=' '=') rest
-      alternatives (.ifZero arg) (← expect (.number 0) rest)
+      let (test, rest) ← parseExpr rest .owned
+      alternatives (.branch test) rest
     | ⟨.word "save", _⟩ :: rest => unary .save rest
     | ⟨.word "take", _⟩ :: rest =>
       let (name, rest) ← parseName rest "a local word name"
