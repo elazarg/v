@@ -736,7 +736,9 @@ prove { grant <= 5*capacity + 17, extra_cells <= 0, frames <= 2; } {
 
 The [first repair](examples/library/checksum-repair.out) takes 32 steps. The same call on the corrected packet takes 23. Binding the result costs one step. The immutable word lasts until the end of the current block. The [signal review](examples/library/signal-review.vlib) uses such a word to choose a private tag that survives until delivery or cancellation.
 
-A [stream loan](docs/Ownership.md#borrowing-an-array-function) lends a destination and a shared reader. Match `ok` or `full` to recover both. The [log policy](examples/library/log-policy.vlib) uses the first refusal's refund to try a smaller output inside the same function.
+If the helper can grow the array, `borrow` returns a [fallible loan](docs/Ownership.md#growing-array-loans). Match `ok` or `full` to recover the array, or pass the loan to another function. The [ingestion client](examples/library/ingest.v) keeps a packet pending on refusal, frees a decode buffer and retries. [Compare the four call paths](docs/Interactions.md#following-a-refusal-across-calls).
+
+A [stream loan](docs/Ownership.md#stream-loans) lends a destination and a shared reader. Match `ok` or `full` to recover both. The [log policy](examples/library/log-policy.vlib) uses the first refusal's refund to try a smaller output inside the same function.
 
 The [contract version](examples/library/contract-log.vlib) puts the stream behind a public price. Its retry calls a second ownership function that borrows the stream. Each caller can spend the guaranteed refund immediately. The trace returns any additional savings at settlement. Three implementations pass the same 107-step budget and finish in 70, 68 and 74 steps. [Nested call rules](docs/Ownership.md#nested-calls-through-a-contract)
 

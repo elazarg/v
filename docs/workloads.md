@@ -328,6 +328,7 @@ The spare-slot workload checks single-array pool quotes at full and spare capaci
 | Pushing a returned word to the original array or a queue | [Packet](../examples/library/packet.v) |
 | Fallible word results, forwarding, delivery and recovery | [Journal](../examples/library/journal.v), [Retry](../examples/library/journal-retry.v) |
 | Bind a possibly growing child and scan its result | [Journal verification](../examples/library/continued.v) |
+| Fallible array loans, refusal and retry through an owning contract | [Sample ingestion](../examples/library/ingest.v) |
 | Shared input loans, private words and record fields | [Concatenation](../examples/library/concatenate.v) |
 | Conditional output, repeated resizing and a final marker | [Framing](../examples/library/framing.v) |
 | Binary partition search, unsigned comparisons, selection and bit-length budgets | [Sorted-array queries](../examples/library/search.vlib) |

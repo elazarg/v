@@ -18,7 +18,7 @@ private def required : List String :=
   variants% V.Bin ++ variants% V.Driver ++ variants% V.ArrayStmt ++
   variants% V.IndexExpr ++ variants% V.IndexStmt ++ variants% V.DescentStmt ++
   variants% V.OwnShape ++ variants% V.OwnStmt ++ variants% V.OwnArg ++
-  ["contract call", "net debit cap", "growth cap", "limited element scan", "reverse element scan", "focused word loan", "opaque linear type", "public exits", "live owner argument", "fixed array loan", "stream loan", "contract loan", "commit loan", "first owner", "second owner", "match first", "match second", "nested owner", "owner split", "owner caps", "conditional owner caps", "owner parameter equality", "frames", "spent", "array steps infer", "array steps at_most", "pool call fallback", "library import",
+  ["contract call", "net debit cap", "growth cap", "limited element scan", "reverse element scan", "focused word loan", "opaque linear type", "public exits", "live owner argument", "fixed array loan", "growing array loan", "stream loan", "contract loan", "commit loan", "first owner", "second owner", "match first", "match second", "nested owner", "owner split", "owner caps", "conditional owner caps", "owner parameter equality", "frames", "spent", "array steps infer", "array steps at_most", "pool call fallback", "library import",
     "returns word", "guard returns word", "call into word", "call then push", "fallible word delivery",
     "array local let", "array state member", "read-only array parameter", "guarded emit", "unconditional emit",
     "emit outside scan", "batch helper call", "stream entry guard", "capped contract", "named visit"]
@@ -440,9 +440,8 @@ private def sameArrayEffect (direct : Borrow.Completion r) (inline : Borrow.Comp
   direct.isFull == inline.isFull && direct.word? == inline.word? &&
     before.data == after.data && before.capacity == after.capacity && directScratch == inlineScratch
 
-private def verifyInlineArrays (pool : Pool) : IO Unit := do
+private def verifyInlineArrays (pool : Pool) (direct : Borrow.Table) : IO Unit := do
   if pool.functions.isEmpty then return
-  let direct ← get (Borrow.link pool)
   let inline ← get (Borrow.linkWith true pool)
   let cases : List (List Nat × Nat × Nat) := [([], 0, 0), ([0], 0, 1),
     ([7, radix - 1, 0], 2, radix - 1)]
@@ -572,7 +571,8 @@ private def runExample (file : FilePath) (scripts : List FilePath) :
   match driver with
   | .none => return (common, [], [])
   | .pool p =>
-    verifyInlineArrays p
+    let direct ← get (Borrow.link p)
+    verifyInlineArrays p direct
     let trace ← cli #["trace", file.toString]
     ensure (trace == (← IO.FS.readFile (file.withExtension "out"))) s!"unexpected trace:\n{trace}"
     let lines := trace.splitOn "\n"
@@ -587,11 +587,16 @@ private def runExample (file : FilePath) (scripts : List FilePath) :
         let calls := (fn.body.flatMap OwnStmt.calls).map Prod.snd
         reached := calls ++ reached
         loans := calls ++ loans
-    let loanFeatures := p.functions.filterMap fun f =>
-      if loans.contains f.name then
-        some (if f.contract.isSome then "contract loan"
-              else if f.inputs.length == 2 then "commit loan"
-              else if f.inputs.isEmpty then "fixed array loan" else "stream loan")
+    let arrayLoans := direct.functions.filterMap fun f =>
+      if loans.contains f.decl.name then
+        some (match f.impl with
+          | .fixed _ => "fixed array loan"
+          | .growing _ => "growing array loan")
+      else none
+    let streamLoans := direct.streams.filterMap fun f =>
+      if loans.contains f.decl.name then
+        some (if f.decl.contract.isSome then "contract loan"
+              else if f.commit.isSome then "commit loan" else "stream loan")
       else none
     for fn in p.functions.reverse do
       if reached.contains fn.name then
@@ -618,7 +623,7 @@ private def runExample (file : FilePath) (scripts : List FilePath) :
     let caps := coveredOwners.flatMap fun fn => fn.hints ++ fn.exitBudgets.map Prod.snd
     let residuals := (if caps.any (·.debit.isSome) then ["net debit cap"] else []) ++
       (if caps.any (·.growth.isSome) then ["growth cap"] else [])
-    return (common ++ imports ++ loanFeatures ++ typeFeatures ++ proofs ++ residuals ++ covered.flatMap arrayFn ++
+    return (common ++ imports ++ arrayLoans ++ streamLoans ++ typeFeatures ++ proofs ++ residuals ++ covered.flatMap arrayFn ++
       coveredOwners.flatMap (fun fn => ownShape fn.input ++ ownShape fn.output ++ fn.body.flatMap ownStmt) ++ p.body.flatMap poolOp,
       [file.withExtension "out"],
       origins.filter fun (_, name) => reached.contains name)
@@ -637,7 +642,8 @@ def run : IO Unit := do
   for lib in libraries do
     let _ ← cli #["check", lib.toString]
     let (_, .pool p) ← Library.load lib | throw (IO.userError "expected library pool")
-    verifyInlineArrays p
+    let direct ← get (Borrow.link p)
+    verifyInlineArrays p direct
     if lib.toString == "examples/library/codec.vlib" then verifyCodec p
     if lib.toString == "examples/library/levels.vlib" then verifyLevels p
     if lib.toString == "examples/library/journal.vlib" then verifyJournal p

@@ -222,6 +222,8 @@ structure Outcome (b : Buffer) (available limit depth : Nat) (r : Bool) where
   scratch : Nat
   paid : work ≤ limit
   fits : after.capacity + scratch ≤ b.capacity + available
+  /-- Even with unlimited space, at most one new block coexists with the old one. -/
+  storage : after.capacity + scratch ≤ b.capacity + max 1 (2 * b.capacity)
   length : b.data.size ≤ after.data.size ∧ after.data.size ≤ b.data.size + 1
   unchanged : result.isFull = true → after = b ∧ scratch = 0
   peak : Fin (depth + 1)
@@ -258,7 +260,8 @@ def plain (rest : Tail k false r) : Program k r where
   depth := rest.depth
   run b args space :=
     let out := rest.run b args (by simp)
-    ⟨.ok out.result, out.after, out.work, 0, out.paid, by rw [out.capacity]; omega,
+    ⟨.ok out.result, out.after, out.work, 0, out.paid,
+      by rw [out.capacity]; omega, by rw [out.capacity]; omega,
       by have := out.length; simp only [Bool.toNat_false] at this; omega, by simp [Completion.isFull], out.peak⟩
   sparePaid b args _ _ := (rest.run b args (by simp)).paid
   spare b args _ _ := ⟨rfl, (rest.run b args (by simp)).capacity, rfl⟩
@@ -270,12 +273,14 @@ def guardEq (x : Fin k) (v : Word) (ret : Exit (Vector Word k) r)
   spareBound := guardCost rest.spareBound ret.cost
   run b args space :=
     let bound := guardBound rest.bound b.data.size ret.cost
-    if args[x] == v then ⟨.ok (ret.read args), b, 1 + ret.cost, 0, bound.1, by omega, by omega, by simp [Completion.isFull], 0⟩
+    if args[x] == v then
+      ⟨.ok (ret.read args), b, 1 + ret.cost, 0, bound.1, by omega, by omega,
+        by omega, by simp [Completion.isFull], 0⟩
     else
       let out := rest.run b args space
       ⟨out.result, out.after, 1 + out.work, out.scratch,
         Nat.le_trans (Nat.add_le_add_left out.paid _) bound.2,
-        out.fits, out.length, out.unchanged, out.peak⟩
+        out.fits, out.storage, out.length, out.unchanged, out.peak⟩
   sparePaid b args space room := by
     have price := guardBound rest.spareBound b.data.size ret.cost
     dsimp only
@@ -300,7 +305,8 @@ def reserve (rest : Tail k true r) : Program k r where
     if spare : b.data.size < b.capacity then
       let out := rest.run b args (fun _ => spare)
       ⟨.ok out.result, out.after, 1 + out.work, 0, by have := out.paid; omega,
-        by rw [out.capacity]; omega, out.length, by simp [Completion.isFull], out.peak⟩
+        by rw [out.capacity]; omega, by rw [out.capacity]; omega,
+        out.length, by simp [Completion.isFull], out.peak⟩
     else
       let cap := max 1 (2 * b.capacity)
       if fits : cap ≤ space then
@@ -309,9 +315,11 @@ def reserve (rest : Tail k true r) : Program k r where
         let out := rest.run grown args (fun _ => room)
         ⟨.ok out.result, out.after, 1 + (b.data.size + out.work), b.capacity,
           Nat.le_trans (Nat.add_le_add_left (Nat.add_le_add_left out.paid _) _) enough,
-          by rw [out.capacity]; change cap + _ ≤ _; omega, out.length, by simp [Completion.isFull], out.peak⟩
+          by rw [out.capacity]; change cap + _ ≤ _; omega,
+          by rw [out.capacity]; exact Nat.le_of_eq (Nat.add_comm cap b.capacity),
+          out.length, by simp [Completion.isFull], out.peak⟩
       else
-        ⟨.full, b, 2, 0, bound.1, by omega, by omega, by simp [Completion.isFull], 0⟩
+        ⟨.full, b, 2, 0, bound.1, by omega, by omega, by omega, by simp [Completion.isFull], 0⟩
   sparePaid b args _ room := by
     dsimp only
     rw [dite_eq_left room]
@@ -332,7 +340,7 @@ def reprice (p : Program k r) (c spare : Cost) (h : ∀ n, p.bound.eval n ≤ c.
   run b args space :=
     let out := p.run b args space
     ⟨out.result, out.after, out.work, out.scratch, Nat.le_trans out.paid (h _),
-      out.fits, out.length, out.unchanged, out.peak⟩
+      out.fits, out.storage, out.length, out.unchanged, out.peak⟩
   sparePaid := hs
   spare := p.spare
 
@@ -351,7 +359,7 @@ def forward {j : Nat} (callee : Program j r) (cost : Nat)
   run b args space :=
     let out := callee.run b (pass args) space
     ⟨out.result, out.after, dispatch + cost + out.work, out.scratch, Nat.add_le_add_left out.paid _,
-      out.fits, out.length, out.unchanged, ⟨dispatch + out.peak.val, by have := out.peak.isLt; omega⟩⟩
+      out.fits, out.storage, out.length, out.unchanged, ⟨dispatch + out.peak.val, by have := out.peak.isLt; omega⟩⟩
   sparePaid b args space room :=
     Nat.add_le_add_left (callee.sparePaid b (pass args) space room) (dispatch + cost)
   spare b args space room := callee.spare b (pass args) space room

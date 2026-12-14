@@ -334,26 +334,42 @@ private def parseWordOperand (reference : List Token → Except String (String �
 
 private def parseOwnArg := parseWordOperand (parseName · "a natural number or word parameter name")
 
-private partial def parseOwnShape (tokens : List Token) (description : String) :
+/-- Only type positions recognize a loan's payload. Bare loan retains
+    its original meaning for libraries with one shared reader. -/
+private def parseOwnTypeName (tokens : List Token) (description : String) :
+    Except String (String × List Token) := do
+  match tokens with
+  | ⟨.word "loan", _⟩ :: ⟨.symbol '(', _⟩ :: rest =>
+    let rest ← expect (.word "array") rest
+    match rest with
+    | ⟨.symbol ',', _⟩ :: rest =>
+      let rest ← expect (.word "array") rest
+      return ("loan", ← expect (.symbol ')') rest)
+    | _ => return ("loan(array)", ← expect (.symbol ')') rest)
+  | _ => parseName tokens description
+
+private partial def parseOwnShape (tokens : List Token) (description : String)
+    (leaf : List Token → String → Except String (String × List Token) := fun ts desc => parseName ts desc) :
     Except String (OwnShape × List Token) := do
   match tokens with
   | ⟨.symbol '(', _⟩ :: rest =>
-    let (left, rest) ← parseOwnShape rest description
-    let (right, rest) ← parseOwnShape (← expect (.symbol ',') rest) description
+    let (left, rest) ← parseOwnShape rest description leaf
+    let (right, rest) ← parseOwnShape (← expect (.symbol ',') rest) description leaf
     return (.pair left right, ← expect (.symbol ')') rest)
   | _ =>
-    let (name, rest) ← parseName tokens description
+    let (name, rest) ← leaf tokens description
     return (.name name, rest)
 
-private def parseOwnInput (tokens : List Token) (description : String) :
+private def parseOwnInput (tokens : List Token) (description : String)
+    (leaf : List Token → String → Except String (String × List Token) := fun ts desc => parseName ts desc) :
     Except String (OwnShape × List Token) := do
-  let (input, rest) ← parseOwnShape tokens description
+  let (input, rest) ← parseOwnShape tokens description leaf
   match rest with
   -- A bare `word` may be an owner name. Leave `word name` for argument parsing.
   | ⟨.symbol ',', _⟩ :: ⟨.word "word", _⟩ :: ⟨.word _, _⟩ :: _ => return (input, rest)
   | ⟨.symbol ',', _⟩ :: (tail@(⟨.word _, _⟩ :: _))
   | ⟨.symbol ',', _⟩ :: (tail@(⟨.symbol '(', _⟩ :: _)) =>
-    let (right, rest) ← parseOwnShape tail description
+    let (right, rest) ← parseOwnShape tail description leaf
     return (.pair input right, rest)
   | _ => return (input, rest)
 
@@ -488,7 +504,7 @@ mutual
     | ⟨.word "fill", _⟩ :: rest => unary .fill rest
     | ⟨.word "cancel", _⟩ :: rest => return (.cancel, ← expect (.symbol ';') rest)
     | ⟨.word "wrap", _⟩ :: rest =>
-      let (typeName, rest) ← parseName rest "a linear type name"
+      let (typeName, rest) ← parseOwnTypeName rest "a linear type name"
       let rest ← expect (.symbol '.') rest
       let (tag, rest) ← parseName rest "a linear type case tag"
       return (.wrap typeName tag, ← expect (.symbol ';') rest)
@@ -531,7 +547,7 @@ private partial def parseLinearCases (tokens : List Token) (reversed : List (Str
   | _ =>
     let (tag, rest) ← parseName tokens "a linear type case tag"
     let rest ← expect (.symbol '(') rest
-    let (payload, rest) ← parseOwnInput rest "a linear type case payload"
+    let (payload, rest) ← parseOwnInput rest "a linear type case payload" parseOwnTypeName
     let rest ← expect (.symbol ')') rest
     let rest ← expect (.symbol ';') rest
     parseLinearCases rest ((tag, payload) :: reversed)
@@ -644,11 +660,11 @@ private def parseOwnFn (tokens : List Token) : Except String (OwnFn × List Toke
   let rest ← expect (.word "fn") tokens
   let (name, rest) ← parseName rest "an owned function name"
   let rest ← expect (.symbol '(') rest
-  let (input, rest) ← parseOwnInput rest "an owned input type"
+  let (input, rest) ← parseOwnInput rest "an owned input type" parseOwnTypeName
   let (params, rest) ← parseCommaTail parseArrayParam rest []
   let rest ← expect (.symbol ')') rest
   let rest ← expect (.word "returns") rest
-  let (output, rest) ← parseOwnShape rest "an owned output type"
+  let (output, rest) ← parseOwnShape rest "an owned output type" parseOwnTypeName
   let (proof, rest) ← match rest with
     | ⟨.word "prove", _⟩ :: rest =>
       parseOwnProof (← expect (.symbol '{') rest) {}

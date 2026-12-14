@@ -29,8 +29,8 @@
 | 13a. Preserve precision at the call boundary | Complete for net debit and growth | Verify both caps on intake and two successive parcel audits. Check the effect of weakening each promise independently. |
 | 12. Bound the visits of a conditional scan | Complete for mutable element scans | The loop enforces its visit limit in either direction. The five-ticket grant is independent of prefix size, and a second library certifies two passes using the same rule. |
 | 14. Make scope and call structure consistent | Complete for array words and pool calls | Compare local words and grouped fields across scans, guards, helper calls and returns. Check alias rules on skipped branches and allow mixed library declarations. |
-| 15. Follow one fallible operation through its callers | Next | Exercise early success, refusal, retry and cleanup through a direct pool call, a borrowed helper and an owning wrapper. Compare exits, surviving owners, charges and refunds under linked and contract calls. Explain each unsupported combination. |
-| 16. Test an unfamiliar composition | Planned | Give an independent author the public interfaces and interaction rules. Score the first implementation on outcomes, ownership, resource safety and dependencies on private knowledge. Record slack separately. |
+| 15. Follow one fallible operation through its callers | Complete for a growing array | Exercise early success, refusal, retry and cleanup through a direct pool call, a borrowed helper and an owning wrapper. Compare exits, surviving owners, charges and refunds under linked and contract calls. Explain each unsupported combination. |
+| 16. Test an unfamiliar composition | Next | Give an independent author the public interfaces and interaction rules. Score the first implementation on outcomes, ownership, resource safety and dependencies on private knowledge. Record slack separately. |
 
 Advance by demonstrated capability. If an experiment exposes a more basic obstruction, record the failing case and change the next milestone explicitly. Replays of known tasks remain development evidence.
 
@@ -101,6 +101,12 @@ Checked word bounds cross private initialization, entry guards, forwarding calls
 [Word scope tests](../tests/word_scope.py) compare standalone words with grouped fields, including a limit reassigned inside a scan and a guard before a fallible call. On a successful two-pass stream, testing a local copy must still pay to initialize the write pass. On refusal only the planning pass runs. A private guard can use a uniform estimate.
 
 [Pool call tests](../tests/owner_alias.py) separate duplicate names from handle availability. The [alert library](../examples/library/window.vlib) groups each owning operation with its helpers. The same parser handles these declarations inside pools.
+
+## Milestone 15 results
+
+The [ingestion comparison](Interactions.md#following-a-refusal-across-calls) exposed a missing operation. An owning function could borrow a fixed helper and a preallocated stream, but could not borrow a single array for a fallible append. Both fallible loans now share [one rule](../V/FallibleLoan.lean) for the two exits, unchanged refusal, peak storage and immediate versus deferred refunds. They differ in the payload they return and the bounds their implementations can justify.
+
+[Five scenarios](../tests/ingest.py) pass through all four call paths. Linked and contract traces match even where a tighter grant is provable only with linked evidence. [Boundary checks](../tests/loan_shapes.py) reject underfunded calls before recovery and cover the first allocation from zero capacity. A growing loan can discard a scalar. Binding that scalar in the success arm of an owning match remains open because it has no value on refusal.
 
 ## Generalization
 

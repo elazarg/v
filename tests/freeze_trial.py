@@ -25,6 +25,8 @@ REQUIRED = {
     "tests/settlement.py",
     "tests/walk.py",
     "tests/loan.py",
+    "tests/loan_shapes.py",
+    "tests/ingest.py",
     "tests/loan_results.py",
     "tests/relay.py",
     "tests/nested.py",

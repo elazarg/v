@@ -35,7 +35,7 @@ def Program.init {j k : Nat} {r : Bool} (cost : Nat)
   run b args space :=
     let out := callee.run b (prepare args) space
     ⟨out.result, out.after, cost + out.work, out.scratch, Nat.add_le_add_left out.paid cost,
-      out.fits, out.length, out.unchanged, out.peak⟩
+      out.fits, out.storage, out.length, out.unchanged, out.peak⟩
   sparePaid b args space room := Nat.add_le_add_left (callee.sparePaid b (prepare args) space room) cost
   spare b args space room := callee.spare b (prepare args) space room
 

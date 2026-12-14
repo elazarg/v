@@ -47,13 +47,16 @@ def reservation := twoCases "reservation" "ready" .pending "refused" .array
 def opening := twoCases "opening" "ready" .walk "refused" .array
 def progress := twoCases "progress" "yielded" .walk "done" .array
 
-def loanResult := twoCases "loan" "ok" (.pair .array .array) "full" (.pair .array .array)
+def loanRow (name : String) (payload : Port) := twoCases name "ok" payload "full" payload
+def arrayLoanResult := loanRow "loan(array)" .array
+def loanResult := loanRow "loan" (.pair .array .array)
 def reportInput := Port.pair .array (.pair .array .array)
 def commitResult := twoCases "commit" "ok" reportInput "short" reportInput
 def patchResult := twoCases "patch" "ok" .array "short" .array
 
 def primitives : List Port :=
-  [.array, .pending, .walk, .cell, reservation, opening, progress, loanResult, commitResult, patchResult]
+  [.array, .pending, .walk, .cell, reservation, opening, progress,
+   arrayLoanResult, loanResult, commitResult, patchResult]
 
 def Port.El : Port → Type
   | .array => Buffer

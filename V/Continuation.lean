@@ -21,7 +21,7 @@ def bind {j k : Nat} {s r : Bool} (callee : Program j s) (dest : Tail.Destinatio
       have paid := Nat.add_le_add subPaid (Cost.le_join_left (.lit 1) success b.data.size)
       have unchanged := sub.unchanged (by simp [status, Completion.isFull])
       ⟨.full, sub.after, (dispatch + cost + sub.work) + 1, sub.scratch, paid, sub.fits,
-        sub.length, fun _ => unchanged,
+        sub.storage, sub.length, fun _ => unchanged,
         ⟨dispatch + sub.peak.val, by have := sub.peak.isLt; omega⟩⟩
     | .ok result =>
       let out := rest.run sub.after (dest.store result args) (by simp)
@@ -36,7 +36,8 @@ def bind {j k : Nat} {s r : Bool} (callee : Program j s) (dest : Tail.Destinatio
       have paid := Nat.add_le_add subPaid
         (Nat.le_trans successPaid (Cost.le_join_right (.lit 1) success b.data.size))
       ⟨.ok out.result, out.after, (dispatch + cost + sub.work) + (s.toNat + out.work), sub.scratch,
-        paid, by rw [out.capacity]; exact sub.fits, by rw [sizeEq]; exact sub.length,
+        paid, by rw [out.capacity]; exact sub.fits, by rw [out.capacity]; exact sub.storage,
+        by rw [sizeEq]; exact sub.length,
         by simp [Completion.isFull],
         ⟨max (dispatch + sub.peak.val) out.peak.val, by have := sub.peak.isLt; have := out.peak.isLt; omega⟩⟩
 

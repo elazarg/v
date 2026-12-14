@@ -22,12 +22,13 @@ def Visit.program (v : Visit k) : Program k false where
       let sub := v.below.run b args space
       ⟨sub.result, sub.after, 1 + sub.work, sub.scratch,
         Nat.add_le_add_left (Nat.le_trans sub.paid ((v.below.bound.common v.full.bound).left _)) _,
-        sub.fits, sub.length, sub.unchanged, ⟨sub.peak.val, by have := sub.peak.isLt; omega⟩⟩
+        sub.fits, sub.storage, sub.length, sub.unchanged, ⟨sub.peak.val, by have := sub.peak.isLt; omega⟩⟩
     else
       let sub := v.full.run b args (by simp)
       ⟨.ok sub.result, sub.after, 1 + sub.work, 0,
         Nat.add_le_add_left (Nat.le_trans sub.paid ((v.below.bound.common v.full.bound).right _)) _,
-        by rw [sub.capacity]; omega, by have := sub.length; simp only [Bool.toNat_false] at this; omega,
+        by rw [sub.capacity]; omega, by rw [sub.capacity]; omega,
+        by have := sub.length; simp only [Bool.toNat_false] at this; omega,
         by simp [Completion.isFull], ⟨sub.peak.val, by have := sub.peak.isLt; omega⟩⟩
   sparePaid b args space room := by
     dsimp only

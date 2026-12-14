@@ -39,7 +39,7 @@ For example, `let (a, b) = call exchange(a, b);` can reuse both names because tr
 | --- | --- | --- |
 | Pool to array `fn` | One exclusive array, optional shared readers, words by value | The loans end. Success may carry a word. Refusal preserves the destination and has no result word. |
 | Array helper to array helper | The current destination and evaluated word arguments | Fixed helpers can run after edits. Propagating a possible refusal requires an unchanged destination on that exit. |
-| `own fn` to array helper via `borrow` | The required array or product of owners | A fixed loan returns its array and can bind a word. Supported stream and report loans return owners inside an exhaustive result. |
+| `own fn` to array helper via `borrow` | The required array or product of owners | A fixed loan returns its array and can bind a word. A growing helper returns `loan(array)`. A preallocated stream can return `loan(array, array)`. Report loans distinguish `ok` from `short`. |
 | Owning call | A linear input shape and word operands | The declared output shape, possibly a named exit carrying owners and obligations. A caller must account for every component. |
 | Pool to job | A slot and a private step balance for a register worker | Dispatch or cancellation releases the slot. Reserving a slot supplies no work credits by itself. |
 
@@ -52,6 +52,23 @@ Put imports first. A pool or library can then interleave types, owning functions
 Array word parameters are private copies. A `let` or a `state` field adds a mutable word to the frame, initialized in declaration order. Grouping words under a name adds no allocation. A scan item, search variable or index cursor cannot hide an array, a word or a group of fields. A visit limit may read a field such as `scan.count`. Changing it inside the loop affects subsequent reads of that word and leaves the current scan's endpoint fixed.
 
 A stream's leading guard can also read a field. If it needs the private frame, V initializes that frame before the tests. The caller can rely on the published ceiling. A private index cannot be used as a public argument position. A capped append contract names an incoming word and requires evidence about preallocation and refusal. A two-reader report loan requires a write on every success. An early return can skip that write, so a guarded report can be called directly but cannot supply that loan.
+
+## Following a refusal across calls
+
+The [ingestion example](../examples/library/ingest.v) starts with a full two-word log, a pending packet ID and a decode buffer. Seven of nine cells are occupied. Growing the log needs a four-cell replacement, so the first attempt fails. The log and pending ID survive. Releasing the decode buffer frees two cells. The retry succeeds, appends the sample once and removes the pending ID.
+
+The [tests](../tests/ingest.py) compare four ways to make this request. These are the first call's charges, including dispatch and excluding later pool operations.
+
+| Caller | How it observes refusal | Credits required | Spent | Returned |
+| --- | --- | ---: | ---: | ---: |
+| Direct pool call | `else` runs, without a result word | 8 | 4 | 4 |
+| Array wrapper using `try call` | Propagates refusal to the pool | 15 | 9 | 6 |
+| Owning wrapper using `call` | Matches `full` and keeps the ID | 12 | 9 | 3 |
+| Same wrapper using `call contract` | Matches `full` and keeps the ID | 12 | 9 | 3 |
+
+The same operation on sample zero succeeds without resizing. Its direct call returns the word zero and spends the same four credits as refusal. A caller must use the exit to decide whether to acknowledge the packet. Neither the charge nor the absence of an append determines that decision.
+
+The [two owning proofs](Modularity.md) use different evidence. The linked caller verifies a grant of `capacity + 16`. The public contract only supports `capacity + 22` for this caller. Both execute the same code and have identical traces in all five scenarios. See [growing array loans](Ownership.md#growing-array-loans) for how the helper returns its owner.
 
 ## Failure, work and estimates
 

@@ -254,7 +254,7 @@ def check_rejections(cli, path):
          'requires one shared input'),
         ('own fn bad(array) returns array { borrow growing(1); }\n'
          'fn growing(mut array a, word value) steps infer { try reserve a else return; push a value; }',
-         'borrow requires a fixed-length array helper'),
+         "expected 'array', found 'loan(array)'"),
         # A zero reservation always succeeds, but both arms must type-check.
         ('own fn bad(array) returns array { reserve 0; '
          'match { ready { cancel; } refused { borrow encode(); } } }',

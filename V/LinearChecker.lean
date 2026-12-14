@@ -2,6 +2,7 @@ import V.LinearDistribute
 import V.LinearTogether
 import V.LinearWalk
 import V.LinearLoan
+import V.LinearArrayLoan
 import V.LinearStreamLoan
 import V.LinearCommit
 import V.LinearReorder
@@ -151,10 +152,13 @@ private def loan (arrays : Borrow.Table) (a : Port) (params : List String) (name
   if let some g := arrays.functions.find? (·.decl.name == name) then
     let ⟨eq⟩ ← expect a .array
     let words ← operands g.decl.params.length
-    let .fixed p := g.impl
-      | throw s!"borrow requires a fixed-length array helper, '{name}' may grow"
-    let ⟨price, sound⟩ ← priceFixed name p words
-    return ⟨.array, eq.symm ▸ Code.borrowFixed p words price sound⟩
+    match g.impl with
+    | .fixed p =>
+      let ⟨price, sound⟩ ← priceFixed name p words
+      return ⟨.array, eq.symm ▸ Code.borrowFixed p words price sound⟩
+    | .growing p =>
+      let ⟨price, sound⟩ ← priceFor p.bound
+      return ⟨arrayLoanResult, eq.symm ▸ Code.borrowGrowing p words price sound⟩
   let some g := arrays.streams.find? (·.decl.name == name)
     | throw s!"unknown array function '{name}'"
   if let some cert := g.commit then
@@ -280,7 +284,7 @@ private def compileBlock (arrays : Borrow.Table) (ts : Types) (fs : List Functio
       if name == "reservation" then throw "use reserve to construct a reservation"
       if name == "opening" then throw "use start to construct an opening"
       if name == "progress" then throw "use advance to construct progress"
-      if name == "loan" then throw "use borrow to construct a loan"
+      if name == loanResult.name || name == arrayLoanResult.name then throw "use borrow to construct a loan"
       if name == "commit" then throw "use borrow to construct a commit"
       if name == "patch" then throw "use commit(...) or trim to construct a patch"
       finish ⟨p, (← inject f.params.length a tag p).charge 0⟩

@@ -107,6 +107,38 @@ The helper sees one mutable array. The [framing rule](../V/LinearPair.lean) rest
 
 Without `into`, the dotted form expands to ordinary focus blocks. With `into`, [the same framing operation](../V/LinearLoan.lean) carries the word out of the selected component. This is why `first { borrow latestReading(fallback) into value; }` still scopes the word to that inner block. The [tests](../tests/loan_results.py) also use a mutating helper and check both the changed leaf and its untouched sibling.
 
+### Growing array loans
+
+When a helper can reserve space, the loan returns `loan(array)`. Its two exits are `ok(array)` and `full(array)`. An ordinary early return counts as success, including a return before the reservation. A failed reservation returns the original contents, length and capacity. Both exits return the exclusive owner. A caller can match immediately, forward the result or store it inside another linear type.
+
+The [ingestion library](../examples/library/ingest.vlib) treats zero as a heartbeat. The helper returns the accepted sample on success. The owning adapter needs only the status.
+
+```v
+own fn tryReading(array, word sample) returns loan(array)
+prove {
+  grant <= capacity + 14, extra_cells <= 2*capacity + 1, frames <= 2;
+  on full extra_cells <= 0, growth <= 0;
+} {
+  borrow appendReading(sample);
+}
+```
+
+A plain `borrow` discards a returned word. The unconditional `into` form requires a value on every exit and is unavailable here. To use the value inside an array helper, [`try call`](Resources.md#word-results-and-early-exits) binds it on success and propagates refusal. To handle refusal inside an owning function, match the loan. The [caller](../examples/library/ingest.v) removes a pending packet ID only on `ok`.
+
+```v
+own fn submitReading(array, array, word sample) returns (array, array) {
+  first { call contract tryReading(sample); }
+  match first {
+    ok { second { trim 1; match { ok {} short {} } } }
+    full {}
+  }
+}
+```
+
+The [array loan](../V/LinearArrayLoan.lean) uses the same entry grant and execution as a direct pool call. The owner pays a dispatch step and one step per word operand to invoke the helper. The outer owning function also pays its own dispatch. An explicit step budget applies even when the array has a spare slot. The checker uses the general work bound on both exits of a growing helper. Actual work and refunds follow the selected path.
+
+At capacity `c`, a resize can need a replacement block of `max(1, 2*c)` cells while the old block is still live. The [storage proof](../V/Borrow.lean) carries that ceiling through guards, local initialization, forwarding and fallible calls. The ownership summary uses the conservative affine bound `2*c + 1` for both peak and growth on success. A refused loan uses zero additional cells and preserves known spare capacity. A successful loan may have consumed a spare slot, so a caller cannot generally reuse the old spare guarantee.
+
 ### Stream loans
 
 An appending stream takes the pair `(destination, reader)`. It must have a checked preallocation before edits, one shared reader, at most one output per input word and no extra emissions. A [relay](../examples/library/relay.vlib) can return the resulting built-in `loan` directly.
@@ -121,7 +153,7 @@ own fn collectRelay(loan) returns (array, array) {
 }
 ```
 
-Only a stream loan can produce a fresh `loan`. The type name is reserved and `wrap loan.ok;` is rejected. Both arms regain the two arrays in the same order. The [stream proof](../V/LinearStreamLoan.lean) returns the original reader on both paths. On `full` the destination also stays unchanged and there is no extra storage. On `ok` the peak includes the old allocation while copying. Other components remain live, including their held credits.
+The spelling `loan(array, array)` and the original `loan` mean the same two-array result. Only a stream loan can produce it from the two arrays. Both loan shapes use the same [exit and refund rules](../V/FallibleLoan.lean). Their constructors are reserved, so a caller cannot forge success with `wrap`. Both arms regain the two arrays in the same order. The [stream proof](../V/LinearStreamLoan.lean) returns the original reader on both paths. On `full` the destination also stays unchanged and there is no extra storage. On `ok` the peak includes the old allocation while copying. Other components remain live, including their held credits.
 
 A call with `j` word operands needs one dispatch step, `j` operand steps and the helper's grant before entry. The enclosing function also pays its own dispatch. A short work budget rejects the program before entering the helper. A short allocation can instead return `full` and release unused work. Pool arguments written as `word name` add one read each outside the ownership grant. Ordinary literal pool arguments add no reads.
 
