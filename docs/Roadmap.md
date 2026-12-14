@@ -57,7 +57,8 @@ Keep the first tour focused on library code. Register programs, terminals, sched
 | 24. Return a word through a stream loan | Complete for preallocated one-reader batches | A [batch](Resources.md#a-final-pass-after-a-batch) can forward a final helper’s result. Bare loans and success-only bindings use the same admission proof, including through a capped alias. |
 | 25. Try a client that branches on a provider’s result | Frozen failure, repaired in development | [Print queue](../trials/10-print/REPORT.md) failed admission with both providers. A second derivation through linked helpers admits the unchanged submission. |
 | 26. Unify removal and compare stream providers | Complete for two ends and capped aliases | [Rolling window](../examples/library/rolling.v) reuses space after prefix removal. [Replacement](../V/CappedReplacement.lean) proves equal public receipts at each compiled stream call. |
-| 27. Compute with words without borrowing an unrelated array | Next | Express the queue's count and two tests inside the owning function. Share word evaluation and charging with fixed helpers. Preserve the distinction between natural counts and wrapping arithmetic. Exercise a second independent client and both refusal paths. |
+| 27. Compute with words without borrowing an unrelated array | Complete for owning locals and conditions | The [queue](../trials/10-print/development/scalar.vlib) and [packet logger](../examples/library/packet-gaps.v) use direct expressions. [Tests](../tests/scalars.py) check shared values and costs. |
+| 28. Review where a computed word can be used | Next | Compare binding a local with passing a scalar expression directly to an owning call, loan or edit. Require a single evaluation before transfer, explicit charging, unchanged refusal behavior and no loss of existing proofs for simple operands. |
 
 Advance by demonstrated capability. If an experiment exposes a more basic obstruction, record the failing case and change the next milestone explicitly. Replays of known tasks remain development evidence.
 
@@ -197,7 +198,13 @@ The [sample capture program](../examples/library/sample-capture.v) uses the retu
 
 In the [frozen queue trial](../trials/10-print/REPORT.md), two maximum-word charges through a helper prevented a linear grant proof. A second checked price uses the capacity at each trim. The compiler tries it through linked calls and stops at the public contract boundary. The original submission then passed all 99 prefixes with both providers. Its shift still assumed a word could index the entire array.
 
-The [revised client](../trials/10-print/development/client.vlib) removes a prefix at all three call sites with the same checked helper. Its grant dropped from `280*capacity + 200` to `84*capacity + 108`. Both providers pass `--against` and all schedules. A third provider returning a wrong word passes the receipt check and fails 22 schedules. Keep testing data agreements independently. Next remove the unrelated array dependencies that remain in the client’s scalar calculations.
+The [revised client](../trials/10-print/development/client.vlib) removes a prefix at all three call sites with the same checked helper. Its grant dropped from `280*capacity + 200` to `84*capacity + 108`. Both providers pass `--against` and all schedules. A third provider returning a wrong word passes the receipt check and fails 22 schedules. Keep testing data agreements independently.
+
+## Milestone 27 results
+
+[Direct scalar expressions](Ownership.md#scalar-expressions) removed three helper loans from the print queue. Across the 99 calls each provider saved 1,058 steps. All 99 prefix observations and 26 opening-credit checks passed per provider. The [packet gap logger](../examples/library/packet-gaps.v) separately exercises unsigned wraparound, clipping, skipped writes and charged allocation refusal in one frame.
+
+Array and owning functions share syntax, word operators and the expression cost. Owning expressions also track ceilings needed to use exact counts as words. Pool counts still use natural arithmetic with a concrete range check at storage. Passing a computed value as an owning operand currently requires a named binding.
 
 ## Generalization
 

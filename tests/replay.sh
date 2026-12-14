@@ -77,4 +77,5 @@ replay "$queue/provider-probes.json" "$queue/providers.py"
 replay "$queue/development/unchanged.json" "$queue/score.py"
 replay "$queue/development/funding.json" "$queue/audit.py"
 replay "$queue/development/compact.json" "$queue/development.py"
+replay "$queue/development/scalar.json" "$queue/scalar.py"
 printf 'Print queue matched both providers, all prefixes and opening credit boundaries.\n'

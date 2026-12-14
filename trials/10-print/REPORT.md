@@ -65,4 +65,20 @@ The [replay](development/compact.json) passed all 26 schedules, 99 prefixes and 
 
 The [control](development.py) changes A to return zero even when it finds a delimiter, preserving its array edits. Both the standalone replacement check and the client's resource proof pass. **Only 4/26 schedules and 16/99 prefixes match the reference.** The prover covers public receipts. The independent data oracle still matters.
 
-The shorter implementation retains another awkward dependency. Subtraction and two comparisons each borrow the permits array to run a fixed helper that never reads it. These calculations should be expressible directly using words in the owning function.
+The shorter implementation retains another awkward dependency. Subtraction and two comparisons each borrow the permits array to run a fixed helper that never reads it. The next replay removes that dependency.
+
+## Development replay with scalar expressions
+
+The [scalar client](development/scalar.vlib) removes three array helpers. It computes `word appended = after - before;` in the current frame, tests `if position == 1` for a heartbeat and checks `if position - 2 > payload_limit` for an oversized job. It reaches the subtraction only after excluding positions zero and one. The two remaining array helpers read the queue ID and spend the first matching permit.
+
+The [comparison](scalar.py) checks both providers against the same oracle and the previous replay. All 26 schedules, 99 prefixes and 26 opening-credit boundaries passed for each provider. [Results](development/scalar.json) include the full schedules once each in the following totals.
+
+| Metric | With helper loans | Direct expressions |
+| --- | ---: | ---: |
+| Inferred process grant | `84*capacity + 108` | `84*capacity + 92` |
+| Sum of grants per provider | 26,754 | 25,696 |
+| Process work with A | 8,979 | 7,921 |
+| Process work with B | 14,192 | 13,134 |
+| Sum of minimum opening credits per provider | 25,991 | 24,933 |
+
+No call used more work or a larger grant. Per-call free space and extra cells, schedule peaks and frame bounds stayed the same. The submission and earlier replays remain separate evidence.

@@ -1,0 +1,72 @@
+{
+  "A": {
+    "compact": {
+      "bounded_peak_cells": 65,
+      "bounded_pool_frames": 4,
+      "extra_cells_bound": "capacity",
+      "frame_bound": 4,
+      "grant_bound": "84*capacity + 108",
+      "grants": 26754,
+      "opening_credit": 25991,
+      "peak_cells": 65,
+      "pool_work": 10819,
+      "process_work": 8979
+    },
+    "funding_boundaries": 26,
+    "prefixes": 99,
+    "savings": {
+      "grants": 1058,
+      "opening_credit": 1058,
+      "pool_work": 1058,
+      "process_work": 1058
+    },
+    "scalar": {
+      "bounded_peak_cells": 65,
+      "bounded_pool_frames": 4,
+      "extra_cells_bound": "capacity",
+      "frame_bound": 4,
+      "grant_bound": "84*capacity + 92",
+      "grants": 25696,
+      "opening_credit": 24933,
+      "peak_cells": 65,
+      "pool_work": 9761,
+      "process_work": 7921
+    },
+    "schedules": 26
+  },
+  "B": {
+    "compact": {
+      "bounded_peak_cells": 65,
+      "bounded_pool_frames": 4,
+      "extra_cells_bound": "capacity",
+      "frame_bound": 4,
+      "grant_bound": "84*capacity + 108",
+      "grants": 26754,
+      "opening_credit": 25991,
+      "peak_cells": 65,
+      "pool_work": 16032,
+      "process_work": 14192
+    },
+    "funding_boundaries": 26,
+    "prefixes": 99,
+    "savings": {
+      "grants": 1058,
+      "opening_credit": 1058,
+      "pool_work": 1058,
+      "process_work": 1058
+    },
+    "scalar": {
+      "bounded_peak_cells": 65,
+      "bounded_pool_frames": 4,
+      "extra_cells_bound": "capacity",
+      "frame_bound": 4,
+      "grant_bound": "84*capacity + 92",
+      "grants": 25696,
+      "opening_credit": 24933,
+      "peak_cells": 65,
+      "pool_work": 14974,
+      "process_work": 13134
+    },
+    "schedules": 26
+  }
+}

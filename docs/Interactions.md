@@ -51,6 +51,8 @@ Put `use` imports at the top of a library file. In a pool program put them **ins
 
 Array word parameters are private copies. A `let` or a `state` field adds a mutable word to the frame, initialized in declaration order. Grouping words under a name adds no allocation. A scan item, search variable or index cursor cannot hide an array, a word or a group of fields. A visit limit may read a field such as `scan.count`. Changing it inside the loop affects subsequent reads of that word and leaves the current scan's endpoint fixed.
 
+Owning functions can use those word operators in immutable locals and conditions. In the [print queue](../trials/10-print/development/scalar.vlib), `word appended = after - before;` uses two length snapshots. The permits array is borrowed only to search for a permit and consume it if found. Pool words continue to use the smaller count grammar so preflight can evaluate lengths as exact naturals before checking conversion to a live cell.
+
 A stream's leading guard can also read a field. If it needs the private frame, V initializes that frame before the tests. The caller can rely on the published ceiling. A private index cannot be used as a public argument position. A capped append contract names an incoming word and requires evidence about preallocation and refusal. A two-reader report loan requires a write on every success. An early return can skip that write, so a guarded report can be called directly but cannot supply that loan.
 
 ### Did the report get written?
