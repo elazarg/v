@@ -76,4 +76,5 @@ replay "$queue/provider-probes.json" "$queue/providers.py"
 # The archived rejection requires the frozen checker. Current V accepts the same source.
 replay "$queue/development/unchanged.json" "$queue/score.py"
 replay "$queue/development/funding.json" "$queue/audit.py"
+replay "$queue/development/compact.json" "$queue/development.py"
 printf 'Print queue matched both providers, all prefixes and opening credit boundaries.\n'

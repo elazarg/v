@@ -1,0 +1,2662 @@
+{
+  "A": {
+    "comparison": "verified stage against reference contract, same capped stream receipt",
+    "funding": {
+      "all-empty": {
+        "credit": 168,
+        "deficit": "budget.v: pool operation 20: need 1 free steps, only 0 guaranteed",
+        "free": 46,
+        "work": 122
+      },
+      "can-shrink-after-refusal": {
+        "credit": 1029,
+        "deficit": "budget.v: pool operation 41: need 1 free steps, only 0 guaranteed",
+        "free": 608,
+        "work": 421
+      },
+      "competing-jobs-and-duplicate-permits": {
+        "credit": 1146,
+        "deficit": "budget.v: pool operation 39: need 1 free steps, only 0 guaranteed",
+        "free": 578,
+        "work": 568
+      },
+      "consecutive-heartbeats": {
+        "credit": 874,
+        "deficit": "budget.v: pool operation 37: need 1 free steps, only 0 guaranteed",
+        "free": 476,
+        "work": 398
+      },
+      "delimiter-then-heartbeat": {
+        "credit": 1104,
+        "deficit": "budget.v: pool operation 41: need 1 free steps, only 0 guaranteed",
+        "free": 590,
+        "work": 514
+      },
+      "exact-empty-growth": {
+        "credit": 328,
+        "deficit": "budget.v: pool operation 23: need 1 free steps, only 0 guaranteed",
+        "free": 118,
+        "work": 210
+      },
+      "first-match-permit-ties": {
+        "credit": 1103,
+        "deficit": "budget.v: pool operation 36: need 1 free steps, only 0 guaranteed",
+        "free": 609,
+        "work": 494
+      },
+      "fragmented-payload": {
+        "credit": 985,
+        "deficit": "budget.v: pool operation 35: need 1 free steps, only 0 guaranteed",
+        "free": 587,
+        "work": 398
+      },
+      "free-space-after-replacement": {
+        "credit": 1493,
+        "deficit": "budget.v: pool operation 47: need 1 free steps, only 0 guaranteed",
+        "free": 949,
+        "work": 544
+      },
+      "growth-then-reuse": {
+        "credit": 951,
+        "deficit": "budget.v: pool operation 35: need 1 free steps, only 0 guaranteed",
+        "free": 556,
+        "work": 395
+      },
+      "limit-below-backlog": {
+        "credit": 1125,
+        "deficit": "budget.v: pool operation 39: need 1 free steps, only 0 guaranteed",
+        "free": 599,
+        "work": 526
+      },
+      "long-permit-search": {
+        "credit": 812,
+        "deficit": "budget.v: pool operation 28: need 343 free steps, only 342 guaranteed",
+        "free": 326,
+        "work": 486
+      },
+      "old-block-live": {
+        "credit": 390,
+        "deficit": "budget.v: pool operation 28: need 1 free steps, only 0 guaranteed",
+        "free": 223,
+        "work": 167
+      },
+      "pause-before-permit-denial": {
+        "credit": 946,
+        "deficit": "budget.v: pool operation 30: need 1 free steps, only 0 guaranteed",
+        "free": 585,
+        "work": 361
+      },
+      "paused-transfer-then-refusal": {
+        "credit": 1566,
+        "deficit": "budget.v: pool operation 45: need 1 free steps, only 0 guaranteed",
+        "free": 956,
+        "work": 610
+      },
+      "payload-limit-then-ready": {
+        "credit": 2001,
+        "deficit": "budget.v: pool operation 45: need 1 free steps, only 0 guaranteed",
+        "free": 1369,
+        "work": 632
+      },
+      "pending-zero-outside-limit": {
+        "credit": 1313,
+        "deficit": "budget.v: pool operation 41: need 1 free steps, only 0 guaranteed",
+        "free": 790,
+        "work": 523
+      },
+      "permit-exhaustion-before-refill": {
+        "credit": 2193,
+        "deficit": "budget.v: pool operation 53: need 1 free steps, only 0 guaranteed",
+        "free": 1386,
+        "work": 807
+      },
+      "ready-job-with-empty-source": {
+        "credit": 566,
+        "deficit": "budget.v: pool operation 30: need 1 free steps, only 0 guaranteed",
+        "free": 285,
+        "work": 281
+      },
+      "refusal-before-ready-job": {
+        "credit": 467,
+        "deficit": "budget.v: pool operation 29: need 1 free steps, only 0 guaranteed",
+        "free": 214,
+        "work": 253
+      },
+      "repeated-refusal": {
+        "credit": 1248,
+        "deficit": "budget.v: pool operation 50: need 1 free steps, only 0 guaranteed",
+        "free": 821,
+        "work": 427
+      },
+      "spare-capacity-with-empty-source": {
+        "credit": 326,
+        "deficit": "budget.v: pool operation 23: need 1 free steps, only 0 guaranteed",
+        "free": 130,
+        "work": 196
+      },
+      "suffix-after-rejection": {
+        "credit": 1715,
+        "deficit": "budget.v: pool operation 46: need 1 free steps, only 0 guaranteed",
+        "free": 1033,
+        "work": 682
+      },
+      "unsigned-payload-and-permits": {
+        "credit": 1424,
+        "deficit": "budget.v: pool operation 41: need 1 free steps, only 0 guaranteed",
+        "free": 920,
+        "work": 504
+      },
+      "unsigned-stream-without-zero": {
+        "credit": 462,
+        "deficit": "budget.v: pool operation 24: need 1 free steps, only 0 guaranteed",
+        "free": 285,
+        "work": 177
+      },
+      "zero-capacity-without-free-cells": {
+        "credit": 256,
+        "deficit": "budget.v: pool operation 20: need 88 free steps, only 87 guaranteed",
+        "free": 133,
+        "work": 123
+      }
+    },
+    "interface": true,
+    "passed": 26,
+    "prefixes": 99,
+    "proof": true,
+    "rows": {
+      "all-empty": {
+        "balanced": true,
+        "bound": "pool work<=168 host=0 free>=9999832 burned=0 peak cells=7 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 63,
+            "refund": 23,
+            "spent": 40
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 63,
+            "refund": 23,
+            "spent": 40
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Buffered",
+          "Buffered"
+        ],
+        "passed": true,
+        "peak": 7,
+        "prefix_failures": {},
+        "work": 122
+      },
+      "can-shrink-after-refusal": {
+        "balanced": true,
+        "bound": "pool work<=1029 host=0 free>=9998971 burned=0 peak cells=19 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 2,
+            "need": 280,
+            "refund": 268,
+            "spent": 12
+          },
+          {
+            "extra": 0,
+            "free_cells": 2,
+            "need": 321,
+            "refund": 248,
+            "spent": 73
+          },
+          {
+            "extra": 0,
+            "free_cells": 2,
+            "need": 319,
+            "refund": 191,
+            "spent": 128
+          },
+          {
+            "extra": 0,
+            "free_cells": 2,
+            "need": 179,
+            "refund": 101,
+            "spent": 78
+          },
+          {
+            "extra": 0,
+            "free_cells": 2,
+            "need": 111,
+            "refund": 65,
+            "spent": 46
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "NoSpace",
+          "Heartbeat",
+          "Accepted",
+          "Heartbeat",
+          "Buffered"
+        ],
+        "passed": true,
+        "peak": 19,
+        "prefix_failures": {},
+        "work": 421
+      },
+      "competing-jobs-and-duplicate-permits": {
+        "balanced": true,
+        "bound": "pool work<=1146 host=0 free>=9998854 burned=0 peak cells=22 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 447,
+            "refund": 302,
+            "spent": 145
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 347,
+            "refund": 188,
+            "spent": 159
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 247,
+            "refund": 98,
+            "spent": 149
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 63,
+            "refund": 23,
+            "spent": 40
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Accepted",
+          "Accepted",
+          "NoPermit",
+          "Buffered"
+        ],
+        "passed": true,
+        "peak": 22,
+        "prefix_failures": {},
+        "work": 568
+      },
+      "consecutive-heartbeats": {
+        "balanced": true,
+        "bound": "pool work<=874 host=0 free>=9999126 burned=0 peak cells=22 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 281,
+            "refund": 185,
+            "spent": 96
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 227,
+            "refund": 161,
+            "spent": 66
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 245,
+            "refund": 122,
+            "spent": 123
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 63,
+            "refund": 23,
+            "spent": 40
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Heartbeat",
+          "Heartbeat",
+          "Accepted",
+          "Buffered"
+        ],
+        "passed": true,
+        "peak": 22,
+        "prefix_failures": {},
+        "work": 398
+      },
+      "delimiter-then-heartbeat": {
+        "balanced": true,
+        "bound": "pool work<=1104 host=0 free>=9998896 burned=0 peak cells=28 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 510,
+            "refund": 340,
+            "spent": 170
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 229,
+            "refund": 149,
+            "spent": 80
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 259,
+            "refund": 112,
+            "spent": 147
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 63,
+            "refund": 23,
+            "spent": 40
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Accepted",
+          "Heartbeat",
+          "Accepted",
+          "Buffered"
+        ],
+        "passed": true,
+        "peak": 28,
+        "prefix_failures": {},
+        "work": 514
+      },
+      "exact-empty-growth": {
+        "balanced": true,
+        "bound": "pool work<=328 host=0 free>=9999672 burned=0 peak cells=12 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 2,
+            "free_cells": 2,
+            "need": 220,
+            "refund": 95,
+            "spent": 125
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 63,
+            "refund": 23,
+            "spent": 40
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Accepted",
+          "Buffered"
+        ],
+        "passed": true,
+        "peak": 12,
+        "prefix_failures": {},
+        "work": 210
+      },
+      "first-match-permit-ties": {
+        "balanced": true,
+        "bound": "pool work<=1103 host=0 free>=9998897 burned=0 peak cells=20 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 473,
+            "refund": 330,
+            "spent": 143
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 373,
+            "refund": 246,
+            "spent": 127
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 273,
+            "refund": 114,
+            "spent": 159
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Accepted",
+          "Accepted",
+          "Accepted"
+        ],
+        "passed": true,
+        "peak": 20,
+        "prefix_failures": {},
+        "work": 494
+      },
+      "fragmented-payload": {
+        "balanced": true,
+        "bound": "pool work<=985 host=0 free>=9999015 burned=0 peak cells=19 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 258,
+            "refund": 188,
+            "spent": 70
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 277,
+            "refund": 185,
+            "spent": 92
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 316,
+            "refund": 191,
+            "spent": 125
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 63,
+            "refund": 23,
+            "spent": 40
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Buffered",
+          "Paused",
+          "Accepted",
+          "Buffered"
+        ],
+        "passed": true,
+        "peak": 19,
+        "prefix_failures": {},
+        "work": 398
+      },
+      "free-space-after-replacement": {
+        "balanced": true,
+        "bound": "pool work<=1493 host=0 free>=9998507 burned=0 peak cells=28 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 3,
+            "free_cells": 6,
+            "need": 379,
+            "refund": 283,
+            "spent": 96
+          },
+          {
+            "extra": 0,
+            "free_cells": 4,
+            "need": 280,
+            "refund": 268,
+            "spent": 12
+          },
+          {
+            "extra": 4,
+            "free_cells": 4,
+            "need": 329,
+            "refund": 240,
+            "spent": 89
+          },
+          {
+            "extra": 0,
+            "free_cells": 3,
+            "need": 278,
+            "refund": 203,
+            "spent": 75
+          },
+          {
+            "extra": 0,
+            "free_cells": 3,
+            "need": 268,
+            "refund": 155,
+            "spent": 113
+          },
+          {
+            "extra": 0,
+            "free_cells": 3,
+            "need": 127,
+            "refund": 65,
+            "spent": 62
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Heartbeat",
+          "NoSpace",
+          "Heartbeat",
+          "Heartbeat",
+          "Accepted",
+          "Heartbeat"
+        ],
+        "passed": true,
+        "peak": 28,
+        "prefix_failures": {},
+        "work": 544
+      },
+      "growth-then-reuse": {
+        "balanced": true,
+        "bound": "pool work<=951 host=0 free>=9999049 burned=0 peak cells=18 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 2,
+            "need": 255,
+            "refund": 200,
+            "spent": 55
+          },
+          {
+            "extra": 2,
+            "free_cells": 2,
+            "need": 319,
+            "refund": 190,
+            "spent": 129
+          },
+          {
+            "extra": 0,
+            "free_cells": 1,
+            "need": 179,
+            "refund": 101,
+            "spent": 78
+          },
+          {
+            "extra": 0,
+            "free_cells": 1,
+            "need": 127,
+            "refund": 65,
+            "spent": 62
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Buffered",
+          "Accepted",
+          "Heartbeat",
+          "Heartbeat"
+        ],
+        "passed": true,
+        "peak": 18,
+        "prefix_failures": {},
+        "work": 395
+      },
+      "limit-below-backlog": {
+        "balanced": true,
+        "bound": "pool work<=1125 host=0 free>=9998875 burned=0 peak cells=20 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 439,
+            "refund": 317,
+            "spent": 122
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 346,
+            "refund": 206,
+            "spent": 140
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 247,
+            "refund": 98,
+            "spent": 149
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 63,
+            "refund": 23,
+            "spent": 40
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Accepted",
+          "Accepted",
+          "Accepted",
+          "Buffered"
+        ],
+        "passed": true,
+        "peak": 20,
+        "prefix_failures": {},
+        "work": 526
+      },
+      "long-permit-search": {
+        "balanced": true,
+        "bound": "pool work<=796 host=0 free>=9999204 burned=0 peak cells=31 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 443,
+            "refund": 220,
+            "spent": 223
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 343,
+            "refund": 136,
+            "spent": 207
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Accepted",
+          "Accepted"
+        ],
+        "passed": true,
+        "peak": 31,
+        "prefix_failures": {},
+        "work": 486
+      },
+      "old-block-live": {
+        "balanced": true,
+        "bound": "pool work<=390 host=0 free>=9999610 burned=0 peak cells=12 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 1,
+            "need": 136,
+            "refund": 124,
+            "spent": 12
+          },
+          {
+            "extra": 0,
+            "free_cells": 1,
+            "need": 159,
+            "refund": 110,
+            "spent": 49
+          },
+          {
+            "extra": 0,
+            "free_cells": 1,
+            "need": 159,
+            "refund": 110,
+            "spent": 49
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "NoSpace",
+          "Buffered",
+          "Buffered"
+        ],
+        "passed": true,
+        "peak": 12,
+        "prefix_failures": {},
+        "work": 167
+      },
+      "pause-before-permit-denial": {
+        "balanced": true,
+        "bound": "pool work<=946 host=0 free>=9999054 burned=0 peak cells=16 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 326,
+            "refund": 233,
+            "spent": 93
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 355,
+            "refund": 245,
+            "spent": 110
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 206,
+            "refund": 107,
+            "spent": 99
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Paused",
+          "NoPermit",
+          "NoPermit"
+        ],
+        "passed": true,
+        "peak": 16,
+        "prefix_failures": {},
+        "work": 361
+      },
+      "paused-transfer-then-refusal": {
+        "balanced": true,
+        "bound": "pool work<=1566 host=0 free>=9998434 burned=0 peak cells=28 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 5,
+            "free_cells": 5,
+            "need": 426,
+            "refund": 320,
+            "spent": 106
+          },
+          {
+            "extra": 0,
+            "free_cells": 3,
+            "need": 376,
+            "refund": 364,
+            "spent": 12
+          },
+          {
+            "extra": 0,
+            "free_cells": 3,
+            "need": 490,
+            "refund": 362,
+            "spent": 128
+          },
+          {
+            "extra": 0,
+            "free_cells": 3,
+            "need": 347,
+            "refund": 206,
+            "spent": 141
+          },
+          {
+            "extra": 0,
+            "free_cells": 3,
+            "need": 245,
+            "refund": 110,
+            "spent": 135
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Paused",
+          "NoSpace",
+          "Accepted",
+          "Accepted",
+          "Accepted"
+        ],
+        "passed": true,
+        "peak": 28,
+        "prefix_failures": {},
+        "work": 610
+      },
+      "payload-limit-then-ready": {
+        "balanced": true,
+        "bound": "pool work<=2001 host=0 free>=9997999 burned=0 peak cells=26 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 468,
+            "refund": 368,
+            "spent": 100
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 472,
+            "refund": 362,
+            "spent": 110
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 529,
+            "refund": 384,
+            "spent": 145
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 227,
+            "refund": 161,
+            "spent": 66
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 231,
+            "refund": 108,
+            "spent": 123
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Paused",
+          "Paused",
+          "Accepted",
+          "Heartbeat",
+          "Accepted"
+        ],
+        "passed": true,
+        "peak": 26,
+        "prefix_failures": {},
+        "work": 632
+      },
+      "pending-zero-outside-limit": {
+        "balanced": true,
+        "bound": "pool work<=1313 host=0 free>=9998687 burned=0 peak cells=23 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 262,
+            "refund": 194,
+            "spent": 68
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 255,
+            "refund": 200,
+            "spent": 55
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 332,
+            "refund": 204,
+            "spent": 128
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 162,
+            "refund": 104,
+            "spent": 58
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 232,
+            "refund": 102,
+            "spent": 130
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Buffered",
+          "Buffered",
+          "Accepted",
+          "Buffered",
+          "Accepted"
+        ],
+        "passed": true,
+        "peak": 23,
+        "prefix_failures": {},
+        "work": 523
+      },
+      "permit-exhaustion-before-refill": {
+        "balanced": true,
+        "bound": "pool work<=2193 host=0 free>=9997807 burned=0 peak cells=28 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 605,
+            "refund": 478,
+            "spent": 127
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 505,
+            "refund": 358,
+            "spent": 147
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 405,
+            "refund": 250,
+            "spent": 155
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 223,
+            "refund": 155,
+            "spent": 68
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 159,
+            "refund": 113,
+            "spent": 46
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 261,
+            "refund": 100,
+            "spent": 161
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Accepted",
+          "Accepted",
+          "NoPermit",
+          "Heartbeat",
+          "Buffered",
+          "NoPermit"
+        ],
+        "passed": true,
+        "peak": 28,
+        "prefix_failures": {},
+        "work": 807
+      },
+      "ready-job-with-empty-source": {
+        "balanced": true,
+        "bound": "pool work<=566 host=0 free>=9999434 burned=0 peak cells=21 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 317,
+            "refund": 197,
+            "spent": 120
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 127,
+            "refund": 65,
+            "spent": 62
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 63,
+            "refund": 23,
+            "spent": 40
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Accepted",
+          "Heartbeat",
+          "Buffered"
+        ],
+        "passed": true,
+        "peak": 21,
+        "prefix_failures": {},
+        "work": 281
+      },
+      "refusal-before-ready-job": {
+        "balanced": true,
+        "bound": "pool work<=467 host=0 free>=9999533 burned=0 peak cells=14 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 2,
+            "need": 184,
+            "refund": 172,
+            "spent": 12
+          },
+          {
+            "extra": 0,
+            "free_cells": 2,
+            "need": 266,
+            "refund": 152,
+            "spent": 114
+          },
+          {
+            "extra": 0,
+            "free_cells": 2,
+            "need": 128,
+            "refund": 59,
+            "spent": 69
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "NoSpace",
+          "Accepted",
+          "Heartbeat"
+        ],
+        "passed": true,
+        "peak": 14,
+        "prefix_failures": {},
+        "work": 253
+      },
+      "repeated-refusal": {
+        "balanced": true,
+        "bound": "pool work<=1248 host=0 free>=9998752 burned=0 peak cells=28 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 3,
+            "free_cells": 5,
+            "need": 429,
+            "refund": 328,
+            "spent": 101
+          },
+          {
+            "extra": 0,
+            "free_cells": 3,
+            "need": 328,
+            "refund": 316,
+            "spent": 12
+          },
+          {
+            "extra": 0,
+            "free_cells": 3,
+            "need": 328,
+            "refund": 316,
+            "spent": 12
+          },
+          {
+            "extra": 0,
+            "free_cells": 3,
+            "need": 446,
+            "refund": 311,
+            "spent": 135
+          },
+          {
+            "extra": 0,
+            "free_cells": 3,
+            "need": 232,
+            "refund": 220,
+            "spent": 12
+          },
+          {
+            "extra": 0,
+            "free_cells": 3,
+            "need": 255,
+            "refund": 200,
+            "spent": 55
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Heartbeat",
+          "NoSpace",
+          "NoSpace",
+          "Accepted",
+          "NoSpace",
+          "Buffered"
+        ],
+        "passed": true,
+        "peak": 28,
+        "prefix_failures": {},
+        "work": 427
+      },
+      "spare-capacity-with-empty-source": {
+        "balanced": true,
+        "bound": "pool work<=326 host=0 free>=9999674 burned=0 peak cells=65 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 218,
+            "refund": 107,
+            "spent": 111
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 63,
+            "refund": 23,
+            "spent": 40
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Accepted",
+          "Buffered"
+        ],
+        "passed": true,
+        "peak": 65,
+        "prefix_failures": {},
+        "work": 196
+      },
+      "suffix-after-rejection": {
+        "balanced": true,
+        "bound": "pool work<=1715 host=0 free>=9998285 burned=0 peak cells=30 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 586,
+            "refund": 402,
+            "spent": 184
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 431,
+            "refund": 312,
+            "spent": 119
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 331,
+            "refund": 204,
+            "spent": 127
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 231,
+            "refund": 108,
+            "spent": 123
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 63,
+            "refund": 23,
+            "spent": 40
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "NoPermit",
+          "Accepted",
+          "Accepted",
+          "NoPermit",
+          "Buffered"
+        ],
+        "passed": true,
+        "peak": 30,
+        "prefix_failures": {},
+        "work": 682
+      },
+      "unsigned-payload-and-permits": {
+        "balanced": true,
+        "bound": "pool work<=1424 host=0 free>=9998576 burned=0 peak cells=26 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 424,
+            "refund": 317,
+            "spent": 107
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 508,
+            "refund": 370,
+            "spent": 138
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 358,
+            "refund": 238,
+            "spent": 120
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 127,
+            "refund": 65,
+            "spent": 62
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Paused",
+          "Accepted",
+          "Accepted",
+          "Heartbeat"
+        ],
+        "passed": true,
+        "peak": 26,
+        "prefix_failures": {},
+        "work": 504
+      },
+      "unsigned-stream-without-zero": {
+        "balanced": true,
+        "bound": "pool work<=462 host=0 free>=9999538 burned=0 peak cells=15 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 3,
+            "free_cells": 3,
+            "need": 209,
+            "refund": 136,
+            "spent": 73
+          },
+          {
+            "extra": 0,
+            "free_cells": 2,
+            "need": 207,
+            "refund": 149,
+            "spent": 58
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Buffered",
+          "Buffered"
+        ],
+        "passed": true,
+        "peak": 15,
+        "prefix_failures": {},
+        "work": 177
+      },
+      "zero-capacity-without-free-cells": {
+        "balanced": true,
+        "bound": "pool work<=197 host=0 free>=9999803 burned=0 peak cells=33 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 88,
+            "refund": 76,
+            "spent": 12
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 111,
+            "refund": 68,
+            "spent": 43
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 88,
+            "refund": 76,
+            "spent": 12
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "NoSpace",
+          "Buffered",
+          "NoSpace"
+        ],
+        "passed": true,
+        "peak": 33,
+        "prefix_failures": {},
+        "work": 123
+      }
+    },
+    "summary": [
+      "own process(((array, array), array), word buffer_limit, word payload_limit) returns Decision grant at_most 84*capacity + 108 extra_cells at_most capacity frames 4",
+      "  on Decision.NoSpace grant at_most 48*capacity + 40 extra_cells at_most 0 frames 4 net_debit at_most 15 growth at_most 0",
+      "  on Decision.Buffered grant at_most 52*capacity + 63 extra_cells at_most capacity frames 4 net_debit at_most 52*capacity + 63 growth at_most capacity",
+      "  on Decision.Heartbeat grant at_most 56*capacity + 78 extra_cells at_most capacity frames 4 net_debit at_most 56*capacity + 78 growth at_most capacity",
+      "  on Decision.Paused grant at_most 52*capacity + 84 extra_cells at_most capacity frames 4 net_debit at_most 52*capacity + 84 growth at_most capacity",
+      "  on Decision.NoPermit grant at_most 84*capacity + 108 extra_cells at_most capacity frames 4 net_debit at_most 84*capacity + 108 growth at_most capacity",
+      "  on Decision.Accepted grant at_most 84*capacity + 108 extra_cells at_most capacity frames 4 net_debit at_most 84*capacity + 108 growth at_most capacity",
+      "  all inputs grant at_most 84*capacity + 108 extra_cells at_most capacity frames 4 verified grant <= 300*capacity + 512, extra_cells <= 4*capacity + 4, frames <= 6",
+      "  verified progress with 0 free_cells",
+      "  uses contract stage",
+      "  uses linked printDifference",
+      "  uses contract printRemovePrefix",
+      "  uses linked printHeartbeat",
+      "  uses linked printPaused",
+      "  uses linked printQueueId",
+      "  uses linked printSpendPermit"
+    ]
+  },
+  "B": {
+    "comparison": "verified stage against reference contract, same capped stream receipt",
+    "funding": {
+      "all-empty": {
+        "credit": 168,
+        "deficit": "budget.v: pool operation 20: need 1 free steps, only 0 guaranteed",
+        "free": 38,
+        "work": 130
+      },
+      "can-shrink-after-refusal": {
+        "credit": 1029,
+        "deficit": "budget.v: pool operation 41: need 1 free steps, only 0 guaranteed",
+        "free": 437,
+        "work": 592
+      },
+      "competing-jobs-and-duplicate-permits": {
+        "credit": 1146,
+        "deficit": "budget.v: pool operation 39: need 1 free steps, only 0 guaranteed",
+        "free": 424,
+        "work": 722
+      },
+      "consecutive-heartbeats": {
+        "credit": 874,
+        "deficit": "budget.v: pool operation 37: need 1 free steps, only 0 guaranteed",
+        "free": 265,
+        "work": 609
+      },
+      "delimiter-then-heartbeat": {
+        "credit": 1104,
+        "deficit": "budget.v: pool operation 41: need 1 free steps, only 0 guaranteed",
+        "free": 365,
+        "work": 739
+      },
+      "exact-empty-growth": {
+        "credit": 328,
+        "deficit": "budget.v: pool operation 23: need 1 free steps, only 0 guaranteed",
+        "free": 70,
+        "work": 258
+      },
+      "first-match-permit-ties": {
+        "credit": 1103,
+        "deficit": "budget.v: pool operation 36: need 1 free steps, only 0 guaranteed",
+        "free": 357,
+        "work": 746
+      },
+      "fragmented-payload": {
+        "credit": 985,
+        "deficit": "budget.v: pool operation 35: need 1 free steps, only 0 guaranteed",
+        "free": 375,
+        "work": 610
+      },
+      "free-space-after-replacement": {
+        "credit": 1493,
+        "deficit": "budget.v: pool operation 47: need 1 free steps, only 0 guaranteed",
+        "free": 593,
+        "work": 900
+      },
+      "growth-then-reuse": {
+        "credit": 951,
+        "deficit": "budget.v: pool operation 35: need 1 free steps, only 0 guaranteed",
+        "free": 408,
+        "work": 543
+      },
+      "limit-below-backlog": {
+        "credit": 1125,
+        "deficit": "budget.v: pool operation 39: need 1 free steps, only 0 guaranteed",
+        "free": 434,
+        "work": 691
+      },
+      "long-permit-search": {
+        "credit": 812,
+        "deficit": "budget.v: pool operation 28: need 343 free steps, only 342 guaranteed",
+        "free": 204,
+        "work": 608
+      },
+      "old-block-live": {
+        "credit": 390,
+        "deficit": "budget.v: pool operation 28: need 1 free steps, only 0 guaranteed",
+        "free": 175,
+        "work": 215
+      },
+      "pause-before-permit-denial": {
+        "credit": 946,
+        "deficit": "budget.v: pool operation 30: need 1 free steps, only 0 guaranteed",
+        "free": 339,
+        "work": 607
+      },
+      "paused-transfer-then-refusal": {
+        "credit": 1566,
+        "deficit": "budget.v: pool operation 45: need 1 free steps, only 0 guaranteed",
+        "free": 608,
+        "work": 958
+      },
+      "payload-limit-then-ready": {
+        "credit": 2001,
+        "deficit": "budget.v: pool operation 45: need 1 free steps, only 0 guaranteed",
+        "free": 861,
+        "work": 1140
+      },
+      "pending-zero-outside-limit": {
+        "credit": 1313,
+        "deficit": "budget.v: pool operation 41: need 1 free steps, only 0 guaranteed",
+        "free": 612,
+        "work": 701
+      },
+      "permit-exhaustion-before-refill": {
+        "credit": 2193,
+        "deficit": "budget.v: pool operation 53: need 1 free steps, only 0 guaranteed",
+        "free": 966,
+        "work": 1227
+      },
+      "ready-job-with-empty-source": {
+        "credit": 566,
+        "deficit": "budget.v: pool operation 30: need 1 free steps, only 0 guaranteed",
+        "free": 182,
+        "work": 384
+      },
+      "refusal-before-ready-job": {
+        "credit": 467,
+        "deficit": "budget.v: pool operation 29: need 1 free steps, only 0 guaranteed",
+        "free": 149,
+        "work": 318
+      },
+      "repeated-refusal": {
+        "credit": 1248,
+        "deficit": "budget.v: pool operation 50: need 1 free steps, only 0 guaranteed",
+        "free": 633,
+        "work": 615
+      },
+      "spare-capacity-with-empty-source": {
+        "credit": 326,
+        "deficit": "budget.v: pool operation 23: need 1 free steps, only 0 guaranteed",
+        "free": 88,
+        "work": 238
+      },
+      "suffix-after-rejection": {
+        "credit": 1715,
+        "deficit": "budget.v: pool operation 46: need 1 free steps, only 0 guaranteed",
+        "free": 566,
+        "work": 1149
+      },
+      "unsigned-payload-and-permits": {
+        "credit": 1424,
+        "deficit": "budget.v: pool operation 41: need 1 free steps, only 0 guaranteed",
+        "free": 515,
+        "work": 909
+      },
+      "unsigned-stream-without-zero": {
+        "credit": 462,
+        "deficit": "budget.v: pool operation 24: need 1 free steps, only 0 guaranteed",
+        "free": 169,
+        "work": 293
+      },
+      "zero-capacity-without-free-cells": {
+        "credit": 256,
+        "deficit": "budget.v: pool operation 20: need 88 free steps, only 87 guaranteed",
+        "free": 126,
+        "work": 130
+      }
+    },
+    "interface": true,
+    "passed": 26,
+    "prefixes": 99,
+    "proof": true,
+    "rows": {
+      "all-empty": {
+        "balanced": true,
+        "bound": "pool work<=168 host=0 free>=9999832 burned=0 peak cells=7 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 63,
+            "refund": 19,
+            "spent": 44
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 63,
+            "refund": 19,
+            "spent": 44
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Buffered",
+          "Buffered"
+        ],
+        "passed": true,
+        "peak": 7,
+        "prefix_failures": {},
+        "work": 130
+      },
+      "can-shrink-after-refusal": {
+        "balanced": true,
+        "bound": "pool work<=1029 host=0 free>=9998971 burned=0 peak cells=19 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 2,
+            "need": 280,
+            "refund": 268,
+            "spent": 12
+          },
+          {
+            "extra": 0,
+            "free_cells": 2,
+            "need": 321,
+            "refund": 195,
+            "spent": 126
+          },
+          {
+            "extra": 0,
+            "free_cells": 2,
+            "need": 319,
+            "refund": 144,
+            "spent": 175
+          },
+          {
+            "extra": 0,
+            "free_cells": 2,
+            "need": 179,
+            "refund": 51,
+            "spent": 128
+          },
+          {
+            "extra": 0,
+            "free_cells": 2,
+            "need": 111,
+            "refund": 44,
+            "spent": 67
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "NoSpace",
+          "Heartbeat",
+          "Accepted",
+          "Heartbeat",
+          "Buffered"
+        ],
+        "passed": true,
+        "peak": 19,
+        "prefix_failures": {},
+        "work": 592
+      },
+      "competing-jobs-and-duplicate-permits": {
+        "balanced": true,
+        "bound": "pool work<=1146 host=0 free>=9998854 burned=0 peak cells=22 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 447,
+            "refund": 246,
+            "spent": 201
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 347,
+            "refund": 138,
+            "spent": 209
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 247,
+            "refund": 54,
+            "spent": 193
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 63,
+            "refund": 19,
+            "spent": 44
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Accepted",
+          "Accepted",
+          "NoPermit",
+          "Buffered"
+        ],
+        "passed": true,
+        "peak": 22,
+        "prefix_failures": {},
+        "work": 722
+      },
+      "consecutive-heartbeats": {
+        "balanced": true,
+        "bound": "pool work<=874 host=0 free>=9999126 burned=0 peak cells=22 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 281,
+            "refund": 83,
+            "spent": 198
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 227,
+            "refund": 94,
+            "spent": 133
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 245,
+            "refund": 84,
+            "spent": 161
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 63,
+            "refund": 19,
+            "spent": 44
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Heartbeat",
+          "Heartbeat",
+          "Accepted",
+          "Buffered"
+        ],
+        "passed": true,
+        "peak": 22,
+        "prefix_failures": {},
+        "work": 609
+      },
+      "delimiter-then-heartbeat": {
+        "balanced": true,
+        "bound": "pool work<=1104 host=0 free>=9998896 burned=0 peak cells=28 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 510,
+            "refund": 230,
+            "spent": 280
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 229,
+            "refund": 76,
+            "spent": 153
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 259,
+            "refund": 74,
+            "spent": 185
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 63,
+            "refund": 19,
+            "spent": 44
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Accepted",
+          "Heartbeat",
+          "Accepted",
+          "Buffered"
+        ],
+        "passed": true,
+        "peak": 28,
+        "prefix_failures": {},
+        "work": 739
+      },
+      "exact-empty-growth": {
+        "balanced": true,
+        "bound": "pool work<=328 host=0 free>=9999672 burned=0 peak cells=12 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 2,
+            "free_cells": 2,
+            "need": 220,
+            "refund": 51,
+            "spent": 169
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 63,
+            "refund": 19,
+            "spent": 44
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Accepted",
+          "Buffered"
+        ],
+        "passed": true,
+        "peak": 12,
+        "prefix_failures": {},
+        "work": 258
+      },
+      "first-match-permit-ties": {
+        "balanced": true,
+        "bound": "pool work<=1103 host=0 free>=9998897 burned=0 peak cells=20 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 473,
+            "refund": 200,
+            "spent": 273
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 373,
+            "refund": 162,
+            "spent": 211
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 273,
+            "refund": 76,
+            "spent": 197
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Accepted",
+          "Accepted",
+          "Accepted"
+        ],
+        "passed": true,
+        "peak": 20,
+        "prefix_failures": {},
+        "work": 746
+      },
+      "fragmented-payload": {
+        "balanced": true,
+        "bound": "pool work<=985 host=0 free>=9999015 burned=0 peak cells=19 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 258,
+            "refund": 127,
+            "spent": 131
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 277,
+            "refund": 110,
+            "spent": 167
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 316,
+            "refund": 119,
+            "spent": 197
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 63,
+            "refund": 19,
+            "spent": 44
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Buffered",
+          "Paused",
+          "Accepted",
+          "Buffered"
+        ],
+        "passed": true,
+        "peak": 19,
+        "prefix_failures": {},
+        "work": 610
+      },
+      "free-space-after-replacement": {
+        "balanced": true,
+        "bound": "pool work<=1493 host=0 free>=9998507 burned=0 peak cells=28 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 3,
+            "free_cells": 6,
+            "need": 379,
+            "refund": 201,
+            "spent": 178
+          },
+          {
+            "extra": 0,
+            "free_cells": 4,
+            "need": 280,
+            "refund": 268,
+            "spent": 12
+          },
+          {
+            "extra": 4,
+            "free_cells": 4,
+            "need": 329,
+            "refund": 141,
+            "spent": 188
+          },
+          {
+            "extra": 0,
+            "free_cells": 3,
+            "need": 278,
+            "refund": 110,
+            "spent": 168
+          },
+          {
+            "extra": 0,
+            "free_cells": 3,
+            "need": 268,
+            "refund": 94,
+            "spent": 174
+          },
+          {
+            "extra": 0,
+            "free_cells": 3,
+            "need": 127,
+            "refund": 44,
+            "spent": 83
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Heartbeat",
+          "NoSpace",
+          "Heartbeat",
+          "Heartbeat",
+          "Accepted",
+          "Heartbeat"
+        ],
+        "passed": true,
+        "peak": 28,
+        "prefix_failures": {},
+        "work": 900
+      },
+      "growth-then-reuse": {
+        "balanced": true,
+        "bound": "pool work<=951 host=0 free>=9999049 burned=0 peak cells=18 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 2,
+            "need": 255,
+            "refund": 170,
+            "spent": 85
+          },
+          {
+            "extra": 2,
+            "free_cells": 2,
+            "need": 319,
+            "refund": 143,
+            "spent": 176
+          },
+          {
+            "extra": 0,
+            "free_cells": 1,
+            "need": 179,
+            "refund": 51,
+            "spent": 128
+          },
+          {
+            "extra": 0,
+            "free_cells": 1,
+            "need": 127,
+            "refund": 44,
+            "spent": 83
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Buffered",
+          "Accepted",
+          "Heartbeat",
+          "Heartbeat"
+        ],
+        "passed": true,
+        "peak": 18,
+        "prefix_failures": {},
+        "work": 543
+      },
+      "limit-below-backlog": {
+        "balanced": true,
+        "bound": "pool work<=1125 host=0 free>=9998875 burned=0 peak cells=20 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 439,
+            "refund": 247,
+            "spent": 192
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 346,
+            "refund": 159,
+            "spent": 187
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 247,
+            "refund": 54,
+            "spent": 193
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 63,
+            "refund": 19,
+            "spent": 44
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Accepted",
+          "Accepted",
+          "Accepted",
+          "Buffered"
+        ],
+        "passed": true,
+        "peak": 20,
+        "prefix_failures": {},
+        "work": 691
+      },
+      "long-permit-search": {
+        "balanced": true,
+        "bound": "pool work<=796 host=0 free>=9999204 burned=0 peak cells=31 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 443,
+            "refund": 136,
+            "spent": 307
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 343,
+            "refund": 98,
+            "spent": 245
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Accepted",
+          "Accepted"
+        ],
+        "passed": true,
+        "peak": 31,
+        "prefix_failures": {},
+        "work": 608
+      },
+      "old-block-live": {
+        "balanced": true,
+        "bound": "pool work<=390 host=0 free>=9999610 burned=0 peak cells=12 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 1,
+            "need": 136,
+            "refund": 124,
+            "spent": 12
+          },
+          {
+            "extra": 0,
+            "free_cells": 1,
+            "need": 159,
+            "refund": 86,
+            "spent": 73
+          },
+          {
+            "extra": 0,
+            "free_cells": 1,
+            "need": 159,
+            "refund": 86,
+            "spent": 73
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "NoSpace",
+          "Buffered",
+          "Buffered"
+        ],
+        "passed": true,
+        "peak": 12,
+        "prefix_failures": {},
+        "work": 215
+      },
+      "pause-before-permit-denial": {
+        "balanced": true,
+        "bound": "pool work<=946 host=0 free>=9999054 burned=0 peak cells=16 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 326,
+            "refund": 126,
+            "spent": 200
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 355,
+            "refund": 144,
+            "spent": 211
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 206,
+            "refund": 69,
+            "spent": 137
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Paused",
+          "NoPermit",
+          "NoPermit"
+        ],
+        "passed": true,
+        "peak": 16,
+        "prefix_failures": {},
+        "work": 607
+      },
+      "paused-transfer-then-refusal": {
+        "balanced": true,
+        "bound": "pool work<=1566 host=0 free>=9998434 burned=0 peak cells=28 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 5,
+            "free_cells": 5,
+            "need": 426,
+            "refund": 207,
+            "spent": 219
+          },
+          {
+            "extra": 0,
+            "free_cells": 3,
+            "need": 376,
+            "refund": 364,
+            "spent": 12
+          },
+          {
+            "extra": 0,
+            "free_cells": 3,
+            "need": 490,
+            "refund": 255,
+            "spent": 235
+          },
+          {
+            "extra": 0,
+            "free_cells": 3,
+            "need": 347,
+            "refund": 116,
+            "spent": 231
+          },
+          {
+            "extra": 0,
+            "free_cells": 3,
+            "need": 245,
+            "refund": 72,
+            "spent": 173
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Paused",
+          "NoSpace",
+          "Accepted",
+          "Accepted",
+          "Accepted"
+        ],
+        "passed": true,
+        "peak": 28,
+        "prefix_failures": {},
+        "work": 958
+      },
+      "payload-limit-then-ready": {
+        "balanced": true,
+        "bound": "pool work<=2001 host=0 free>=9997999 burned=0 peak cells=26 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 468,
+            "refund": 270,
+            "spent": 198
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 472,
+            "refund": 218,
+            "spent": 254
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 529,
+            "refund": 223,
+            "spent": 306
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 227,
+            "refund": 94,
+            "spent": 133
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 231,
+            "refund": 70,
+            "spent": 161
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Paused",
+          "Paused",
+          "Accepted",
+          "Heartbeat",
+          "Accepted"
+        ],
+        "passed": true,
+        "peak": 26,
+        "prefix_failures": {},
+        "work": 1140
+      },
+      "pending-zero-outside-limit": {
+        "balanced": true,
+        "bound": "pool work<=1313 host=0 free>=9998687 burned=0 peak cells=23 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 262,
+            "refund": 161,
+            "spent": 101
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 255,
+            "refund": 170,
+            "spent": 85
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 332,
+            "refund": 157,
+            "spent": 175
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 162,
+            "refund": 77,
+            "spent": 85
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 232,
+            "refund": 61,
+            "spent": 171
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Buffered",
+          "Buffered",
+          "Accepted",
+          "Buffered",
+          "Accepted"
+        ],
+        "passed": true,
+        "peak": 23,
+        "prefix_failures": {},
+        "work": 701
+      },
+      "permit-exhaustion-before-refill": {
+        "balanced": true,
+        "bound": "pool work<=2193 host=0 free>=9997807 burned=0 peak cells=28 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 605,
+            "refund": 319,
+            "spent": 286
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 505,
+            "refund": 245,
+            "spent": 260
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 405,
+            "refund": 183,
+            "spent": 222
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 223,
+            "refund": 128,
+            "spent": 95
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 159,
+            "refund": 103,
+            "spent": 56
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 261,
+            "refund": 56,
+            "spent": 205
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Accepted",
+          "Accepted",
+          "NoPermit",
+          "Heartbeat",
+          "Buffered",
+          "NoPermit"
+        ],
+        "passed": true,
+        "peak": 28,
+        "prefix_failures": {},
+        "work": 1227
+      },
+      "ready-job-with-empty-source": {
+        "balanced": true,
+        "bound": "pool work<=566 host=0 free>=9999434 burned=0 peak cells=21 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 317,
+            "refund": 119,
+            "spent": 198
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 127,
+            "refund": 44,
+            "spent": 83
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 63,
+            "refund": 19,
+            "spent": 44
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Accepted",
+          "Heartbeat",
+          "Buffered"
+        ],
+        "passed": true,
+        "peak": 21,
+        "prefix_failures": {},
+        "work": 384
+      },
+      "refusal-before-ready-job": {
+        "balanced": true,
+        "bound": "pool work<=467 host=0 free>=9999533 burned=0 peak cells=14 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 2,
+            "need": 184,
+            "refund": 172,
+            "spent": 12
+          },
+          {
+            "extra": 0,
+            "free_cells": 2,
+            "need": 266,
+            "refund": 111,
+            "spent": 155
+          },
+          {
+            "extra": 0,
+            "free_cells": 2,
+            "need": 128,
+            "refund": 35,
+            "spent": 93
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "NoSpace",
+          "Accepted",
+          "Heartbeat"
+        ],
+        "passed": true,
+        "peak": 14,
+        "prefix_failures": {},
+        "work": 318
+      },
+      "repeated-refusal": {
+        "balanced": true,
+        "bound": "pool work<=1248 host=0 free>=9998752 burned=0 peak cells=28 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 3,
+            "free_cells": 5,
+            "need": 429,
+            "refund": 243,
+            "spent": 186
+          },
+          {
+            "extra": 0,
+            "free_cells": 3,
+            "need": 328,
+            "refund": 316,
+            "spent": 12
+          },
+          {
+            "extra": 0,
+            "free_cells": 3,
+            "need": 328,
+            "refund": 316,
+            "spent": 12
+          },
+          {
+            "extra": 0,
+            "free_cells": 3,
+            "need": 446,
+            "refund": 238,
+            "spent": 208
+          },
+          {
+            "extra": 0,
+            "free_cells": 3,
+            "need": 232,
+            "refund": 220,
+            "spent": 12
+          },
+          {
+            "extra": 0,
+            "free_cells": 3,
+            "need": 255,
+            "refund": 170,
+            "spent": 85
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Heartbeat",
+          "NoSpace",
+          "NoSpace",
+          "Accepted",
+          "NoSpace",
+          "Buffered"
+        ],
+        "passed": true,
+        "peak": 28,
+        "prefix_failures": {},
+        "work": 615
+      },
+      "spare-capacity-with-empty-source": {
+        "balanced": true,
+        "bound": "pool work<=326 host=0 free>=9999674 burned=0 peak cells=65 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 218,
+            "refund": 69,
+            "spent": 149
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 63,
+            "refund": 19,
+            "spent": 44
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Accepted",
+          "Buffered"
+        ],
+        "passed": true,
+        "peak": 65,
+        "prefix_failures": {},
+        "work": 238
+      },
+      "suffix-after-rejection": {
+        "balanced": true,
+        "bound": "pool work<=1715 host=0 free>=9998285 burned=0 peak cells=30 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 586,
+            "refund": 191,
+            "spent": 395
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 431,
+            "refund": 182,
+            "spent": 249
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 331,
+            "refund": 120,
+            "spent": 211
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 231,
+            "refund": 70,
+            "spent": 161
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 63,
+            "refund": 19,
+            "spent": 44
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "NoPermit",
+          "Accepted",
+          "Accepted",
+          "NoPermit",
+          "Buffered"
+        ],
+        "passed": true,
+        "peak": 30,
+        "prefix_failures": {},
+        "work": 1149
+      },
+      "unsigned-payload-and-permits": {
+        "balanced": true,
+        "bound": "pool work<=1424 host=0 free>=9998576 burned=0 peak cells=26 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 424,
+            "refund": 158,
+            "spent": 266
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 508,
+            "refund": 223,
+            "spent": 285
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 358,
+            "refund": 160,
+            "spent": 198
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 127,
+            "refund": 44,
+            "spent": 83
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Paused",
+          "Accepted",
+          "Accepted",
+          "Heartbeat"
+        ],
+        "passed": true,
+        "peak": 26,
+        "prefix_failures": {},
+        "work": 909
+      },
+      "unsigned-stream-without-zero": {
+        "balanced": true,
+        "bound": "pool work<=462 host=0 free>=9999538 burned=0 peak cells=15 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 3,
+            "free_cells": 3,
+            "need": 209,
+            "refund": 75,
+            "spent": 134
+          },
+          {
+            "extra": 0,
+            "free_cells": 2,
+            "need": 207,
+            "refund": 94,
+            "spent": 113
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "Buffered",
+          "Buffered"
+        ],
+        "passed": true,
+        "peak": 15,
+        "prefix_failures": {},
+        "work": 293
+      },
+      "zero-capacity-without-free-cells": {
+        "balanced": true,
+        "bound": "pool work<=197 host=0 free>=9999803 burned=0 peak cells=33 slots=0 frames=4",
+        "calls": [
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 88,
+            "refund": 76,
+            "spent": 12
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 111,
+            "refund": 61,
+            "spent": 50
+          },
+          {
+            "extra": 0,
+            "free_cells": 0,
+            "need": 88,
+            "refund": 76,
+            "spent": 12
+          }
+        ],
+        "correct": true,
+        "exits": [
+          "NoSpace",
+          "Buffered",
+          "NoSpace"
+        ],
+        "passed": true,
+        "peak": 33,
+        "prefix_failures": {},
+        "work": 130
+      }
+    },
+    "summary": [
+      "own process(((array, array), array), word buffer_limit, word payload_limit) returns Decision grant at_most 84*capacity + 108 extra_cells at_most capacity frames 4",
+      "  on Decision.NoSpace grant at_most 48*capacity + 40 extra_cells at_most 0 frames 4 net_debit at_most 15 growth at_most 0",
+      "  on Decision.Buffered grant at_most 52*capacity + 63 extra_cells at_most capacity frames 4 net_debit at_most 52*capacity + 63 growth at_most capacity",
+      "  on Decision.Heartbeat grant at_most 56*capacity + 78 extra_cells at_most capacity frames 4 net_debit at_most 56*capacity + 78 growth at_most capacity",
+      "  on Decision.Paused grant at_most 52*capacity + 84 extra_cells at_most capacity frames 4 net_debit at_most 52*capacity + 84 growth at_most capacity",
+      "  on Decision.NoPermit grant at_most 84*capacity + 108 extra_cells at_most capacity frames 4 net_debit at_most 84*capacity + 108 growth at_most capacity",
+      "  on Decision.Accepted grant at_most 84*capacity + 108 extra_cells at_most capacity frames 4 net_debit at_most 84*capacity + 108 growth at_most capacity",
+      "  all inputs grant at_most 84*capacity + 108 extra_cells at_most capacity frames 4 verified grant <= 300*capacity + 512, extra_cells <= 4*capacity + 4, frames <= 6",
+      "  verified progress with 0 free_cells",
+      "  uses contract stage",
+      "  uses linked printDifference",
+      "  uses contract printRemovePrefix",
+      "  uses linked printHeartbeat",
+      "  uses linked printPaused",
+      "  uses linked printQueueId",
+      "  uses linked printSpendPermit"
+    ]
+  },
+  "control": {
+    "comparison": "verified stage against reference contract, same capped stream receipt",
+    "passed": 4,
+    "prefixes": 16,
+    "proof": true,
+    "wrong": [
+      "fragmented-payload",
+      "consecutive-heartbeats",
+      "exact-empty-growth",
+      "can-shrink-after-refusal",
+      "repeated-refusal",
+      "free-space-after-replacement",
+      "permit-exhaustion-before-refill",
+      "payload-limit-then-ready",
+      "unsigned-payload-and-permits",
+      "delimiter-then-heartbeat",
+      "pause-before-permit-denial",
+      "refusal-before-ready-job",
+      "limit-below-backlog",
+      "spare-capacity-with-empty-source",
+      "competing-jobs-and-duplicate-permits",
+      "suffix-after-rejection",
+      "growth-then-reuse",
+      "first-match-permit-ties",
+      "paused-transfer-then-refusal",
+      "ready-job-with-empty-source",
+      "pending-zero-outside-limit",
+      "long-permit-search"
+    ]
+  }
+}

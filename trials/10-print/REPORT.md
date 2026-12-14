@@ -28,7 +28,7 @@ sha256sum -c protocol.sha256 scorer.sha256 submission.sha256 results.sha256
 V_DIAGNOSTICS=short python3 -B score.py /path/to/frozen/v | diff -u results.json -
 ```
 
-To reconstruct the [author kit](kit.sha256), put the frozen revision's `docs/`, `public.md` and `task/spec.md` alongside `kit/v` and `kit/interface.md`, create an empty `kit/work/` and place the frozen binary at `./v`. Check the files with `(cd kit && sha256sum -c ../kit.sha256)`.
+To reconstruct the [author kit](kit.sha256), put the frozen revision’s `docs/` and copies of this trial’s `public.md` and `task/spec.md` alongside `kit/v` and `kit/interface.md`, create an empty `kit/work/` and place the frozen binary at `./v`. Check the files with `(cd kit && sha256sum -c ../kit.sha256)`.
 
 ## Development replay of the unchanged client
 
@@ -43,3 +43,26 @@ With the original source and ceilings, [both providers](development/unchanged.js
 | Returned credits | 20,179 | 14,966 |
 
 Each call contributes once here. Setup, observation, cleanup and the repeated shorter prefixes are excluded. The original length limitation remains. Run `bash tests/replay.sh` from the repository root to compare the development results and verify the frozen hashes.
+
+## Development replay with direct prefix removal
+
+The [second client](development/client.vlib) replaces the shift, reverse and fetch helpers with one owning function. It publishes a capacity bound and progress with zero free cells. All three sites invoke it through `call contract`.
+
+```v
+own fn printRemovePrefix(array, word width) returns array
+prove {
+  grant <= 2*capacity + 4, extra_cells <= 0, frames <= 1;
+  progress with 0 free_cells;
+} {
+  trim width from front;
+  match { ok {} short {} }
+}
+```
+
+A short request leaves the input intact. In this application the written data agreement ensures that a staged count fits the incoming array and a positive position fits the backlog. The [trim proof](../../V/LinearTrim.lean) works at arbitrary natural lengths. The transfer count uses two lengths saturated at the maximum word. This difference is exact because a positive append requires both lengths to fit the word-sized limit. The provider still reports a position modulo `2^32`, as specified.
+
+The [replay](development/compact.json) passed all 26 schedules, 99 prefixes and 26 opening-credit boundaries per provider. The inferred grant fell to `84*capacity + 108`, with unchanged extra peak and depth bounds. Total grants across the 99 calls fell to 26,754. A spent 8,979 steps and B spent 14,192. This includes the benefit of removing the two reversals and slot traffic.
+
+The [control](development.py) changes A to return zero even when it finds a delimiter, preserving its array edits. Both the standalone replacement check and the client's resource proof pass. **Only 4/26 schedules and 16/99 prefixes match the reference.** The prover covers public receipts. The independent data oracle still matters.
+
+The shorter implementation retains another awkward dependency. Subtraction and two comparisons each borrow the permits array to run a fixed helper that never reads it. These calculations should be expressible directly using words in the owning function.
