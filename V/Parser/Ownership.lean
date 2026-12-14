@@ -118,7 +118,15 @@ mutual
       let (edit, rest) ← parseArrayExpr rest
       return (.advance item edit, ← expect (.symbol ';') rest)
     | ⟨.word "reserve", _⟩ :: rest => unary .reserve rest
-    | ⟨.word "trim", _⟩ :: rest => unary .trim rest
+    | ⟨.word "trim", _⟩ :: rest => do
+      let (arg, rest) ← parseOwnArg rest
+      let (side, rest) ← match rest with
+        | ⟨.word "from", _⟩ :: more => match more with
+          | ⟨.word "front", _⟩ :: tail => pure (TrimEnd.front, tail)
+          | ⟨.word "back", _⟩ :: tail => pure (TrimEnd.back, tail)
+          | _ => expected "'front' or 'back'" more
+        | _ => pure (TrimEnd.back, rest)
+      return (.trim arg side, ← expect (.symbol ';') rest)
     | ⟨.word "fill", _⟩ :: rest => unary .fill rest
     | ⟨.word "cancel", _⟩ :: rest => return (.cancel, ← expect (.symbol ';') rest)
     | ⟨.word "wrap", _⟩ :: rest =>

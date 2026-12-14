@@ -160,6 +160,10 @@ inductive CallMode where
   | contract
   deriving Repr, Inhabited, BEq
 
+inductive TrimEnd where
+  | front | back
+  deriving Repr, Inhabited
+
 inductive OwnStmt where
   | save (value : OwnArg)
   | take (name : String)
@@ -171,7 +175,7 @@ inductive OwnStmt where
   | advance (item : String) (edit : Expr)
   | focus (right : Bool) (body : List OwnStmt)
   | reserve (arg : OwnArg)
-  | trim (arg : OwnArg)
+  | trim (arg : OwnArg) (side : TrimEnd)
   | fill (arg : OwnArg)
   | cancel
   | wrap (typeName tag : String)

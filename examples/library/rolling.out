@@ -1,0 +1,15 @@
+draw 64 | work=0 host=0 free=64 held=0 cells=0 slots=0 burned=0
+array readings length=0 capacity=0 words=[] | work=1 host=0 free=63 held=0 cells=1 slots=0 burned=0
+call slide(readings, 9) -> readings array need=4 spent=4 returned=0 held=0 | work=4 host=0 free=59 held=0 cells=1 slots=0 burned=0
+push readings 10 length=1 capacity=1 words=[10] | work=2 host=0 free=57 held=0 cells=2 slots=0 burned=0
+push readings 20 length=2 capacity=2 words=[10, 20] | work=3 host=0 free=54 held=0 cells=3 during=4 slots=0 burned=0
+push readings 30 length=3 capacity=4 words=[10, 20, 30] | work=4 host=0 free=50 held=0 cells=5 during=7 slots=0 burned=0
+push readings 40 length=4 capacity=4 words=[10, 20, 30, 40] | work=1 host=0 free=49 held=0 cells=5 slots=0 burned=0
+array left length=0 capacity=0 words=[] | work=1 host=0 free=48 held=0 cells=6 slots=0 burned=0
+array right length=0 capacity=0 words=[] | work=1 host=0 free=47 held=0 cells=7 slots=0 burned=0
+call slide(readings, 50) -> readings array need=15 spent=15 returned=0 held=0 | work=15 host=0 free=32 held=0 cells=7 slots=0 burned=0
+call slide(readings, 60) -> readings array need=15 spent=15 returned=0 held=0 | work=15 host=0 free=17 held=0 cells=7 slots=0 burned=0
+drop readings length=4 capacity=4 words=[30, 40, 50, 60] | work=1 host=0 free=16 held=0 cells=2 slots=0 burned=0
+drop left length=0 capacity=0 words=[] | work=1 host=0 free=15 held=0 cells=1 slots=0 burned=0
+drop right length=0 capacity=0 words=[] | work=1 host=0 free=14 held=0 cells=0 slots=0 burned=0
+total host=0 free=14 work=50 burned=0

@@ -18,7 +18,7 @@ private def required : List String :=
   variants% V.Bin ++ variants% V.Driver ++ variants% V.ArrayStmt ++
   variants% V.IndexExpr ++ variants% V.IndexStmt ++ variants% V.DescentStmt ++
   variants% V.MeasureSource ++ ["reserved measure", "spare measure"] ++
-  variants% V.OwnShape ++ variants% V.OwnStmt ++ variants% V.OwnArg ++
+  variants% V.OwnShape ++ variants% V.OwnStmt ++ variants% V.OwnArg ++ variants% V.TrimEnd ++
   ["contract call", "progress promise", "net debit cap", "growth cap", "limited element scan", "reverse element scan", "focused word loan", "opaque linear type", "public exits", "live owner argument", "fixed array loan", "growing array loan", "stream loan", "contract loan", "commit loan", "first owner", "second owner", "match first", "match second", "nested owner", "owner split", "owner caps", "conditional owner caps", "owner parameter equality", "frames", "spent", "array steps infer", "array steps at_most", "pool call fallback", "library import",
     "returns word", "guard returns word", "call into word", "call then push", "fallible word delivery",
     "array local let", "array state member", "read-only array parameter", "guarded emit", "unconditional emit",
@@ -151,7 +151,8 @@ private partial def ownStmt (s : OwnStmt) : List String :=
     | .commit args => args.flatMap ownArg
     | .ifZero arg yes no => ownArg arg ++ yes.flatMap ownStmt ++ no.flatMap ownStmt
     | .scratch yes no => yes.flatMap ownStmt ++ no.flatMap ownStmt
-    | .trim arg | .reserve arg | .fill arg | .save arg => ownArg arg
+    | .trim arg side => (variants% V.TrimEnd)[side.ctorIdx]! :: ownArg arg
+    | .reserve arg | .fill arg | .save arg => ownArg arg
     | .start => []
     | .advance _ edit => expr edit
     | .cancel | .take .. | .wrap .. | .reorder .. => []

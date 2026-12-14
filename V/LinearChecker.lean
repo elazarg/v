@@ -169,9 +169,9 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Deriv
     | .reserve n => do
       let ⟨eq⟩ ← expect a .array
       finish ⟨reservation, eq.symm ▸ .proved (Responsive.reserve (← Operand.compile f.params n))⟩
-    | .trim n => do
+    | .trim n side => do
       let ⟨eq⟩ ← expect a .array
-      finish ⟨patchResult, eq.symm ▸ .proved (Responsive.trim (← Operand.compile f.params n) f.trimBound)⟩
+      finish ⟨patchResult, eq.symm ▸ .proved (Responsive.trim (← Operand.compile f.params n) side f.trimBound)⟩
     | .fill x => do
       let ⟨eq⟩ ← expect a .pending
       finish ⟨.array, eq.symm ▸ .proved (Responsive.fill (← Operand.compile f.params x))⟩

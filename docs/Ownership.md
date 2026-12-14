@@ -278,7 +278,18 @@ prove { when k == 0 grant <= 17, extra_cells <= 0, frames <= 1; } {
 
 **Writing a prefix.** On a single array, `commit(a, b)` takes one or more word operands and returns `patch`. Its `short` exit costs two and changes nothing, even if unused capacity would suffice. Its `ok` exit costs two plus two per field, preserving the suffix, length and capacity. The [proof](../V/LinearPatch.lean) shares the cursor's field writer. In the example, dispatch, binding, test, focus, two stores with their reads and length check, match and wrap cost `1 + 6 + 1 + 1 + 6 + 1 + 1 = 17`. A short report takes 13.
 
-**Removing a suffix.** On a single array, `trim width;` returns the same `patch` row as a checked prefix edit. Both operations check initialized length before editing and leave the buffer intact on `short`. If there are enough initialized words, `trim` removes exactly the last `width` and costs `2 + width` steps. Otherwise it costs two. A zero width succeeds. Neither arm changes capacity, allocates cells or returns cells to the pool. Unlike a prefix rewrite, successful removal increases the owner's spare space.
+**Removing words from either end.** On a single array, `trim width;` removes a suffix. Spelling it `trim width from back;` has the same effect. Use `trim width from front;` to remove a prefix and keep the surviving words in order. Both forms return `patch` and retain capacity. A successful trim makes exactly `width` more slots available to this owner. It releases no cells to the pool.
+
+| Request on an array of length `n` | Exit | Steps before the match |
+| --- | --- | --- |
+| `width > n` | `short`, unchanged | 2 |
+| `width == 0` | `ok`, unchanged | 2 |
+| Positive suffix that fits | `ok`, keep the first `n - width` words | `2 + width` |
+| Positive prefix that fits | `ok`, keep the last `n - width` words | `2 + width + 2*(n - width)` |
+
+The [rolling window](../examples/library/rolling.v) removes the oldest reading and reuses its slot while the pool is full. The front operation charges one read and one write per survivor and one pop per removed word. The gate checks the whole price before the first edit. The [proof](../V/LinearTrim.lean) uses natural indices, including when the length exceeds a word. V counts array cells in its abstract machine. A host evaluating a shared Lean array can incur copy-on-write costs.
+
+The same spare guarantee works from either end. Here is a suffix rollback.
 
 ```v
 own fn rollbackSuffix(array, word width) returns Rollback
@@ -293,7 +304,7 @@ prove { grant <= width + 5, extra_cells <= 0, frames <= 1; on Removed spare >= w
 
 On success the number of pops is bounded both by the width and by the current allocation. V first prices suffix trims by width. If a time claim fails, it can retry with the capacity bound through linked helpers. Each helper still has to verify its own declarations. A `call contract` uses the published price in either derivation. This is a bounded search, so a proof requiring a mixture of the two prices may still need separate helpers with explicit budgets. See the [print queue trial](../trials/10-print/REPORT.md).
 
-The [rollback client](../examples/library/rollback.v) uses the public minimum to refill the suffix even when the pool is full. The [Lean proof](../V/LinearTrim.lean) establishes the exact prefix, spare increase, gates and charges. Literal removals can accumulate a known minimum. A symbolic removal carries its own lower bound. Since a tracked leaf stores a numeric spare count, symbolic removal can lose the earlier retention mark, weakening subsequent estimates.
+The [rollback client](../examples/library/rollback.v) uses the public minimum to refill the suffix even when the pool is full. The [Lean proof](../V/LinearTrim.lean) establishes the exact surviving sequence, spare increase, gates and charges. Literal removals can accumulate a known minimum. A symbolic removal carries its own lower bound. Since a tracked leaf stores a numeric spare count, symbolic removal can lose the earlier retention mark, weakening subsequent estimates.
 
 **Acquiring temporary storage.** A `scratch` block with input `A` tries to acquire one cell for an empty array header. The attempt costs one step. Its success arm starts with `(array, A)` and must return `(array, B)`. The scope spends one step to release the leading array and returns `B`. When no header fits, the mandatory `else` arm runs directly from `A` to `B`. A subsequent allocation refusal inside the block is handled inside that block. Insufficient steps fail the gate, including at cleanup. Neither a local binding nor a scratch block opens a dispatch frame.
 

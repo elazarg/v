@@ -31,7 +31,12 @@ def main(cli, path):
     summary = invoke(cli, 'check', path)
     for name, cost in [('narrow', 'n + 5'), ('wide', 'capacity + 5')]:
         require(f'own {name}(array, word n) returns patch grant at_most {cost} ' in summary, summary)
-    for source in (LINKED.replace('capacity + 5', 'capacity + 4'), PUBLIC):
+    path.write_text(LINKED.replace('grant <= capacity + 5', 'net_debit <= capacity + 5'))
+    invoke(cli, 'check', path)
+    # Even when both private prices fit a looser published grant, only
+    # the published grant is available to the caller.
+    for source in (LINKED.replace('capacity + 5', 'capacity + 4'), PUBLIC,
+                   PUBLIC.replace('n + 3', 'n + capacity + 3')):
         path.write_text(source)
         require('grant: cannot prove' in invoke(cli, 'check', path, accept=False), source)
     # The implementation qualifies once it publishes the capacity price.

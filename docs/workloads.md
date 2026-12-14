@@ -310,6 +310,7 @@ The spare-slot workload checks single-array pool quotes at full and spare capaci
 | Quadratic contracts and repricing after growth | [Job ranking](../examples/library/ranked.v), [Forecast](../examples/library/forecast.v), [Both providers](../tests/ranked.py) |
 | Substituting stream providers inside ownership calls | [Recording through a contract](../examples/library/contract-log.v), [Provider swap](../tests/nested.py) |
 | Borrowing from owned functions and reusing refunds | [Stereo codec](../examples/library/stereo-codec.v), [Relay](../examples/library/relay.v), [Compact recording](../examples/library/log-policy.v) |
+| Replace the oldest reading with no free space | [Rolling window](../examples/library/rolling.v) |
 | Reject a suffix and replace it in a full pool | [Rollback](../examples/library/rollback.v) |
 | Read the last sample on one channel and repair only the trailing gap on another | [Backfill](../examples/library/backfill.v) |
 | Forward and reverse visit limits, snapshot and early return | [Alert windows](../examples/library/window.vlib), [Boundaries and forwarding](../tests/limited.py) |
