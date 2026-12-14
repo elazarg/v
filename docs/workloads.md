@@ -261,6 +261,7 @@ The spare-slot workload checks single-array pool quotes at full and spare capaci
 .lake/build/bin/v trace examples/library/heartbeat.v
 .lake/build/bin/v trace examples/library/audit.v
 .lake/build/bin/v trace examples/library/parcel-audit.v
+.lake/build/bin/v trace examples/library/recheck.v
 .lake/build/bin/v trace examples/library/preview.v
 ```
 
@@ -286,6 +287,7 @@ The spare-slot workload checks single-array pool quotes at full and spare capaci
 | [Heartbeat monitor](../examples/library/heartbeat.v) | [Merge timestamps](../examples/library/heartbeat.vlib) and find the longest gap since time 10. The gap lasts 15 ticks from time 40. [Trace](../examples/library/heartbeat.out) | 343 | 23 | 2 |
 | [Owned parcel audit](../examples/library/audit.v) | [Run both selectors and the report](../examples/library/audit.vlib) inside one call. Reuse the same weights and recover both shortlists. [Trace](../examples/library/audit.out) | 1,118 | 21 | 4 |
 | [Two-owner parcel audit](../examples/library/parcel-audit.v) | [Compute the pair count and scope both shortlists](../examples/library/parcel-audit.vlib). The [call](../examples/library/parcel-audit.out) goes from 12 live cells to 20 and back to 12. | 1,125 | 20 | 5 |
+| [Two tolerances](../examples/library/recheck.v) | [Reuse scratch](../examples/library/recheck.vlib) through a public zero-growth promise. The [trace](../examples/library/recheck.out) shows 15 cells before and after the calls, eight more at peak, and reports `[2, 23]` and `[1, 6]`. | 2,236 | 23 | 7 |
 | [Job preview](../examples/library/preview.v) | [Select the shortest jobs](../examples/library/preview.vlib) and accumulate their durations. Append 2 and 7 after queue identifier 901. [Trace](../examples/library/preview.out) | 269 | 13 | 4 |
 
 ## Features by example
@@ -306,6 +308,7 @@ The spare-slot workload checks single-array pool quotes at full and spare capaci
 | Borrowing from owned functions and reusing refunds | [Stereo codec](../examples/library/stereo-codec.v), [Relay](../examples/library/relay.v), [Compact recording](../examples/library/log-policy.v) |
 | Reject a suffix and replace it in a full pool | [Rollback](../examples/library/rollback.v) |
 | Read the last sample on one channel and repair only the trailing gap on another | [Backfill](../examples/library/backfill.v) |
+| Net debit and retained growth across contract calls | [Two audits](../examples/library/recheck.vlib), [Refusal and recovery](../tests/residuals.py) |
 | Portable retry and delivery proofs with public exit conditions | [Contract calls](../examples/library/portable-retry.v) |
 | Parameter-dependent guarantees through opaque tickets and owner reordering | [Capture missing samples](../examples/library/variable-retry.v) |
 | Spare capacity on a particular exit, permutation and retry in a full pool | [Reservation settlement](../examples/library/spare-retry.v) |

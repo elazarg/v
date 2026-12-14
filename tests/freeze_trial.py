@@ -42,6 +42,7 @@ REQUIRED = {
     "tests/variable_spare.py",
     "tests/trim.py",
     "tests/modular.py",
+    "tests/residuals.py",
     "tests/selection_baseline.py",
     "README.md",
     "docs/Resources.md",

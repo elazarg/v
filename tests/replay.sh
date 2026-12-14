@@ -54,3 +54,6 @@ printf 'Intake development replay matched both providers, including suffix work 
 python3 -B trials/07-intake/development/modular.py "$v" >"$scratch/intake-modular.json"
 diff -u trials/07-intake/development/modular.json "$scratch/intake-modular.json"
 printf 'Intake contract proofs and provider-specific receipts matched.\n'
+python3 -B trials/07-intake/development/residuals.py "$v" >"$scratch/intake-residuals.json"
+diff -u trials/07-intake/development/residuals.json "$scratch/intake-residuals.json"
+printf 'Intake net debit and growth comparisons reproduced.\n'

@@ -18,7 +18,7 @@ private def required : List String :=
   variants% V.Bin ++ variants% V.Driver ++ variants% V.ArrayStmt ++
   variants% V.IndexExpr ++ variants% V.IndexStmt ++ variants% V.DescentStmt ++
   variants% V.OwnShape ++ variants% V.OwnStmt ++ variants% V.OwnArg ++
-  ["contract call", "reverse element scan", "focused word loan", "opaque linear type", "public exits", "live owner argument", "fixed array loan", "stream loan", "contract loan", "commit loan", "first owner", "second owner", "match first", "match second", "nested owner", "owner split", "owner caps", "conditional owner caps", "owner parameter equality", "frames", "spent", "array steps infer", "array steps at_most", "pool call fallback", "library import",
+  ["contract call", "net debit cap", "growth cap", "reverse element scan", "focused word loan", "opaque linear type", "public exits", "live owner argument", "fixed array loan", "stream loan", "contract loan", "commit loan", "first owner", "second owner", "match first", "match second", "nested owner", "owner split", "owner caps", "conditional owner caps", "owner parameter equality", "frames", "spent", "array steps infer", "array steps at_most", "pool call fallback", "library import",
     "returns word", "guard returns word", "call into word", "call then push", "fallible word delivery",
     "array local let", "array state member", "read-only array parameter", "guarded emit", "unconditional emit",
     "emit outside scan", "batch helper call", "stream entry guard", "capped contract", "named visit"]
@@ -611,9 +611,13 @@ private def runExample (file : FilePath) (scripts : List FilePath) :
     let proofs := coveredOwners.flatMap fun fn => fn.hints.map fun hint =>
       if hint.guard.isNone then "owner caps"
       else if let some (_, .var _) := hint.guard then "owner parameter equality"
-      else if hint.grant.isNone && hint.extra.isNone && hint.frames.isNone then "owner split"
+      else if hint.grant.isNone && hint.extra.isNone && hint.frames.isNone &&
+          hint.debit.isNone && hint.growth.isNone then "owner split"
       else "conditional owner caps"
-    return (common ++ imports ++ loanFeatures ++ typeFeatures ++ proofs ++ covered.flatMap arrayFn ++
+    let caps := coveredOwners.flatMap fun fn => fn.hints ++ fn.exitBudgets.map Prod.snd
+    let residuals := (if caps.any (·.debit.isSome) then ["net debit cap"] else []) ++
+      (if caps.any (·.growth.isSome) then ["growth cap"] else [])
+    return (common ++ imports ++ loanFeatures ++ typeFeatures ++ proofs ++ residuals ++ covered.flatMap arrayFn ++
       coveredOwners.flatMap (fun fn => ownShape fn.input ++ ownShape fn.output ++ fn.body.flatMap ownStmt) ++ p.body.flatMap poolOp,
       [file.withExtension "out"],
       origins.filter fun (_, name) => reached.contains name)

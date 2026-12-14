@@ -212,23 +212,24 @@ private def publicRows (types : List LinearType) (p : Port) (label : String)
         some s!"  {label} {p.name}.{tag} {e.pretty names} net_debit at_most {e.debit.pretty names} growth at_most {e.growth.pretty names}"
   else []
 
-private def verified (names : List String) (grant : Option (Time names.length))
-    (extra : Option (Form names.length)) (frames : Option Nat) : String :=
+private def verified (names : List String) (caps : Caps names.length) : String :=
   let bounds := [
-    grant.map fun cap => s!"grant <= {cap.pretty names}",
-    extra.map fun cap => s!"extra_cells <= {cap.pretty names}",
-    frames.map fun cap => s!"frames <= {cap}"].filterMap id
+    caps.grant.map fun cap => s!"grant <= {cap.pretty names}",
+    caps.extra.map fun cap => s!"extra_cells <= {cap.pretty names}",
+    caps.frames.map fun cap => s!"frames <= {cap}",
+    caps.debit.map fun cap => s!"net_debit <= {cap.pretty names}",
+    caps.growth.map fun cap => s!"growth <= {cap.pretty names}"].filterMap id
   if bounds.isEmpty then "" else " verified " ++ String.intercalate ", " bounds
 
 private def proofRow (names : List String) {flow : Flow names.length}
     (cert : Certificate flow) : String :=
-  let status := verified names cert.grant cert.extra cert.frames
+  let status := verified names cert.toCaps
   let price := (flow.under cert.guard).summary
   s!"  {cert.guard.pretty names} {price.pretty names}{status}"
 
 private def budgetRow (names : List String) (out : String)
     {flow : Flow names.length} (b : CheckedBudget flow) : String :=
-  s!"  on {out}.{b.exitName}{verified names b.grant b.extra b.frames}"
+  s!"  on {out}.{b.exitName}{verified names b.toCaps}"
 
 private def conditionRow (names : List String) (out : String)
     {flow : Flow names.length} (claim : ExitFact flow) : String :=

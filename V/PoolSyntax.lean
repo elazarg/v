@@ -176,6 +176,8 @@ structure OwnHint where
   grant : Option Expr := none
   extra : Option Expr := none
   frames : Option Nat := none
+  debit : Option Expr := none
+  growth : Option Expr := none
   deriving Repr, Inhabited
 
 structure SpareClaim where

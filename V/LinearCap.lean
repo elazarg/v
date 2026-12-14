@@ -40,14 +40,14 @@ def compileCap (names : List String) (expr : Expr) : Except String (Form names.l
   | .compare _ _ _ => .error "resource caps do not support comparisons"
   | .select _ _ _ => .error "resource caps do not support conditional expressions"
 
-/-- A grant may multiply two affine factors. Keep the storage grammar
+/-- A time cap may multiply two affine factors. Keep the storage grammar
     affine so variable substitution can never raise the degree of time. -/
-def compileGrant (names : List String) : Expr → Except String (Time names.length)
-  | .bin .add a b => return (← compileGrant names a).add (← compileGrant names b)
-  | .bin .mul (.lit n) a | .bin .mul a (.lit n) => return (← compileGrant names a).scale n
+def compileTimeCap (label : String) (names : List String) : Expr → Except String (Time names.length)
+  | .bin .add a b => return (← compileTimeCap label names a).add (← compileTimeCap label names b)
+  | .bin .mul (.lit n) a | .bin .mul a (.lit n) => return (← compileTimeCap label names a).scale n
   | .bin .mul a b => do
     let factor := fun e => (compileCap names e).mapError fun msg =>
-      s!"grant products require two affine factors: {msg}"
+      s!"{label} products require two affine factors: {msg}"
     return Time.product (← factor a) (← factor b)
   | e => Time.ofForm <$> compileCap names e
 

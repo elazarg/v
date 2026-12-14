@@ -60,3 +60,27 @@ The table evaluates the inferred finish formulas with `capacity = 8` and `actual
 The first public version must allow the original reservation to have retained its whole allocation budget on failure. A subsequent request is then priced against that larger capacity. The Full clause removes this uncertainty for the next request. Staging's worst-case bound remained the same after the refinement. The modular formulas still conservatively allow the entire peak to become retained growth on success. The full linked implementation knows more about both growth and debit.
 
 Run `python3 -B trials/07-intake/development/modular.py .lake/build/bin/v` from the repository root. Both comparisons are development results. The original frozen result is unchanged.
+
+## Credit and storage after return
+
+The [second replay](residuals.py) varies two additional promises independently on top of the Full refinement. Both providers verified the following clauses together.
+
+```v
+on Full grant <= capacity + width + 10, extra_cells <= 0, net_debit <= 10;
+on Ready growth <= capacity + width;
+```
+
+The table evaluates [the inferred formulas](residuals.json) at capacity 8, target 5, minimum 3 and actual 5. Every row uses five frames. All four versions produced identical client formulas across providers. Each reproduced all 49 of its own provider's linked prefix receipts.
+
+| Added promise | Stage grant | Stage extra cells | Finish grant | Finish extra cells |
+| --- | ---: | ---: | ---: | ---: |
+| Neither | 1,070 | 1,681 | 524 | 322 |
+| Full debit | 1,070 | 1,681 | 524 | 322 |
+| Ready growth | 471 | 589 | 404 | 226 |
+| Both | 471 | 589 | 404 | 226 |
+
+Reducing the allowed growth shrinks the capacity used to price later operations. Debit changes one term of the finish grant. With the growth cap in place that term falls from `16*capacity + actual + 112` to `15*capacity + 112`. The other term, `31*capacity + 17*actual + 71`, controls the maximum at the sample input. The [smaller retry example](../../../tests/residuals.py) isolates a case where the refusal debit decides whether the caller verifies.
+
+Finish has a tighter estimate here than either linked implementation. The checker [merges wide flows](../../../V/LinearFlow.lean) above 16 paths or terms. Inspecting the flows showed six paths in `intakeFinishStaged` under the public contract, compared with eleven for linked direct calls and ten for linked tickets. The two uses of that helper and the empty branch fit in 13 paths under the public contract. Each linked `finishBatch` ended up with just two paths and a single grant term. Staging still benefits from linked analysis. At these inputs the linked direct and ticket grants for staging are 159 and 171 respectively.
+
+Reproduce with `python3 -B trials/07-intake/development/residuals.py .lake/build/bin/v`. These comparisons use temporary copies of the development client and providers. The frozen task and submission are unchanged.

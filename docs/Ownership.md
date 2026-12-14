@@ -400,7 +400,9 @@ An `own fn` can put a `prove` block between its result type and body. A `when` g
 
 For example, `prove { when count == 0 infer; }` publishes the inferred price for the zero case. The [padding function](../examples/library/padding.v) needs three frames in general because its refusal arm can call a marker helper. Zero always fits, so the specialized price needs two frames. Pool preflight uses the known count and tags even when the function has no `prove` block. [Padding trace](../examples/library/padding.out)
 
-Explicit caps can check `grant`, `extra_cells`, and `frames`, including dispatch. Both caps support natural literals, entry `capacity`, word parameters, addition and scaling by literals. A grant can also multiply two affine expressions. Extra-cell caps stay affine. A frame cap is a natural literal. After substituting the guard, the checker requires the cap's coefficients to dominate those of each inferred term. This conservative comparison can reject a valid cap. [Cap checker](../V/LinearHint.lean)
+Proof clauses can bound `grant`, `extra_cells`, `frames`, `net_debit` and `growth`, including dispatch. Both time caps accept products of two affine expressions. Both storage caps stay affine. Affine expressions use natural literals, entry `capacity`, word parameters, addition and scaling by literals. A frame cap is a natural literal. After substituting the guard, the checker requires the cap's coefficients to dominate those of each inferred term. This conservative comparison can reject a valid cap. [Cap checker](../V/LinearHint.lean)
+
+The [contract rules](Modularity.md#what-remains-available-after-a-call) explain how to publish guaranteed returns and limits on retained storage to a client that cannot depend on the provider's internal paths. The same [certificate](../V/LinearHint.lean) checks the general case, a guarded input case or the flow restricted to a named exit.
 
 The [routing client](../examples/library/ticket-routing.v) uses one equality for every possible request size.
 

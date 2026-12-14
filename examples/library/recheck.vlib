@@ -1,0 +1,27 @@
+use "parcel-audit.vlib";
+
+own fn auditParcel(array, array, word k, word tolerance) returns ParcelAudit
+prove {
+  grant <= 385*capacity*capacity + 2059*capacity + 2649,
+    extra_cells <= 3*capacity + 8, frames <= 6, growth <= 0;
+  on LowFull net_debit <= 30;
+} {
+  call auditWeights(k, tolerance);
+}
+
+// Audit the same weights at two tolerances, retaining both reports.
+own fn compareAudits(array, (array, array), word k, word strictLimit, word looseLimit)
+returns (array, (array, array))
+prove { extra_cells <= 3*capacity + 8, growth <= 0; } {
+  reorder (weights, (strict, loose)) to ((weights, strict), loose);
+  first {
+    call contract auditParcel(k, strictLimit);
+    match { Ready {} Short {} LowFull {} HighFull {} }
+  }
+  reorder ((weights, strict), loose) to ((weights, loose), strict);
+  first {
+    call contract auditParcel(k, looseLimit);
+    match { Ready {} Short {} LowFull {} HighFull {} }
+  }
+  reorder ((weights, loose), strict) to (weights, (strict, loose));
+}

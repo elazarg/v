@@ -60,16 +60,12 @@ theorem publicFacts_hold {flow : Flow k} {A B : Type} [Footprint A] [Footprint B
   · simp [publicFacts, publicFactsOf]
 
 /-- Public resource bounds for one constructor. Storage caps are affine. -/
-structure ExitBudget (k : Nat) where
+structure ExitBudget (k : Nat) extends Caps k where
   exitName : String
   prefixTags : List Bool
-  grant : Option (Time k)
-  extra : Option (Form k)
-  frames : Option Nat
 
 structure CheckedBudget (flow : Flow k) extends ExitBudget k where
-  valid : ∃ cert : Certificate (flow.toTag prefixTags), cert.guard = .always ∧
-    cert.grant = grant ∧ cert.extra = extra ∧ cert.frames = frames
+  valid : ∃ cert : Certificate (flow.toTag prefixTags), cert.guard = .always ∧ cert.toCaps = toCaps
 
 namespace CheckedBudget
 
@@ -78,18 +74,15 @@ def check (names : List String) (flow : Flow names.length) (exitName : String)
   let [cert] ← Certificate.checkAll names (flow.toTag bs) [hint]
     | throw "expected one resource certificate for this exit"
   if hg : cert.guard = .always then
-    return ⟨⟨exitName, bs, cert.grant, cert.extra, cert.frames⟩, cert, hg, rfl, rfl, rfl⟩
+    return ⟨⟨cert.toCaps, exitName, bs⟩, cert, hg, rfl⟩
   else throw "exit resource bounds must hold for all inputs"
 
 theorem sound {flow : Flow k} {A B : Type} [Footprint A] [Footprint B]
     [Tagged A] [Tagged B] {x : A} {s : Nat} {xs : Vector Word k} {r : Receipt x B s}
     (b : CheckedBudget flow) {payload : Tags} (h : flow.Covers xs r)
-    (eq : tags r.out = Tags.prepend b.prefixTags payload) :
-    (∀ cap ∈ b.grant, r.need ≤ cap.eval (cells x - 1) xs) ∧
-    (∀ cap ∈ b.extra, r.peak ≤ cap.eval (cells x - 1) xs) ∧
-    (∀ n ∈ b.frames, r.frames ≤ n) := by
-  obtain ⟨cert, hg, grant, extra, frames⟩ := b.valid
-  rw [← grant, ← extra, ← frames]
+    (eq : tags r.out = Tags.prepend b.prefixTags payload) : b.toCaps.Holds xs r := by
+  obtain ⟨cert, hg, caps⟩ := b.valid
+  rw [← caps]
   exact cert.sound (h.toTag eq) (by rw [hg]; rfl)
 
 end CheckedBudget

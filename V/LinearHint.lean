@@ -76,59 +76,84 @@ theorem Flow.Covers.under {g : Guard k} {r : Receipt a B space}
     apply Flow.Covers.pass
     rwa [Guard.subst_eq hg]
 
-/-- The proof relates the checked caps to the dispatch-inclusive flow.
-    Omitted caps still get the full inferred bound. -/
-structure Certificate (flow : Flow k) where
-  guard : Guard k
+/-- The caps published by a proof clause or an exit budget. -/
+structure Caps (k : Nat) where
   grant : Option (Time k)
   extra : Option (Form k)
   frames : Option Nat
+  debit : Option (Time k)
+  growth : Option (Form k)
+
+structure Caps.Holds (caps : Caps k) (xs : Vector Word k)
+    {A B : Type} [Footprint A] [Footprint B] {x : A} {s : Nat} (r : Receipt x B s) : Prop where
+  grant : ∀ v ∈ caps.grant, r.need ≤ v.eval (cells x - 1) xs
+  extra : ∀ v ∈ caps.extra, r.peak ≤ v.eval (cells x - 1) xs
+  frames : ∀ n ∈ caps.frames, r.frames ≤ n
+  debit : ∀ v ∈ caps.debit, r.need ≤ r.give + v.eval (cells x - 1) xs
+  growth : ∀ v ∈ caps.growth, cells r.out ≤ cells x + v.eval (cells x - 1) xs
+
+/-- The proof relates the checked caps to the dispatch-inclusive flow.
+    Omitted caps still get the full inferred bound. -/
+structure Certificate (flow : Flow k) extends Caps k where
+  guard : Guard k
   grant_ok : ∀ cap ∈ grant, ∀ c args,
     (flow.under guard).summary.grant.eval c args ≤ (cap.pass guard.substArgs).eval c args
   extra_ok : ∀ cap ∈ extra, ∀ c args,
     (flow.under guard).summary.peak.eval c args ≤ ((Time.ofForm cap).pass guard.substArgs).eval c args
   frames_ok : ∀ n ∈ frames, (flow.under guard).summary.depth ≤ n
+  debit_ok : ∀ cap ∈ debit, ∀ c args,
+    (flow.under guard).summary.debit.eval c args ≤ (cap.pass guard.substArgs).eval c args
+  growth_ok : ∀ cap ∈ growth, ∀ c args,
+    (flow.under guard).summary.growth.eval c args ≤ ((Time.ofForm cap).pass guard.substArgs).eval c args
 
 namespace Certificate
 
 /-- No premise about the caller's other arguments, capacity, or exit. -/
 theorem sound (cert : Certificate f) {r : Receipt a B space}
-    (h : f.Covers xs r) (hg : cert.guard.active xs) :
-    (∀ cap ∈ cert.grant, r.need ≤ cap.eval (cells a - 1) xs) ∧
-    (∀ cap ∈ cert.extra, r.peak ≤ cap.eval (cells a - 1) xs) ∧
-    (∀ n ∈ cert.frames, r.frames ≤ n) := by
-  obtain ⟨grant, _, peak, _, depth⟩ := (h.under hg).summary
-  refine ⟨fun cap hc => ?_, fun cap hc => ?_, fun n hn => Nat.le_trans depth (cert.frames_ok n hn)⟩
+    (h : f.Covers xs r) (hg : cert.guard.active xs) : cert.toCaps.Holds xs r := by
+  obtain ⟨grant, debit, peak, growth, depth⟩ := (h.under hg).summary
+  refine ⟨fun cap hc => ?_, fun cap hc => ?_, fun n hn => Nat.le_trans depth (cert.frames_ok n hn),
+    fun cap hc => ?_, fun cap hc => ?_⟩
   · simpa only [Time.eval_pass, Guard.subst_eq hg] using
       Nat.le_trans grant (cert.grant_ok cap hc _ xs)
   · simpa only [Time.eval_pass, Time.eval_ofForm, Guard.subst_eq hg] using
       Nat.le_trans peak (cert.extra_ok cap hc _ xs)
+  · simpa only [Time.eval_pass, Guard.subst_eq hg] using
+      Nat.le_trans debit (Nat.add_le_add_left (cert.debit_ok cap hc _ xs) _)
+  · simpa only [Time.eval_pass, Time.eval_ofForm, Guard.subst_eq hg] using
+      Nat.le_trans growth (Nat.add_le_add_left (cert.growth_ok cap hc _ xs) _)
 
 private def checkCap (label : String) (names : List String) (g : Guard k)
-    (bound : Upper k) (cap : Option (Time k)) :
-    Except String (PLift (∀ x ∈ cap, ∀ c args, bound.eval c args ≤ (x.pass g.substArgs).eval c args)) := do
+    (bound : Upper k) (cap : Option α) (asTime : α → Time k) :
+    Except String (PLift (∀ x ∈ cap, ∀ c args,
+      bound.eval c args ≤ ((asTime x).pass g.substArgs).eval c args)) := do
   match hc : cap with
   | none => return ⟨by simp [hc]⟩
   | some x =>
-    let target := x.pass g.substArgs
+    let target := (asTime x).pass g.substArgs
     let some ⟨h⟩ := bound.check target
       | throw s!"{label}: {bound.failure target names}"
     return ⟨by simpa [hc, target] using h⟩
 
 private def checkOne (names : List String) (flow : Flow names.length)
     (hint : OwnHint) (g : Guard names.length) : Except String (Certificate flow) := do
-  let grant ← hint.grant.mapM (compileGrant names)
+  let grant ← hint.grant.mapM (compileTimeCap "grant" names)
   let extra ← hint.extra.mapM (compileCap names)
+  let debit ← hint.debit.mapM (compileTimeCap "net_debit" names)
+  let growth ← hint.growth.mapM (compileCap names)
   let price := (flow.under g).summary
-  let ⟨hg⟩ ← checkCap "grant" names g price.grant grant
-  let ⟨he⟩ ← checkCap "extra_cells" names g price.peak (extra.map Time.ofForm)
+  let ⟨hg⟩ ← checkCap "grant" names g price.grant grant id
+  let ⟨he⟩ ← checkCap "extra_cells" names g price.peak extra Time.ofForm
+  let ⟨hd⟩ ← checkCap "net_debit" names g (.single price.debit) debit id
+  let ⟨hr⟩ ← checkCap "growth" names g (.single (.ofForm price.growth)) growth Time.ofForm
   let hf : PLift (∀ n ∈ hint.frames, price.depth ≤ n) ← match h : hint.frames with
     | none => pure ⟨by simp [h]⟩
     | some n => do
       if ok : price.depth ≤ n then pure ⟨by simpa [h] using ok⟩
       else throw s!"frames: need {price.depth}, cap {n}"
-  return ⟨g, grant, extra, hint.frames, hg,
-    fun cap hc => he _ (by simp [show extra = some cap from hc]), hf.down⟩
+  return ⟨⟨grant, extra, hint.frames, debit, growth⟩, g, hg, he, hf.down,
+    by simpa only [Upper.eval_single, id_eq] using hd,
+    by simpa only [Upper.eval_single, Time.eval_ofForm] using hr⟩
 
 def checkAll (names : List String) (flow : Flow names.length) (hints : List OwnHint) :
     Except String (List (Certificate flow)) := do

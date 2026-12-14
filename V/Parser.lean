@@ -540,26 +540,26 @@ private def parseLinearType (tokens : List Token) : Except String (LinearType ×
 
 private partial def parseOwnCaps (tokens : List Token) (hint : OwnHint) :
     Except String (OwnHint × List Token) := do
+  let cap (label : String) (line : Nat) (set : Bool) (rest : List Token) := do
+    if set then throw s!"line {line}: duplicate '{label}' proof cap"
+    expect (.paired '<' '=') rest
   let (hint, rest) ← match tokens with
     | ⟨.word "grant", line⟩ :: rest => do
-      if hint.grant.isSome then
-        throw s!"line {line}: duplicate 'grant' proof cap"
-      let rest ← expect (.paired '<' '=') rest
-      let (grant, rest) ← parseExpr rest
-      pure ({ hint with grant := some grant }, rest)
+      let (v, rest) ← parseExpr (← cap "grant" line hint.grant.isSome rest)
+      pure ({ hint with grant := some v }, rest)
     | ⟨.word "extra_cells", line⟩ :: rest => do
-      if hint.extra.isSome then
-        throw s!"line {line}: duplicate 'extra_cells' proof cap"
-      let rest ← expect (.paired '<' '=') rest
-      let (extra, rest) ← parseExpr rest
-      pure ({ hint with extra := some extra }, rest)
+      let (v, rest) ← parseExpr (← cap "extra_cells" line hint.extra.isSome rest)
+      pure ({ hint with extra := some v }, rest)
     | ⟨.word "frames", line⟩ :: rest => do
-      if hint.frames.isSome then
-        throw s!"line {line}: duplicate 'frames' proof cap"
-      let rest ← expect (.paired '<' '=') rest
-      let (frames, rest) ← parseNat rest
-      pure ({ hint with frames := some frames }, rest)
-    | _ => expected "'grant', 'extra_cells', or 'frames'" tokens
+      let (v, rest) ← parseNat (← cap "frames" line hint.frames.isSome rest)
+      pure ({ hint with frames := some v }, rest)
+    | ⟨.word "net_debit", line⟩ :: rest => do
+      let (v, rest) ← parseExpr (← cap "net_debit" line hint.debit.isSome rest)
+      pure ({ hint with debit := some v }, rest)
+    | ⟨.word "growth", line⟩ :: rest => do
+      let (v, rest) ← parseExpr (← cap "growth" line hint.growth.isSome rest)
+      pure ({ hint with growth := some v }, rest)
+    | _ => expected "'grant', 'extra_cells', 'frames', 'net_debit', or 'growth'" tokens
   match rest with
   | ⟨.symbol ',', _⟩ :: rest => parseOwnCaps rest hint
   | _ => return (hint, rest)

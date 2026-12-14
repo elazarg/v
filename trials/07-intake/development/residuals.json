@@ -1,0 +1,132 @@
+{
+  "example_inputs": {
+    "actual": 5,
+    "capacity": 8,
+    "minimum": 3,
+    "target": 5
+  },
+  "full_refinement": "on Full grant <= capacity + width + 10, extra_cells <= 0;",
+  "prefixes": 49,
+  "provider_calls": 5,
+  "versions": {
+    "both": {
+      "bounds": {
+        "finishBatch": {
+          "extra_cells": "max(2*capacity + actual, 23*capacity + 42)",
+          "frames": 5,
+          "grant": "max(31*capacity + 17*actual + 71, 15*capacity + 112)"
+        },
+        "stageBatch": {
+          "extra_cells": "max(47*capacity + 18*minimum + 87, 47*capacity + 24*target + 18*minimum + 39)",
+          "frames": 5,
+          "grant": "max(31*capacity + 12*minimum + 139, 31*capacity + 16*target + 12*minimum + 107)"
+        }
+      },
+      "caps": [
+        "net_debit <= 10",
+        "growth <= capacity + width"
+      ],
+      "example_reduction_from_refined": {
+        "finishBatch": {
+          "extra_cells": 96,
+          "frames": 0,
+          "grant": 120
+        },
+        "stageBatch": {
+          "extra_cells": 1092,
+          "frames": 0,
+          "grant": 599
+        }
+      },
+      "identical_receipts": {
+        "direct": 49,
+        "tickets": 49
+      }
+    },
+    "growth": {
+      "bounds": {
+        "finishBatch": {
+          "extra_cells": "max(2*capacity + actual, 23*capacity + 42)",
+          "frames": 5,
+          "grant": "max(31*capacity + 17*actual + 71, 16*capacity + actual + 112)"
+        },
+        "stageBatch": {
+          "extra_cells": "max(47*capacity + 18*minimum + 87, 47*capacity + 24*target + 18*minimum + 39)",
+          "frames": 5,
+          "grant": "max(31*capacity + 12*minimum + 139, 31*capacity + 16*target + 12*minimum + 107)"
+        }
+      },
+      "caps": [
+        "growth <= capacity + width"
+      ],
+      "example_reduction_from_refined": {
+        "finishBatch": {
+          "extra_cells": 96,
+          "frames": 0,
+          "grant": 120
+        },
+        "stageBatch": {
+          "extra_cells": 1092,
+          "frames": 0,
+          "grant": 599
+        }
+      },
+      "identical_receipts": {
+        "direct": 49,
+        "tickets": 49
+      }
+    },
+    "net_debit": {
+      "bounds": {
+        "finishBatch": {
+          "extra_cells": "max(2*capacity + actual, 35*capacity + 42)",
+          "frames": 5,
+          "grant": "max(46*capacity + 17*actual + 71, 22*capacity + 112)"
+        },
+        "stageBatch": {
+          "extra_cells": "max(161*capacity + 24*minimum + 159, 161*capacity + 54*target + 24*minimum + 51)",
+          "frames": 5,
+          "grant": "max(94*capacity + 15*minimum + 177, 94*capacity + 32*target + 15*minimum + 113)"
+        }
+      },
+      "caps": [
+        "net_debit <= 10"
+      ],
+      "example_reduction_from_refined": {
+        "finishBatch": {
+          "extra_cells": 0,
+          "frames": 0,
+          "grant": 0
+        },
+        "stageBatch": {
+          "extra_cells": 0,
+          "frames": 0,
+          "grant": 0
+        }
+      },
+      "identical_receipts": {
+        "direct": 49,
+        "tickets": 49
+      }
+    },
+    "refined": {
+      "bounds": {
+        "finishBatch": {
+          "extra_cells": "max(2*capacity + actual, 35*capacity + 42)",
+          "frames": 5,
+          "grant": "max(46*capacity + 17*actual + 71, 23*capacity + actual + 112)"
+        },
+        "stageBatch": {
+          "extra_cells": "max(161*capacity + 24*minimum + 159, 161*capacity + 54*target + 24*minimum + 51)",
+          "frames": 5,
+          "grant": "max(94*capacity + 15*minimum + 177, 94*capacity + 32*target + 15*minimum + 113)"
+        }
+      },
+      "caps": [],
+      "identical_receipts": {
+        "direct": 49,
+        "tickets": 49
+      }
+    }
+  }
+}

@@ -39,17 +39,32 @@ The retry costs at most `width + 2` and takes no further cells. The dispatch, tw
 | Possible outcomes | Inferred paths | Every public top-level exit, or one opaque result |
 | Facts about input words on return | Inferred path tests | Published implications on the selected exit |
 | Spare slots | Inferred if no spare clauses are given, otherwise limited to published minima | Published minima only |
-| Net debit and retained growth | Separate inferred bounds | Conservatively charge the full grant and allow retention of the entire peak |
+| Net debit and retained growth | Separate inferred bounds | Optional explicit bounds, defaulting to the selected grant and peak |
 | Preservation of incoming ownership observations | Inferred when supported | Forgotten across the selected call |
 
-All three unconditional caps are required. A missing field yields a diagnostic even if the provider is cheap. Input-specific `when` proofs still check the supplier but cannot replace unconditional bounds. Explicit per-exit budgets can refine any subset of the three caps. Write at most one budget line for an exit. A field is used when the checker can establish that it is no larger than the corresponding general bound. Otherwise the general bound remains valid.
+The three unconditional caps `grant`, `extra_cells` and `frames` are required. A missing field yields a diagnostic even if the provider is cheap. Input-specific `when` proofs still check the supplier but do not cross this boundary. A provider can publish `net_debit` and `growth` independently. Write at most one budget line for an exit, with any subset of the five caps.
 
 ```v
-on Full grant <= capacity + width + 10, extra_cells <= 0;
+on Full grant <= capacity + width + 10, extra_cells <= 0, net_debit <= 10;
 on Full implies width > 0;
 ```
 
 These two clauses make independent promises. A refusal can spend credits even though it acquires no cells. A refusal also rules out a zero-width request. The second promise lets the client prove that an expensive recovery path guarded by `width == 0` is unreachable. The [delivery example](../examples/library/portable-retry.vlib) uses the same rule for empty orders without any reservation. Currently the accepted comparisons are a word parameter equal to zero or greater than zero. A provider must prove each claim on **every compatible path**. If the checker finds no compatible path, it rejects the clause. A compatible path alone does not prove that an exit is reachable.
+
+## What remains available after a call?
+
+A caller must fund the first call before its exit is known. A smaller debit or growth bound helps fund **subsequent** work. Both use the same [sequencing rule](../V/LinearEffect.lean).
+
+| Resource | Required during the call | Upper bound on what remains in use when it returns |
+| --- | --- | --- |
+| Credits | `grant` | `net_debit` bounds the amount requested less the guaranteed immediate return |
+| Cells | `extra_cells` | `growth` bounds the increase in the total footprint of the returned owners |
+
+In the example above a refusal can request more than ten credits, yet leave the caller down at most ten. The checker proves `need ≤ give + net_debit` for every applicable receipt. It cannot count additional savings reported only at final settlement. The [retry test](../tests/residuals.py) needs five credits for the refused request before trying a smaller one. Claiming four fails at the provider. Promising only six fails at the caller.
+
+For cells the obligation is `cells(output) ≤ cells(input) + growth`. A call can use substantial scratch and still promise `growth <= 0`. The [two-audit library](../examples/library/recheck.vlib) checks the same weights at two tolerances. At entry capacity eight the inferred extra space for both calls falls from 160 cells to 32 once the adapter publishes zero growth. The smaller footprint also reduces the second call's capacity-dependent grant. This aggregate bound leaves the distribution of space among owners unspecified. Use `spare` for a minimum on a particular owner.
+
+For each exit the checker first selects its grant, peak and frame caps. It starts the debit and growth estimates at that grant and peak, then considers the unconditional debit and growth caps, then those for the exit. Each candidate must be no larger than the current estimate under coefficient-wise comparison. Incomparable expressions keep the previous estimate. Every written promise is checked, even when it cannot improve the caller's estimate.
 
 ## Evidence and limits
 

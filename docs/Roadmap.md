@@ -2,7 +2,7 @@
 
 **Goal.** A library author can publish a checked resource contract once. An unfamiliar client can use it without reading the implementation, and a compiler can choose a cheaper implementation while preserving its promises. Keep routine reasoning automatic. Spend annotations on the invariants that determine whether the algorithm fits.
 
-**Current priority.** Make replaceable library boundaries practical. Ownership calls can now use only published evidence. Next, keep useful bounds across that boundary without exposing a provider's private paths. Bring early-stopping scans into that model so clients can rely on a checked visit limit.
+**Current priority.** Give conditional scans a checked visit limit. Use the same rule for forward and reverse traversal. Test it through library calls so a client can budget for early stopping without inspecting the loop body.
 
 ## Delivery order
 
@@ -24,8 +24,8 @@
 | 11. Evaluate an unseen owning client | Complete, partial result | Offline intake passed 3/23 cases with each provider. All 22 first stages worked. Neither provider required source inspection. |
 | 11a. Remove provisional records in a library | Complete in development | Both providers now pass 49/49 prefixes. Check the same rules on an independent rollback library and a two-channel backfill. |
 | 13. Check callers against published evidence | Complete for explicit ownership calls | Both controls now agree under contract calls. The intake library has identical public estimates across providers in both modes of the [modular replay](../trials/07-intake/development/README.md#checking-the-provider-boundary). |
-| 13a. Preserve precision at the call boundary | Next | Quantify the cost of treating the entire grant as debit and the entire peak as retained growth. Test publishing just the missing facts on two libraries before extending syntax. |
-| 12. Bound the visits of a conditional scan | Planned | Keep the in-place grant for five tickets independent of prefix size. Check forward and reverse scans and a second library. Reject a loop that can overrun its stated visit limit. |
+| 13a. Preserve precision at the call boundary | Complete for net debit and growth | Verify both caps on intake and two successive parcel audits. Check the effect of weakening each promise independently. |
+| 12. Bound the visits of a conditional scan | Next | Keep the in-place grant for five tickets independent of prefix size. Check forward and reverse scans and a second library. Reject a loop that can overrun its stated visit limit. |
 
 Advance by demonstrated capability. If an experiment exposes a more basic obstruction, record the failing case and change the next milestone explicitly. Replays of known tasks remain development evidence.
 
@@ -73,11 +73,15 @@ The [blind submission](../trials/07-intake/REPORT.md) staged batches with three 
 
 The [development replay](../trials/07-intake/development/README.md) used the existing checked-edit exits for suffix removal, generalized component framing to preserve a loan result and reused the element cursor in either direction. Five tickets on the direct provider cost 129 steps after either 17 or 1,025 previous words. The larger queue needed a grant of 15,508 instead of 388. Milestone 12 targets this gap. A programmer-supplied bound is useful if the checker validates it or enforces it at the loop boundary.
 
-## Milestone 13 results
+## Milestones 13 and 13a results
 
 We prioritized modularity before scan pricing. A [separate control](../trials/07-intake/CONTROL.md) found two implementations with identical printed receipts and equal behavior whose callers received different proof outcomes. One provider's inferred paths excluded an expensive fallback. [Contract calls](Modularity.md) now discard that private evidence. A caller can rule out the fallback if both providers explicitly promise that refusal requires a positive request.
 
 The [intake replay](../trials/07-intake/development/README.md#checking-the-provider-boundary) also exposed the cost of abstraction. One per-exit cap improved the bounds for finishing but left staging's worst case unchanged. The checker still verifies conformance against provider source. Separate interface artifacts and a general proof about replacing opaque representations remain open.
+
+The [second comparison](../trials/07-intake/development/README.md#credit-and-storage-after-return) isolates the effects of a refusal debit and a success growth cap. Growth reduced the sample finish budget from 524 to 404 credits. The debit promise tightened a different branch. The [two-audit client](../examples/library/recheck.vlib) proves the peak space for one audit suffices for both, and a [failed reservation followed by a smaller request](../tests/residuals.py) needs the exact debit promise. All three use the existing sequencing rule.
+
+A more detailed flow can exceed the checker's path limit earlier. Track cases where public contracts produce tighter bounds than linked calls when evaluating future changes to path merging.
 
 ## Generalization
 
