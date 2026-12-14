@@ -19,7 +19,7 @@ private def required : List String :=
   variants% V.IndexExpr ++ variants% V.IndexStmt ++ variants% V.DescentStmt ++
   variants% V.MeasureSource ++ ["reserved measure", "spare measure"] ++
   variants% V.OwnShape ++ variants% V.OwnStmt ++ variants% V.OwnArg ++
-  ["contract call", "net debit cap", "growth cap", "limited element scan", "reverse element scan", "focused word loan", "opaque linear type", "public exits", "live owner argument", "fixed array loan", "growing array loan", "stream loan", "contract loan", "commit loan", "first owner", "second owner", "match first", "match second", "nested owner", "owner split", "owner caps", "conditional owner caps", "owner parameter equality", "frames", "spent", "array steps infer", "array steps at_most", "pool call fallback", "library import",
+  ["contract call", "progress promise", "net debit cap", "growth cap", "limited element scan", "reverse element scan", "focused word loan", "opaque linear type", "public exits", "live owner argument", "fixed array loan", "growing array loan", "stream loan", "contract loan", "commit loan", "first owner", "second owner", "match first", "match second", "nested owner", "owner split", "owner caps", "conditional owner caps", "owner parameter equality", "frames", "spent", "array steps infer", "array steps at_most", "pool call fallback", "library import",
     "returns word", "guard returns word", "call into word", "call then push", "fallible word delivery",
     "array local let", "array state member", "read-only array parameter", "guarded emit", "unconditional emit",
     "emit outside scan", "batch helper call", "stream entry guard", "capped contract", "named visit"]
@@ -632,7 +632,8 @@ private def runExample (file : FilePath) (scripts : List FilePath) :
           hint.debit.isNone && hint.growth.isNone then "owner split"
       else "conditional owner caps"
     let caps := coveredOwners.flatMap fun fn => fn.hints ++ fn.exitBudgets.map Prod.snd
-    let residuals := (if caps.any (·.debit.isSome) then ["net debit cap"] else []) ++
+    let residuals := (if coveredOwners.any (·.progress.isSome) then ["progress promise"] else []) ++
+      (if caps.any (·.debit.isSome) then ["net debit cap"] else []) ++
       (if caps.any (·.growth.isSome) then ["growth cap"] else [])
     return (common ++ imports ++ arrayLoans ++ streamLoans ++ typeFeatures ++ measures ++ definitions ++
       proofs ++ residuals ++ covered.flatMap arrayFn ++
@@ -656,18 +657,21 @@ def run : IO Unit := do
     let _ ← cli #["check", lib.toString]
     let (_, .pool p) ← Library.load lib | throw (IO.userError "expected library pool")
     let direct ← get (Borrow.link p)
-    -- Only functions that can reach save may need free space. Some
-    -- replace released state and prove progress even when the pool is full.
-    let mut reachesSave := []
+    -- A nonzero allowance must come from a save or a public promise
+    -- on a contract call. A linked call retains its actual allowance.
+    let mut possible := []
+    let mut published := []
     for fn in direct.owners do
       let body := fn.decl.body
       let saves := (body.flatMap ownStmt).contains "V.OwnStmt.save"
       let inherited := (body.flatMap OwnStmt.references).any fun
-        | .owner _ name => reachesSave.contains name
+        | .owner mode name => possible.contains name || (mode == .contract && published.contains name)
         | .array _ | .typeName _ => false
       ensure (!fn.mayRequireSpace || saves || inherited)
         s!"{lib}: incorrect progress classification for '{fn.decl.name}'"
-      if saves || inherited then reachesSave := fn.decl.name :: reachesSave
+      if saves || inherited then possible := fn.decl.name :: possible
+      if fn.progress.any (fun r => !r.dominated (.const 0)) then
+        published := fn.decl.name :: published
       progress := (fn.decl.origin, fn.decl.name, fn.mayRequireSpace) :: progress
     verifyInlineArrays p direct
     if lib.toString == "examples/library/codec.vlib" then verifyCodec p

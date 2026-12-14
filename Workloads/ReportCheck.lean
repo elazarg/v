@@ -23,6 +23,15 @@ example (f : Client) : f.flow = (broken f).flow ∧ ¬ Portable f (broken f) := 
   have bad := run (fun _ => .ok ()) (fun _ _ => rfl)
   contradiction
 
+/-- No allowance, however generous, can certify an executor that
+    fails before reaching a gate. Its copied receipt flow is immaterial. -/
+example (f : Client) {spec : Interface 3} {r : Form 3} (h : r ∈ spec.progress) :
+    ¬ spec.Conforms (a := owners) (out := owners) (broken f) := by
+  intro valid
+  obtain ⟨_, run⟩ := valid.ready r h #v[0, 0, 0] (Buffer.empty, Buffer.empty) _ (Nat.le_refl _)
+  have bad := run (fun _ => .ok ()) (fun _ _ => rfl)
+  contradiction
+
 private structure Supplier (k : Nat) (a b : Port) where
   body : Body k a b
   spec : Interface k
@@ -59,7 +68,7 @@ private def link (pool : Pool) : Except String (Provider × ReportBody) := do
   if ho : owner.mayRequireSpace = false then
     if hr : report.mayRequireSpace = false then
       let supplier : Supplier owner.decl.params.length owner.input owner.output :=
-        ⟨owner.body.charge 1, spec, valid, owner.dispatch_responsive ho⟩
+        ⟨owner.body.charge 1, spec, valid.accepts, owner.dispatch_responsive ho⟩
       let client : TotalBody report.decl.params.length report.input report.output :=
         ⟨report.body.charge 1, report.dispatch_responsive hr⟩
       if hp : owner.decl.params.length = 1 ∧ owner.input = .array ∧ owner.output = arrayLoanResult then

@@ -53,10 +53,32 @@ def linked (g : Function) (args : Vector (Operand k) g.decl.params.length) :
     Elaborated k g.input g.output :=
   ⟨g.exportBody.call args, _, g.export_ready.call args⟩
 
+/-- Use a declared allowance verbatim, even when this implementation
+    needs less. Older interfaces certify receipts only, so progress at
+    those boundaries still depends on the selected provider. -/
 def contract (g : Function) (spec : Interface g.decl.params.length)
-    (ok : spec.Accepts g.input g.output g.flow) (args : Vector (Operand k) g.decl.params.length) :
-    Elaborated k g.input g.output :=
-  ⟨spec.link (g.body.charge 1) ok args, _, (g.ready.charge 1).link ok args⟩
+    (ok : spec.Conforms (a := g.input) (out := g.output) (g.body.charge 1))
+    (args : Vector (Operand k) g.decl.params.length) : Elaborated k g.input g.output :=
+  let code := spec.link (g.body.charge 1) ok.accepts args
+  match h : spec.progress with
+  | some r => ⟨code, r.pass args, (ok.ready r h).link ok.accepts args⟩
+  | none => ⟨code, _, (g.ready.charge 1).link ok.accepts args⟩
+
+/-- Discharge the public promise on the implementation before exporting
+    it. Unlike a receipt bound, this must hold before any exit is known. -/
+def checkProgress (names : List String) (e : Elaborated names.length a b) (claim : Option Expr) :
+    Except String {cap : Option (Form names.length) //
+      ∀ r ∈ cap, (e.code.charge 1).Ready r} := do
+  let some expr := claim | return ⟨none, by simp⟩
+  let cap ← compileCap names expr
+  if h : e.requiredSpace.dominated cap then
+    return ⟨some cap, by
+      intro r hr
+      simp at hr
+      subst r
+      exact (e.ready.charge 1).weaken (Form.eval_le_of_dominated h)⟩
+  else
+    throw s!"cannot prove progress with {cap.pretty names} free_cells, inferred allowance {e.requiredSpace.pretty names}"
 
 end Elaborated
 end V.Linear

@@ -74,6 +74,22 @@ theorem State.funded_call (s : State p) (f : Linear.Function)
       (fun need depth => s.preflightCall (reads + need) depth) = .ok r :=
   f.fundedWithSpace xs taken.value _ space _ (s.preflight_funded steps frames)
 
+/-- One shared entry allowance suffices for the original and
+    replacement implementations, including nested contract calls. -/
+theorem State.portable_callWithSpace {k : Nat} {a b : Linear.Port} (s : State p)
+    {pat : Linear.Pattern a} (taken : Linear.Pattern.Taken s.store pat)
+    {f g : Linear.Body k a b} {req : Linear.Form k} (h : Linear.Code.PortableAt f g req)
+    (xs : Vector Word k) (reads : Nat)
+    (space : req.eval (Owned.cells taken.value - 1) xs ≤ p.cells - s.store.cells)
+    (steps : reads + (f.estimate xs taken.value).grant.eval (Owned.cells taken.value - 1) xs ≤ s.free)
+    (frames : (f.estimate xs taken.value).depth ≤ p.frames) :
+    let space := p.cells - s.store.cells
+    let check := fun need depth => s.preflightCall (reads + need) depth
+    ∃ u v, f.runChecked xs taken.value space check = .ok u ∧
+      g.runChecked xs taken.value space check = .ok v ∧
+      f.flow.Covers xs v.val ∧ (f.estimate xs taken.value).Covers xs v.val := by
+  exact h.funded xs taken.value _ space _ (s.preflight_funded steps frames)
+
 /-- Once input ownership and arguments have been resolved, the same pool
     resources suffice for either body. Word reads are charged outside
     the dispatch. Refusal is a normal receipt, even at zero free cells. -/
@@ -88,8 +104,7 @@ theorem State.portable_call {k : Nat} {a b : Linear.Port} (s : State p)
     ∃ u v, f.runChecked xs taken.value space check = .ok u ∧
       g.runChecked xs taken.value space check = .ok v ∧
       f.flow.Covers xs v.val ∧ (f.estimate xs taken.value).Covers xs v.val := by
-  apply h.funded
-  exact s.preflight_funded steps frames
+  exact s.portable_callWithSpace taken h.atZero xs reads (by simp) steps frames
 
 /-- A conservative admission check occurs before any dispatched code runs.
     A release from this transaction cannot pay its own up-front charge.

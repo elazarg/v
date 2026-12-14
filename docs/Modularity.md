@@ -36,6 +36,7 @@ The retry costs at most `width + 2` and takes no further cells. The dispatch, tw
 | Evidence | Ordinary call | Contract call |
 | --- | --- | --- |
 | Grant, peak cells and frames | Linked estimates | Explicit unconditional caps, including dispatch |
+| Free cells sufficient for progress | Inferred allowance | Published `progress` allowance if present. Otherwise progress remains specific to the chosen provider. |
 | Possible outcomes | Inferred paths | Every public top-level exit, or one opaque result |
 | Facts about input words on return | Inferred path tests | Published implications on the selected exit |
 | Spare slots and named measures | Inferred if no such clauses are given, otherwise limited to published minima | Published minima only |
@@ -104,17 +105,41 @@ The sequencing proof accounts for resources at the point of reuse. For consecuti
 
 The [ownership checker](../V/LinearChecker.lean) builds a [typed body with a progress proof](../V/LinearElaboration.lean) at each step. [`Code.Ready`](../V/Linear.lean) gives a sufficient number of free pool cells at entry, expressed in terms of the input footprint and word arguments. [`Function.fundedWithSpace`](../V/LinearAdmission.lean) and [`State.funded_call`](../V/Pool.lean) guarantee a covered receipt when the pool supplies that space, the inferred grant including dispatch, any argument read costs and the estimated frames. A charged refusal counts as progress.
 
-For example, `v check examples/library/segmented-delta.v` reports this line under `startSegmentedDelta`.
+For example, `v check examples/library/segmented-delta.v` reports these lines under `startSegmentedDelta`.
 
 ```text
+  verified progress with 2 free_cells
   progress sufficient free cells 2
 ```
 
-Opening saves two words. Advancing [the encoder](../examples/library/segmented-delta.vlib) takes both old words before saving the new ones. Finishing only takes them. The last two operations have no progress line. Their inferred allowance is zero, so [`Function.funded`](../V/LinearAdmission.lean) applies at **every** free-space allowance. The [storage rules](ResourceFlow.md#free-cells-needed-for-progress) also cover nested calls, local bindings, loans and pairs.
+The first line is the public promise. The second is the inferred allowance and appears only when it is nonzero. Opening saves two words. Advancing [the encoder](../examples/library/segmented-delta.vlib) takes both old words before saving the new ones. Finishing only takes them. Both publish zero, so [`Function.funded`](../V/LinearAdmission.lean) applies at **every** free-space allowance. The [storage rules](ResourceFlow.md#free-cells-needed-for-progress) also cover nested calls, local bindings, loans and pairs.
 
 The allowance is sufficient and can be conservative. The pool still checks the concrete execution. The [negative proof](../Workloads/Linear.lean) demonstrates that an open credit gate alone cannot execute `save` in a full pool. A different branch can succeed below the printed allowance.
 
-**Substitution.** The checker carries the selected provider's progress proof through linked and contract calls. The public numeric ceilings alone do not establish progress. [Two providers](../tests/saved_words.py) publish identical ceilings. One returns immediately, the other saves and consumes a word. Only the latter fails in a full pool. For equal flows, [`Ready.substitute`](../V/LinearAdmission.lean) proves that funding the same estimate and the larger of the two evaluated storage allowances suffices for either implementation. A client using a smaller allowance must check the replacement's requirement separately.
+### Publishing progress
+
+Use a standalone clause in an owning function's `prove` block. The [block encoder](../examples/library/delta-block.v) calls an opaque session through two contract boundaries.
+
+```v
+own fn encodePair(SegmentedDelta) returns SegmentedDelta
+prove {
+  grant <= 93, extra_cells <= 0, frames <= 3;
+  progress with 0 free_cells;
+} {
+  call contract advanceSegmentedDelta(1);
+  call contract advanceSegmentedDelta(0);
+}
+```
+
+The outer function opens the session, calls `encodePair` twice and closes it. Its two free cells suffice for the entire call. The [trace](../examples/library/delta-block.out) spends 197 credits with a peak of seven cells, five of which belonged to the incoming array.
+
+The allowance accepts the same nonnegative affine expressions as `extra_cells`, including `capacity` and word parameters. The checker compares coefficients with the inferred allowance and substitutes arguments at each call. For example, `progress with capacity + 2*width + 1 free_cells;` becomes `capacity + 7` at width three. The promise holds for every input. There can be only one such clause, without a `when` guard or an exit prefix. The caller needs the promise before an exit exists.
+
+**Provider replacement.** A contract call uses the published allowance even if the selected implementation needs fewer cells. A linked call uses the inferred allowance. [Two test providers](../tests/saved_words.py) promise one cell with identical receipt ceilings. One returns immediately. The other saves and takes a word. With one free cell, the same nested client spends three credits with the first and six with the second. At zero free cells only the first succeeds. The second cannot publish a zero allowance even when nobody calls it. A fallible reservation can publish zero because a charged refusal is a valid result.
+
+[`Interface.Conforms`](../V/LinearContract.lean) combines receipt coverage with evidence of progress at the declared allowance. [`PortableAt.link`](../V/LinearComposition.lean) establishes a shared allowance and flow for two conforming providers. A wrapper can use `PortableAt.publish` to prove its own contract once for both implementations. [The nested proof](../Workloads/Linear.lean) checks the adapter's receipt bounds on just the first composition. [`PortableAt.certified`](../V/LinearAdmission.lean) reuses the original grant certificate and [`State.portable_callWithSpace`](../V/Pool.lean) connects the allowance to the pool gate. The earlier `Portable` relation is the zero-allowance case.
+
+**Omitting the clause** keeps existing code working. Receipt bounds at a contract call still come from the declared interface. The compiler takes progress evidence from the selected provider, so replacing it can change the caller's allowance. [`Ready.substitute`](../V/LinearAdmission.lean) covers this case when the flows agree and the caller separately funds the larger of the two requirements. The checker currently loads both source and contracts together. Comparing a candidate against a separately frozen interface remains open.
 
 ### Evidence from audited reports
 

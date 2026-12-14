@@ -1,14 +1,20 @@
 linear WordWalk { At(cell, array); Done(array); }
 
 own fn startWordWalk(array) returns WordWalk
-prove { grant <= 5, extra_cells <= 1, frames <= 1; } {
+prove {
+  grant <= 5, extra_cells <= 1, frames <= 1;
+  progress with 1 free_cells;
+} {
   save 0;
   wrap WordWalk.At;
 }
 
 // Add the command's delta to one word and pause at the next position.
 own fn advanceWordWalk(WordWalk, word delta) returns WordWalk
-prove { grant <= 30, extra_cells <= 0, frames <= 2; } {
+prove {
+  grant <= 30, extra_cells <= 0, frames <= 2;
+  progress with 0 free_cells;
+} {
   match {
     At {
       take position;
@@ -24,7 +30,10 @@ prove { grant <= 30, extra_cells <= 0, frames <= 2; } {
 
 // Return the buffer at any prefix, with its edits so far.
 own fn finishWordWalk(WordWalk) returns array
-prove { grant <= 2, extra_cells <= 0, frames <= 1; } {
+prove {
+  grant <= 2, extra_cells <= 0, frames <= 1;
+  progress with 0 free_cells;
+} {
   match { At { take position; } Done {} }
 }
 

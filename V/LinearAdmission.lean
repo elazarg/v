@@ -42,8 +42,11 @@ theorem Responsive.funded (h : f.Responsive) (xs : Vector Word k) (x : A) (s : N
       f.runChecked xs x s check = .ok r := by
   exact (Ready.ofResponsive h).funded xs x s (by simp)
 
-theorem Portable.estimate (h : Portable f g) (xs : Vector Word k) (x : A) :
+theorem PortableAt.estimate {r : Form k} (h : PortableAt f g r) (xs : Vector Word k) (x : A) :
     f.estimate xs x = g.estimate xs x := by simp only [Code.estimate, h.same]
+
+theorem Portable.estimate (h : Portable f g) (xs : Vector Word k) (x : A) :
+    f.estimate xs x = g.estimate xs x := h.atZero.estimate xs x
 
 /-- Admission for either implementation using just the first one's
     specialized grant and depth. The two receipts can differ throughout. -/
@@ -62,7 +65,17 @@ theorem Ready.substitute {r t : Form k} (left : f.Ready r) (right : g.Ready t)
   rw [eq] at also
   exact ⟨u, v, hu check fun n le => openGate n (Nat.le_trans le u.property.2.1),
     hv check fun n le => also n (Nat.le_trans le v.property.2.1),
-    same.symm ▸ v.property.1, (eq).symm ▸ v.property.2⟩
+    same.symm ▸ v.property.1, eq.symm ▸ v.property.2⟩
+
+/-- One allowance, grant and frame check admit both clients. The
+    replacement receipt satisfies the original client's bounds. -/
+theorem PortableAt.funded {r : Form k} (h : PortableAt f g r) (xs : Vector Word k) (x : A) (s : Nat)
+    (room : r.eval (cells x - 1) xs ≤ s) (check : Nat → Nat → Except String Unit)
+    (openGate : ∀ n, n ≤ (f.estimate xs x).grant.eval (cells x - 1) xs →
+      check n (f.estimate xs x).depth = .ok ()) :
+    ∃ u v, f.runChecked xs x s check = .ok u ∧ g.runChecked xs x s check = .ok v ∧
+      f.flow.Covers xs v.val ∧ (f.estimate xs x).Covers xs v.val :=
+  h.left.substitute h.right h.same xs x s (Nat.max_le.mpr ⟨room, room⟩) check openGate
 
 theorem Portable.funded (h : Portable f g) (xs : Vector Word k) (x : A) (s : Nat)
     (check : Nat → Nat → Except String Unit)
@@ -70,12 +83,25 @@ theorem Portable.funded (h : Portable f g) (xs : Vector Word k) (x : A) (s : Nat
       check n (f.estimate xs x).depth = .ok ()) :
     ∃ u v, f.runChecked xs x s check = .ok u ∧ g.runChecked xs x s check = .ok v ∧
       f.flow.Covers xs v.val ∧ (f.estimate xs x).Covers xs v.val := by
-  exact (Ready.ofResponsive h.left).substitute (.ofResponsive h.right) h.same xs x s
-    (by simp) check openGate
+  exact h.atZero.funded xs x s (by simp) check openGate
 
 /-- Reuse a checked client clause verbatim after substitution. The
     advertised grant can replace the inferred grant. Depth still uses
     the same input-specialized frame reservation as the pool. -/
+theorem PortableAt.certified {r : Form k} (h : PortableAt f g r) (cert : Certificate f.flow)
+    (xs : Vector Word k) (x : A) (s : Nat)
+    (room : r.eval (cells x - 1) xs ≤ s) (active : cert.guard.active xs)
+    {grant : Time k} (published : grant ∈ cert.grant)
+    (check : Nat → Nat → Except String Unit)
+    (openGate : ∀ n, n ≤ grant.eval (cells x - 1) xs →
+      check n (f.estimate xs x).depth = .ok ()) :
+    ∃ v, g.runChecked xs x s check = .ok v ∧ cert.toCaps.Holds xs v.val := by
+  obtain ⟨v, hv⟩ := h.right.funded xs x s room
+  have covered : f.flow.Covers xs v.val := h.same.symm ▸ v.property.1
+  have bounds := cert.sound covered active
+  rw [h.estimate xs x] at openGate
+  exact ⟨v, hv check fun n le => openGate n (Nat.le_trans le (bounds.grant grant published)), bounds⟩
+
 theorem Portable.certified (h : Portable f g) (cert : Certificate f.flow)
     (xs : Vector Word k) (x : A) (s : Nat) (active : cert.guard.active xs)
     {grant : Time k} (published : grant ∈ cert.grant)
@@ -83,11 +109,7 @@ theorem Portable.certified (h : Portable f g) (cert : Certificate f.flow)
     (openGate : ∀ n, n ≤ grant.eval (cells x - 1) xs →
       check n (f.estimate xs x).depth = .ok ()) :
     ∃ v, g.runChecked xs x s check = .ok v ∧ cert.toCaps.Holds xs v.val := by
-  obtain ⟨v, hv⟩ := h.right.funded xs x s
-  have covered : f.flow.Covers xs v.val := h.same.symm ▸ v.property.1
-  have bounds := cert.sound covered active
-  rw [h.estimate xs x] at openGate
-  exact ⟨v, hv check fun n le => openGate n (Nat.le_trans le (bounds.grant grant published)), bounds⟩
+  exact h.atZero.certified cert xs x s (by simp) active published check openGate
 
 end V.Linear.Code
 

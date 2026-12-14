@@ -2,7 +2,10 @@
 linear SegmentedDelta { Active(cell, (cell, array)); Done(array); }
 
 own fn startSegmentedDelta(array) returns SegmentedDelta
-prove { grant <= 8, extra_cells <= 2, frames <= 1; } {
+prove {
+  grant <= 8, extra_cells <= 2, frames <= 1;
+  progress with 2 free_cells;
+} {
   save 0;
   save 0;
   wrap SegmentedDelta.Active;
@@ -10,7 +13,10 @@ prove { grant <= 8, extra_cells <= 2, frames <= 1; } {
 
 // A nonzero reset starts a segment at this sample with a zero baseline.
 own fn advanceSegmentedDelta(SegmentedDelta, word reset) returns SegmentedDelta
-prove { grant <= 46, extra_cells <= 0, frames <= 2; } {
+prove {
+  grant <= 46, extra_cells <= 0, frames <= 2;
+  progress with 0 free_cells;
+} {
   match {
     Active {
       take position;
@@ -28,7 +34,10 @@ prove { grant <= 46, extra_cells <= 0, frames <= 2; } {
 }
 
 own fn finishSegmentedDelta(SegmentedDelta) returns array
-prove { grant <= 2, extra_cells <= 0, frames <= 1; } {
+prove {
+  grant <= 2, extra_cells <= 0, frames <= 1;
+  progress with 0 free_cells;
+} {
   match { Active { take position; take previous; } Done {} }
 }
 

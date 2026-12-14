@@ -43,6 +43,13 @@ def check_requirement(summary, name, cells):
     require(rows == expected, f'{name}: expected {expected}, got {rows}\n{summary}')
 
 
+def check_progress_promise(summary, name, cells):
+    expected = [f'  verified progress with {cells} free_cells']
+    rows = [row for row in owner_summary(summary, name)
+            if row.startswith('  verified progress ')]
+    require(rows == expected, f'{name}: expected {expected}, got {rows}\n{summary}')
+
+
 def check_examples(cli):
     for name, owner, cells in (('word-walk', 'WordWalk', 1),
                                ('segmented-delta', 'SegmentedDelta', 2)):
@@ -52,6 +59,8 @@ def check_examples(cli):
         check_requirement(summary, f'start{owner}', cells)
         check_requirement(summary, f'advance{owner}', 0)
         check_requirement(summary, f'finish{owner}', 0)
+        for action in ('start', 'advance', 'finish'):
+            check_progress_promise(summary, action + owner, cells if action == 'start' else 0)
         trace = invoke(cli, 'trace', path)
         require(trace == path.with_suffix('.out').read_text(),
                 f'{name} trace differed from its saved output\n{trace}')
@@ -96,6 +105,127 @@ own fn paired(array, array) returns (array, array) {
         fixture(path, defs, run.replace('guarded(a, 1)', 'guarded(a, 0)'), cells=1, frames=3)
         invoke(cli, 'check', path)
     require(summaries[0] == summaries[1], summaries)
+
+
+def check_published_progress(cli, path):
+    provider = """
+      own fn store(array) returns array
+      prove {
+        grant <= 4, extra_cells <= 1, frames <= 1;
+        progress with 1 free_cells;
+      } { BODY }
+    """
+    clients = """
+      own fn direct(array) returns array { call store(); }
+      own fn viaContract(array) returns array
+      prove {
+        grant <= 5, extra_cells <= 1, frames <= 2;
+        progress with 1 free_cells;
+      } {
+        call contract store();
+      }
+      own fn nested(array) returns array
+      prove { progress with 1 free_cells; } {
+        call contract viaContract();
+      }
+    """
+    run = 'array data; let data = call nested(data); drop data;'
+    cheap = provider.replace('BODY', '')
+    costly = provider.replace('BODY', 'save 7; take value;')
+    contract_summaries = []
+    for implementation, needed in ((cheap, 0), (costly, 1)):
+        fixture(path, implementation + clients, run, cells=2, frames=3)
+        checked = invoke(cli, 'check', path)
+        check_progress_promise(checked, 'store', 1)
+        check_requirement(checked, 'store', needed)
+        check_requirement(checked, 'direct', needed)
+        check_requirement(checked, 'viaContract', 1)
+        check_requirement(checked, 'nested', 1)
+        check_progress_promise(checked, 'nested', 1)
+        contract_summaries.append([owner_summary(checked, name)
+                                   for name in ('viaContract', 'nested')])
+        lines = invoke(cli, 'trace', path).splitlines()
+        array_drop(lines, 'data', [], 0)
+        steps = 6 if needed else 3
+        receipt(lines, 'call nested(', need=steps, spent=steps, returned=0,
+                held=0, cells=1, peak=1 + needed)
+    require(contract_summaries[0] == contract_summaries[1], contract_summaries)
+
+    fixture(path, cheap + clients, run, cells=1, frames=3)
+    array_drop(invoke(cli, 'trace', path).splitlines(), 'data', [], 0)
+    fixture(path, costly + clients, run, cells=1, frames=3)
+    reject(cli, path, 'save requires one free cell')
+
+    # A private zero allowance must not leak through either boundary.
+    tight_clients = clients.replace('progress with 1', 'progress with 0')
+    fixture(path, cheap + tight_clients)
+    reject(cli, path, 'in viaContract: cannot prove progress')
+    fixture(path, cheap + tight_clients.replace('call contract store()', 'call store()'))
+    check_progress_promise(invoke(cli, 'check', path), 'nested', 0)
+
+    free_store = cheap.replace('progress with 1', 'progress with 0')
+    tight_outer = clients.replace('prove { progress with 1', 'prove { progress with 0')
+    fixture(path, free_store + tight_outer)
+    reject(cli, path, 'in nested: cannot prove progress')
+    fixture(path, free_store + tight_outer.replace('call contract viaContract()', 'call viaContract()'))
+    check_progress_promise(invoke(cli, 'check', path), 'nested', 0)
+
+    # The public budgets still fit both providers. A false progress promise fails
+    # even when there is no caller.
+    fixture(path, free_store)
+    check_progress_promise(invoke(cli, 'check', path), 'store', 0)
+    fixture(path, costly.replace('progress with 1', 'progress with 0'))
+    reject(cli, path, 'cannot prove progress')
+
+
+def check_affine_progress(cli, path):
+    declarations = """
+      own fn store(array, word width) returns (cell, array)
+      prove {
+        grant <= capacity + width + 20, extra_cells <= 2*capacity + width + 1, frames <= 1;
+        progress with capacity + 2*width + 1 free_cells;
+      } {
+        reserve width;
+        match { ready { fill 99; } refused {} }
+        save 7;
+      }
+      own fn forward(array, word count) returns (cell, array)
+      prove { progress with capacity + 2*count + 1 free_cells; } {
+        call contract store(count);
+      }
+      own fn fixed(array) returns (cell, array)
+      prove { progress with capacity + 7 free_cells; } {
+        call contract store(3);
+      }
+    """
+    fixture(path, declarations)
+    checked = invoke(cli, 'check', path)
+    check_requirement(checked, 'store', 'capacity + width + 1')
+    check_progress_promise(checked, 'store', 'capacity + 2*width + 1')
+    for name, allowance in (('forward', 'capacity + 2*count + 1'),
+                            ('fixed', 'capacity + 7')):
+        check_requirement(checked, name, allowance)
+        check_progress_promise(checked, name, allowance)
+
+    for claim in ('capacity + 2*count + 1', 'capacity + 7'):
+        fixture(path, declarations.replace(f'progress with {claim}', 'progress with capacity + 1'))
+        reject(cli, path, 'cannot prove progress')
+
+
+def check_progress_errors(cli, path):
+    for clause, diagnostic in (
+        ('progress with 0 free_cells; progress with 1 free_cells;', "duplicate 'progress'"),
+        ('when width == 0 progress with 0 free_cells;', "cannot have a 'when' guard"),
+        ('on Ready progress with 0 free_cells;', "cannot have an 'on' exit prefix"),
+        ('progress with 0 free_cells, frames <= 1;', 'must be a standalone proof clause'),
+        ('frames <= 1, progress with 0 free_cells;', 'must be a standalone proof clause'),
+        ('progress 0 free_cells;', "expected 'with'"),
+        ('progress with 0;', "expected 'free_cells'"),
+        ('progress with missing free_cells;', "unknown resource cap variable 'missing'"),
+        ('progress with capacity*width free_cells;', 'requires a literal factor'),
+    ):
+        fixture(path, f'own fn bad(array, word width) returns array prove {{ {clause} }} {{}}')
+        reject(cli, path, diagnostic)
 
 
 def check_reuse(cli, path):
@@ -183,10 +313,16 @@ def check_scratch(cli, path):
 
 def check_reservation_growth(cli, path):
     declarations = CORE + """
-      own fn retry(array, word width) returns array {
+      own fn retry(array, word width) returns array
+      prove {
+        grant <= capacity + width + 4, extra_cells <= 2*capacity + width, frames <= 1;
+        progress with 0 free_cells;
+      } {
         reserve width;
         match { ready { fill 99; } refused {} }
       }
+      own fn attempt(array) returns array
+      prove { progress with 0 free_cells; } { call contract retry(1); }
       own fn reserveThenSave(array, word width) returns (cell, array) {
         call retry(width);
         save 7;
@@ -198,6 +334,12 @@ def check_reservation_growth(cli, path):
     check_requirement(checked, 'reserveThenSave', 'capacity + width + 1')
     lines = invoke(cli, 'trace', path).splitlines()
     receipt(lines, 'call retry(', need=4, spent=4, returned=0, held=0, cells=1, peak=1)
+    array_drop(lines, 'data', [], 0)
+
+    # Progress with zero free cells includes a charged refusal through the public interface.
+    fixture(path, declarations, 'array data; let data = call attempt(data); drop data;', cells=1)
+    lines = invoke(cli, 'trace', path).splitlines()
+    receipt(lines, 'call attempt(', need=5, spent=5, returned=0, held=0, cells=1, peak=1)
     array_drop(lines, 'data', [], 0)
 
     # The reservation can take the last free cell before the mandatory save.
@@ -421,6 +563,9 @@ def main():
             shutil.copy(LIBRARY / f'{library}.vlib', folder)
         path = folder / 'saved-words.v'
         check_progress(cli, path)
+        check_published_progress(cli, path)
+        check_affine_progress(cli, path)
+        check_progress_errors(cli, path)
         check_reuse(cli, path)
         check_scratch(cli, path)
         check_reservation_growth(cli, path)

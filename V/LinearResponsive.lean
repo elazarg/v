@@ -9,6 +9,11 @@ variable {k j : Nat} {A B C : Type} [Footprint A] [Footprint B] [Footprint C]
 
 namespace Ready
 
+/-- An implementation can promise a larger sufficient allowance. -/
+theorem weaken {f : Code k A B} {r t : Form k} (h : f.Ready r)
+    (le : ∀ c xs, r.eval c xs ≤ t.eval c xs) : f.Ready t :=
+  fun xs x s space => h xs x s (Nat.le_trans (le _ xs) space)
+
 /-- Split the entry requirement at the actual intermediate footprint.
     A zero continuation requirement is unaffected by fallible growth. -/
 theorem splitSpace (r growth t : Form k) (xs : Vector Word k) (x s : Nat)

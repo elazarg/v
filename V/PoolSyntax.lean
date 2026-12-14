@@ -251,6 +251,7 @@ structure OwnFn where
   measures : List MeasureClaim := []
   conditions : List ExitClaim := []
   exitBudgets : List (String × OwnHint) := []
+  progress : Option Expr := none
   /-- Diagnostic flag set after loading, never by source syntax. -/
   traceIndex : Bool := false
   deriving Repr, Inhabited

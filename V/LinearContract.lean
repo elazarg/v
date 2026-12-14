@@ -15,6 +15,7 @@ structure Interface (k : Nat) where
   measures : List (PublicMeasure k)
   conditions : List (PublicFact k)
   budgets : List (ExitBudget k)
+  progress : Option (Form k) := none
 
 namespace Interface
 
@@ -74,6 +75,12 @@ def Accepts (d : Interface k) (a out : Port) (f : Flow k) : Prop :=
   ∀ {xs : Vector Word k} {x : a.El} {s : Nat} {r : Receipt x out.El s},
     f.Covers xs r → (d.flow out).Covers xs r
 
+/-- Receipt bounds describe successful executions. Progress also
+    requires the provider to return a receipt at the promised allowance. -/
+structure Conforms (d : Interface k) {a out : Port} (p : Body k a out) : Prop where
+  accepts : d.Accepts a out p.flow
+  ready : ∀ r ∈ d.progress, p.Ready r
+
 variable {a out : Port} {f : Flow k}
 
 theorem accepts_of_checks (cert : Certificate f)
@@ -81,9 +88,10 @@ theorem accepts_of_checks (cert : Certificate f)
     {grant : Time k} {extra : Form k} {frames : Nat}
     (hg : cert.grant = some grant) (he : cert.extra = some extra)
     (hd : cert.frames = some frames) (visible : Bool)
-    (measures : List (MeasureProof f)) (conditions : List (ExitFact f)) (budgets : List (CheckedBudget f)) :
+    (measures : List (MeasureProof f)) (conditions : List (ExitFact f)) (budgets : List (CheckedBudget f))
+    (progress : Option (Form k)) :
     (Interface.mk grant extra frames cert.debit cert.growth visible (measures.map MeasureProof.toPublicMeasure)
-      (conditions.map ExitFact.publicData) (budgets.map CheckedBudget.toExitBudget)).Accepts a out f := by
+      (conditions.map ExitFact.publicData) (budgets.map CheckedBudget.toExitBudget) progress).Accepts a out f := by
   intro xs x s r h
   obtain ⟨row, mem, rel, payload, eq⟩ := publicPaths_cover (a := a) (out := out) visible measures h
   have general := cert.sound h (by simp [all, Guard.active])
@@ -135,15 +143,15 @@ end Interface
 /-- Require an explicit, unconditional budget. Inferring even one missing
     component here would couple a client's proof to the linked provider. -/
 def Function.interface (g : Function) (visible : Bool) :
-    Except String {d : Interface g.decl.params.length // d.Accepts g.input g.output g.flow} := do
+    Except String {d : Interface g.decl.params.length // d.Conforms (a := g.input) (out := g.output) (g.body.charge 1)} := do
   let missing := s!"call contract {g.decl.name} requires unconditional grant, extra_cells and frames"
   for cert in g.certificates do
     if all : cert.guard = .always then
       match hg : cert.grant, he : cert.extra, hd : cert.frames with
       | some grant, some extra, some frames =>
-        return ⟨_, Interface.accepts_of_checks (a := g.input) (out := g.output)
+        return ⟨_, ⟨Interface.accepts_of_checks (a := g.input) (out := g.output)
           cert all (grant := grant) (extra := extra) (frames := frames)
-          hg he hd visible g.measures g.conditions g.budgets⟩
+          hg he hd visible g.measures g.conditions g.budgets g.progress, g.progress_ok⟩⟩
       | _, _, _ => throw missing
   throw missing
 

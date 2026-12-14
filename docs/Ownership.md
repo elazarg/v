@@ -317,13 +317,13 @@ A library can define its own paused state. Here is the entire lifetime of a sing
 linear WordWalk { At(cell, array); Done(array); }
 
 own fn startWordWalk(array) returns WordWalk
-prove { grant <= 5, extra_cells <= 1, frames <= 1; } {
+prove { grant <= 5, extra_cells <= 1, frames <= 1; progress with 1 free_cells; } {
   save 0;
   wrap WordWalk.At;
 }
 
 own fn advanceWordWalk(WordWalk, word delta) returns WordWalk
-prove { grant <= 30, extra_cells <= 0, frames <= 2; } {
+prove { grant <= 30, extra_cells <= 0, frames <= 2; progress with 0 free_cells; } {
   match {
     At {
       take position;
@@ -338,7 +338,7 @@ prove { grant <= 30, extra_cells <= 0, frames <= 2; } {
 }
 
 own fn finishWordWalk(WordWalk) returns array
-prove { grant <= 2, extra_cells <= 0, frames <= 1; } {
+prove { grant <= 2, extra_cells <= 0, frames <= 1; progress with 0 free_cells; } {
   match { At { take position; } Done {} }
 }
 ```
@@ -429,6 +429,8 @@ Paths also track whether a word is zero or positive and whether a reservation fi
 ### Ownership proof clauses
 
 An `own fn` can put a `prove` block between its result type and body. A `when` guard equates one word parameter to a word literal (`when width == 0`) or to another word parameter (`when fallback == width`). An unguarded clause applies to every input. The linker checks each explicit cap independently for all matching inputs, including when nobody calls the function. The function still accepts all its ordinary inputs, and the clauses add no runtime assertions.
+
+A separate [progress clause](Modularity.md#publishing-progress) states how many free cells suffice to return a result with the other resources funded. Use `progress with 0 free_cells;` to cover even a full pool. A fallible allocator can meet this promise by returning a charged refusal. The clause is unconditional and accepts the same affine expressions as cell bounds. A `call contract` uses the declared allowance when present.
 
 For example, `prove { when count == 0 infer; }` publishes the inferred price for the zero case. The [padding function](../examples/library/padding.v) needs three frames in general because its refusal arm can call a marker helper. Zero always fits, so the specialized price needs two frames. Pool preflight uses the known count and tags even when the function has no `prove` block. [Padding trace](../examples/library/padding.out)
 

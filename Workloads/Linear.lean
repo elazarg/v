@@ -11,6 +11,34 @@ example (op : Linear.Operand 0) : ¬ (Linear.Code.save (a := .array) op).Respons
   have bad := run (fun _ => .ok ()) (fun _ _ => rfl)
   contradiction
 
+section PublicProgress
+open Linear Linear.Code
+
+/-- A contract adapter forwards an array and returns normally. Its
+    supplier has already paid the inner dispatch. -/
+private def forward (spec : Interface 0) (p : Body 0 .array .array)
+    (ok : spec.Conforms p) : Body 0 .array .array :=
+  ((spec.link p ok.accepts #v[]).seq skip).charge 1
+
+/-- The nested caller in saved_words.py. One check of the adapter's
+    public prices on the first body suffices for both. The actual
+    storage requirements of the two suppliers can differ. -/
+example {inner outer : Interface 0} {p q : Body 0 .array .array}
+    (hp : inner.Conforms p) (hq : inner.Conforms q)
+    (one : Form.const 1 ∈ inner.progress) (published : outer.progress = some (.const 1))
+    (prices : outer.Accepts .array .array (forward inner p hp).flow) :
+    ∃ a : outer.Conforms (forward inner p hp), ∃ b : outer.Conforms (forward inner q hq),
+      PortableAt (k := 0) (outer.link _ a.accepts #v[]) (outer.link _ b.accepts #v[]) (.const 1) := by
+  have call := PortableAt.link (k := 0) hp hq one #v[]
+  have adapter : PortableAt (forward inner p hp) (forward inner q hq) (.const 1) := by
+    have both := (call.seq (.refl (.ofResponsive Responsive.skip))).charge 1
+    rw [Form.thenSpace_zero] at both
+    exact both
+  obtain ⟨a, b⟩ := adapter.publish prices (by simp [published])
+  exact ⟨a, b, PortableAt.link a b (show Form.const 1 ∈ outer.progress from published) #v[]⟩
+
+end PublicProgress
+
 private def parseLinearPool (steps frames : Nat) (body : String) : IO Pool := do
   let source := s!"pool steps {steps} cells 20 slots 0 frames {frames} " ++ "{" ++ body ++ "}"
   match parsePool source with

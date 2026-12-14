@@ -232,6 +232,11 @@ private partial def parseOwnCaps (tokens : List Token) (hint : OwnHint) :
     | ⟨.word "growth", line⟩ :: rest => do
       let (v, rest) ← parseExpr (← cap "growth" line hint.growth.isSome rest)
       pure ({ hint with growth := some v }, rest)
+    | ⟨.word "progress", line⟩ :: _ =>
+      if hint.guard.isSome then
+        throw s!"line {line}: 'progress' cannot have a 'when' guard"
+      else
+        throw s!"line {line}: 'progress' must be a standalone proof clause"
     | _ => expected "'grant', 'extra_cells', 'frames', 'net_debit', or 'growth'" tokens
   match rest with
   | ⟨.symbol ',', _⟩ :: rest => parseOwnCaps rest hint
@@ -275,9 +280,10 @@ private structure OwnProof where
   measures : List MeasureClaim := []
   conditions : List ExitClaim := []
   exitBudgets : List (String × OwnHint) := []
+  progress : Option Expr := none
 
 /-- Read the optional exit prefix once. Measures and budgets allow both
-    forms, implications require an exit, and guarded hints stand alone. -/
+    forms, implications require an exit, and progress and guarded hints stand alone. -/
 private def parseClause (tokens : List Token) (proof : OwnProof) :
     Except String (OwnProof × List Token) := do
   let (exitTag, rest) ← match tokens with
@@ -286,6 +292,18 @@ private def parseClause (tokens : List Token) (proof : OwnProof) :
       pure (some tag, rest)
     | _ => pure (none, tokens)
   match exitTag, rest with
+  | _, ⟨.word "progress", line⟩ :: rest =>
+    if exitTag.isSome then
+      throw s!"line {line}: 'progress' cannot have an 'on' exit prefix"
+    if proof.progress.isSome then
+      throw s!"line {line}: duplicate 'progress' proof clause"
+    let (space, rest) ← parseExpr (← expect (.word "with") rest)
+    let rest ← expect (.word "free_cells") rest
+    if let ⟨.word "when", line⟩ :: _ := rest then
+      throw s!"line {line}: 'progress' cannot have a 'when' guard"
+    if let ⟨.symbol ',', line⟩ :: _ := rest then
+      throw s!"line {line}: 'progress' must be a standalone proof clause"
+    return ({ proof with progress := some space }, rest)
   | some exitTag, ⟨.word "implies", _⟩ :: rest =>
     let (param, rest) ← parseName rest "a word parameter"
     let (positive, rest) ← match rest with
@@ -334,6 +352,7 @@ def parseOwnFn (tokens : List Token) : Except String (OwnFn × List Token) := do
   return ({ name, input, output, params, body, hints := proof.hints.reverse,
             measures := proof.measures.reverse,
             conditions := proof.conditions.reverse,
-            exitBudgets := proof.exitBudgets.reverse }, rest)
+            exitBudgets := proof.exitBudgets.reverse,
+            progress := proof.progress }, rest)
 
 end V.Parser

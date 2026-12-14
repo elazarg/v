@@ -349,6 +349,7 @@ private def elaborate (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Function
   let ⟨eq⟩ ← expect result b
   let result : Elaborated f.params.length a b := eq ▸ code
   let body := result.code
+  let ⟨progress, progress_ok⟩ ← result.checkProgress f.params f.progress
   let certificates ← Certificate.checkAll f.params (body.flow.charge 1) f.hints
   let measures ← f.measures.mapM (checkMeasure ts a b f.params (body.flow.charge 1))
   let conditions ← f.conditions.mapM (checkCondition ts b f.params (body.flow.charge 1))
@@ -358,7 +359,8 @@ private def elaborate (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Function
     if ((body.flow.charge 1).toTag bs).edges.isEmpty then throw "budget requires a reachable exit"
     (CheckedBudget.check f.params (body.flow.charge 1) tag bs caps).mapError
       fun err => s!"on {tag}: {err}"
-  return ⟨f, a, b, body, result.requiredSpace, result.ready, certificates, measures, conditions, budgets⟩
+  return ⟨f, a, b, body, result.requiredSpace, result.ready, progress, progress_ok,
+    certificates, measures, conditions, budgets⟩
 
 def compile (types : List LinearType) (owners : List OwnFn) (arrays : Borrow.Table := {}) :
     Except String (List Function) := do

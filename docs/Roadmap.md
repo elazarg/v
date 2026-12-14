@@ -36,7 +36,8 @@
 | 18a. Publish a property of an opaque owner | Complete for projected amounts | Prove that ordering and cancelling an opaque ticket preserves the requested room across both contract calls. Exercise a second resource source and product permutation. |
 | 18b. Test an unseen library with two authors | Complete | Both [stock transfer libraries](../trials/09-stock/REPORT.md) passed all 25 schedules. A separate client checks all three calls through their public resource contracts. |
 | 19. Compose mandatory storage requirements | Complete for sufficient entry allowances | Taking a cell funds its replacement. Both resumable libraries can advance at zero free cells. A second unfunded save fails. Fallible operations retain charged refusal. |
-| 20. Preserve a storage guarantee across providers | Next | Let a caller rely on one published free-cell allowance. Check each provider against it. Exercise a nested client with different implementations and reject a replacement that needs more space despite matching every existing numeric ceiling. |
+| 20. Preserve a storage guarantee across providers | Complete for explicit allowances | A nested client uses one checked progress promise across providers. A replacement that needs more space fails even when it meets every receipt ceiling. |
+| 21. Check replacements against a frozen interface | Next | Check a candidate against a previously chosen public contract. Detect a missing or weakened promise before rechecking clients. Start with unchanged typed ports and exercise two implementations with different storage needs. |
 
 Advance by demonstrated capability. If an experiment exposes a more basic obstruction, record the failing case and change the next milestone explicitly. Replays of known tasks remain development evidence.
 
@@ -138,7 +139,15 @@ The [stock trial](../trials/09-stock/REPORT.md) exercised opaque pairs, reorderi
 
 [The compiler](Modularity.md#what-the-compiler-proves) infers a sufficient free-cell allowance for every owning function. The [workload audit](../Workloads.lean) found 58 of 60 library functions can respond even in a full pool. Opening a word walk needs one free cell and opening a segmented delta encoder needs two. Both advances now have zero allowances. The [private telemetry replay](../trials/06-telemetry/private/README.md) also proves zero for tick while preserving observations across all 238 prefixes.
 
-[Tests](../tests/saved_words.py) exercise repeated saves, branch choices, growth before a save and a scratch scope where zero free cells works, one fails and two suffice. [The proof](ResourceFlow.md#free-cells-needed-for-progress) gives a sufficient threshold. The pool keeps checking individual runs below it. Two implementations with identical public ceilings can have different thresholds. Today the checker obtains progress evidence from each selected implementation, even on a contract call. Milestone 20 should remove that dependency from the client proof.
+[Tests](../tests/saved_words.py) exercise repeated saves, branch choices, growth before a save and a scratch scope where zero free cells works, one fails and two suffice. [The proof](ResourceFlow.md#free-cells-needed-for-progress) gives a sufficient threshold. The pool keeps checking individual runs below it. Two implementations with identical public ceilings can have different thresholds. At this milestone the checker obtained progress evidence from each selected implementation, even on a contract call.
+
+## Milestone 20 results
+
+[Public progress clauses](Modularity.md#publishing-progress) let a provider promise a sufficient allowance in free pool cells. The earlier all-space proof is now the zero case of [one substitution relation](../V/LinearComposition.lean). [The typed nested caller](../Workloads/Linear.lean) reuses the first wrapper's receipt bounds and the shared allowance after substitution. The [source tests](../tests/saved_words.py) confirm both nested calls retain the same summaries, even though one execution costs three steps and the other six. Only one provider can truthfully promise zero free cells.
+
+The [delta block example](../examples/library/delta-block.v) uses contract calls throughout. Two free cells fund opening, four advances and closing. The [trace](../examples/library/delta-block.out) returns both cells and spends the entire 197-credit call budget. Both resumable libraries publish allowances for starting, advancing and finishing. Existing providers can omit the clause. Their progress evidence remains specific to the linked implementation.
+
+A provider can currently edit its declaration along with its implementation. A weaker promise may still satisfy a particular client. Detecting that interface change independently of which clients happen to run is the next modularity test.
 
 ## Generalization
 

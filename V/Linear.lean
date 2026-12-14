@@ -223,6 +223,10 @@ structure Function where
   body : Body decl.params.length input output
   requiredSpace : Form decl.params.length
   ready : body.Ready requiredSpace
+  /-- A published allowance is independent of the private estimate.
+      Like a receipt certificate, it covers the dispatch-inclusive body. -/
+  progress : Option (Form decl.params.length)
+  progress_ok : ∀ r ∈ progress, (body.charge 1).Ready r
   certificates : List (Certificate (body.flow.charge 1))
   measures : List (MeasureProof (body.flow.charge 1))
   conditions : List (ExitFact (body.flow.charge 1))
@@ -304,11 +308,12 @@ def Function.summary (f : Function) (types : List LinearType := []) : String :=
   let params := f.input.name :: names.map ("word " ++ ·)
   let flow := f.flow
   let head := s!"own {f.decl.name}({String.intercalate ", " params}) returns {f.output.name} {flow.summary.pretty names}"
+  let published := f.progress.toList.map fun r => s!"  verified progress with {r.pretty names} free_cells"
   let storage := if f.mayRequireSpace then [s!"  progress sufficient free cells {f.requiredSpace.pretty names}"] else []
   String.intercalate "\n" (head :: publicRows types f.input "from" flow.fromTag names ++
     publicRows types f.output "on" flow.toTag names ++ f.certificates.map (proofRow names) ++
     f.measures.map (·.pretty f.output.name) ++
     f.conditions.map (conditionRow names f.output.name) ++
-    f.budgets.map (budgetRow names f.output.name) ++ dependencies f.decl ++ storage)
+    f.budgets.map (budgetRow names f.output.name) ++ published ++ dependencies f.decl ++ storage)
 
 end V.Linear
