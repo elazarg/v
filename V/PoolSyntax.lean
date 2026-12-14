@@ -74,6 +74,7 @@ structure WordFn where
   params : List String
   budget : Option Nat
   body : Expr
+  locals : List (String × Expr) := []
   source : SourceLocation := {}
   deriving Repr, Inhabited
 
@@ -94,6 +95,12 @@ inductive IndexStmt where
   | set (name : String) (value : Expr)
   deriving Repr, Inhabited
 
+inductive RepeatBound where
+  | fixed (visits : Nat)
+  | length (array : String)
+  | bits (array : String)
+  deriving Repr, Inhabited
+
 /-- A block may fall through to its enclosing continuation. A probe
     introduces one address in the successful arm only. The driver supplies
     the probe syntax and the evidence required to resume a traversal. -/
@@ -102,6 +109,7 @@ inductive PathStmt (Probe Next : Type) where
   | step (op : IndexStmt) (rest : PathStmt Probe Next)
   | branch (test : Expr) (yes no rest : PathStmt Probe Next)
   | probe (name : String) (index : Probe) (yes no rest : PathStmt Probe Next)
+  | nested (limit : RepeatBound) (body rest : PathStmt Probe Next)
   | next (value : Next)
   | stop
   deriving Repr, Inhabited
@@ -109,12 +117,6 @@ inductive PathStmt (Probe Next : Type) where
 abbrev DescentStmt := PathStmt IndexExpr String
 abbrev RepeatStmt := PathStmt (Expr × String) Unit
 abbrev CheckedBlock := PathStmt (Expr × String) Empty
-
-inductive RepeatBound where
-  | fixed (visits : Nat)
-  | length (array : String)
-  | bits (array : String)
-  deriving Repr, Inhabited
 
 inductive OwnArg where
   | lit (n : Nat)
@@ -124,6 +126,7 @@ inductive OwnArg where
 inductive ArrayStmt where
   | commit (array : String) (fields : List Expr)
   | guardEq (word : String) (value : Nat) (result : Option Expr)
+  | branch (test : Expr) (yes no : List ArrayStmt)
   | ifLength (array limit : String) (below full : List ArrayStmt)
   | reserve (array : String)
   | each (item array : String) (body : List ArrayStmt) (reverse : Bool) (limit : Option OwnArg)
@@ -170,7 +173,7 @@ structure ArrayFn where
 /-- All array functions referenced by a statement, in source order. -/
 def ArrayStmt.calls : ArrayStmt → List String
   | .call fn .. | .tryCall fn .. | .forward fn .. | .prefixes _ _ _ fn => [fn]
-  | .ifLength _ _ below full => below.flatMap ArrayStmt.calls ++ full.flatMap ArrayStmt.calls
+  | .branch _ below full | .ifLength _ _ below full => below.flatMap ArrayStmt.calls ++ full.flatMap ArrayStmt.calls
   | .each _ _ body _ _ | .drain _ _ _ _ _ _ body => body.flatMap ArrayStmt.calls
   | .guardEq .. | .reserve .. | .mac .. | .push .. | .set .. | .emit .. | .ret ..
   | .commit .. | .partition .. | .indexed .. | .bounded .. | .descend .. | .ascend .. | .atIndex .. => []

@@ -1,0 +1,2 @@
+// Each record is a key followed by its payload.
+fn hasPayload() returns word steps infer { return 1; }

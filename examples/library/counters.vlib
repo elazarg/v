@@ -1,0 +1,31 @@
+export increment, decay;
+
+fn saturatingAdd(word value, word amount) returns word steps at_most 10 {
+  let room = 4294967295 - value;
+  return value + min(amount, room);
+}
+
+// Ignore disabled updates before probing the requested bucket.
+fn increment(mut array counts, word bucket, word amount) steps infer {
+  let value = 0;
+  if amount {
+    if index target = bucket in counts {
+      load counts[target] into value;
+      store counts[target] saturatingAdd(value, amount);
+    }
+  }
+}
+
+// Decrease all counts, reporting how many buckets are still active.
+fn decay(mut array counts, word amount) returns word steps infer {
+  let active = 0;
+  for value in counts {
+    if value > amount {
+      set value = value - amount;
+      set active = active + 1;
+    } else {
+      set value = 0;
+    }
+  }
+  return active;
+}

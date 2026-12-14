@@ -1,0 +1,3 @@
+fn precedes(word x, word y) returns word steps at_most 4 {
+  return x < y;
+}

@@ -143,7 +143,7 @@ The allowance accepts the same nonnegative affine expressions as `extra_cells`, 
 
 ## Checking a replacement
 
-Keep a reference library and its dependencies fixed. Choose the owning functions and capped stream aliases the client will use. Before compiling any client, compare a candidate with the reference.
+Keep a reference library and its dependencies fixed. Choose the word functions, owning functions and capped stream aliases the client will use. Before compiling any client, compare a candidate with the reference.
 
 ```sh
 lake exe v check examples/library/sample-log-buffered.vlib --against examples/library/sample-log.vlib appendSamples
@@ -152,6 +152,14 @@ lake exe v check examples/library/sample-log-buffered.vlib --against examples/li
 Both providers publish `progress with 1 free_cells;`. The [direct implementation](../examples/library/sample-log.vlib) can start with no free cells. The [buffered implementation](../examples/library/sample-log-buffered.vlib) saves the sample in a cell across the reservation and takes it back on either exit. Removing the progress clause or raising the allowance to two in a copy still passes ordinary checking. It fails the comparison, even in the absence of a client.
 
 The comparison checks each whole library independently, then compares only the functions named after the reference path. Supply several names to check a group. Keep the reference source and imports separate from the paths being edited. Both libraries need valid implementations. There is no separate interface file format.
+
+**Word functions**
+
+The candidate takes the same number of words and its checked body price cannot exceed the reference body price. The inferred price applies even if the reference declared a looser ceiling. [`WordReplacement.call_le`](../V/Replacement.lean) proves the same inequality after adding the costs of any common argument list. A different answer can change a caller's branches. Recheck the linked caller and test the behavior separately. The [scan experiment](../experimental/generic/README.md) deliberately reverses the comparison while keeping its price.
+
+```sh
+lake exe v check experimental/generic/descending.vlib --against experimental/generic/order.vlib precedes
+```
 
 **Owning functions**
 

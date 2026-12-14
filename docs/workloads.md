@@ -10,6 +10,15 @@ Use `play` with a terminal source file. Enter one command per line, followed by 
 
 Run `check` to see the static event bounds. Add `--meter` to `play` to see the steps and frames used by each event alongside its configured caps.
 
+## Conditional edits and nested visits
+
+```sh
+lake exe v trace examples/library/counters.v
+lake exe v trace examples/library/selection-sort.v
+```
+
+[Bucket counters](../examples/library/counters.vlib) saturate an increment at the largest word, skip a disabled update and ignore a missing bucket. The decay pass returns two live buckets. [Selection sort](../examples/library/selection-sort.vlib) keeps the current position checked while an inner loop searches for a smaller value. It sorts five words in place, including a duplicate and the largest word. Both examples use one frame.
+
 ## Calculator
 
 ```sh

@@ -1,0 +1,43 @@
+use "order.vlib";
+use "layout.vlib";
+export report, choose;
+
+// Charge both arguments and the outer return against one shared ceiling.
+fn better(word x, word y) returns word steps at_most 7 {
+  return precedes(x, y);
+}
+
+// Return the first winning payload, or zero if no complete record exists.
+fn choose(mut array data) returns word steps at_most 28*n + 16 {
+  let paired = hasPayload();
+  let needKey = paired;
+  let key = 0;
+  let empty = 1;
+  let best = 0;
+  let answer = 0;
+  for field in data {
+    // Only a pair has a separate key. Compare once its payload arrives.
+    if needKey {
+      set key = field;
+      set needKey = 0;
+    } else {
+      set key = select(paired, key, field);
+      set needKey = paired;
+      if empty + better(key, best) {
+        set best = key;
+        set answer = field;
+        set empty = 0;
+      }
+    }
+  }
+  return answer;
+}
+
+own fn report(array, array) returns (array, array)
+prove {
+  grant <= 28*capacity + 26, extra_cells <= 0, frames <= 2;
+  progress with 0 free_cells;
+} {
+  borrow first.choose() into result;
+  second { commit(result); match { ok {} short {} } }
+}

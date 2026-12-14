@@ -57,6 +57,8 @@ private def renameArrayStmt (names : Names) (stmt : ArrayStmt) : ArrayStmt :=
   | .tryCall fn a args dest => .tryCall (names.array fn) a args dest
   | .forward fn a args => .forward (names.array fn) a args
   | .prefixes cursor a body fn => .prefixes cursor a body (names.array fn)
+  | .branch test yes no =>
+    .branch test (yes.map names.renameArrayStmt) (no.map names.renameArrayStmt)
   | .ifLength a limit below full =>
     .ifLength a limit (below.map names.renameArrayStmt) (full.map names.renameArrayStmt)
   | .each item a body reverse limit => .each item a (body.map names.renameArrayStmt) reverse limit

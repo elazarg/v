@@ -500,7 +500,7 @@ Declare array functions in a library or inside the pool before its operations. A
 | `for i in 0 .. len(a) / 2 { ... }` | Visit indices below half the length. Omit the divisor to visit all indices. Pay 3 once, then the body cost plus 2 per visit. [Address rules](Resources.md#walking-an-array-by-index) |
 | `load a[i] into x;` or `store a[i] x;` | Inside an indexed loop, pay one per address expression node and one for access. A store also pays for its word expression. |
 | `swap a[2*i] a[2*i+1];` | Exchange two initialized words in an indexed loop. Pay for both addresses plus four steps. |
-| `repeat len(a) { ... }` | Choose positions with checked word probes. Stop with `break;` or spend another available visit with `next;`. A literal or `bits(len(a))` can also bound visits. [Charges and exhaustion](Resources.md#bounded-visits) |
+| `repeat len(a) { ... }` | Choose positions with checked word probes. Stop with `break;` or spend another available visit with `next;`. A literal or `bits(len(a))` can also bound visits. Nest another `repeat` to scan with the outer checked addresses in scope. [Charges and exhaustion](Resources.md#bounded-visits) |
 | `descend i in a { ... }` | Start at the root if present. Pay 2 plus at most `bits(n)` visits. Each path ends in `break;` or `next child;`. |
 | `if index child = 2*i + 1 { ... } else { ... }` | Inside a descent, pay for the address, one test and the chosen arm. Only the first arm can use the new index. |
 | `ascend i in a { ... }` | Start at the last initialized word. A successful parent test at least halves the one-based position. |
@@ -509,6 +509,7 @@ Declare array functions in a library or inside the pool before its operations. A
 | `call f(buf, expr);` | Reborrow the array outside of a loop. Pay for argument expressions, one invocation step and the work of the child. The checker uses its exported bound. |
 | `call f(buf, expr) into w;` | Bind the returned word to an existing local or parameter for one extra step. Evaluate arguments before overwriting the destination. |
 | `mac digit factor carry;` | Pay 1 to compute `digit * factor + carry`. Write the low word to the current element and the high word to the carry parameter. Use distinct factor and carry parameters. |
+| `if value > limit { set value = limit; }` | In a single-array function or element scan, pay for the condition, one branch and the chosen arm. An optional `else` supplies the zero case. A computed early return can precede a reservation. |
 | `if carry == 0 { return; }` | Pay 1 to test a word against a literal. On equality pay 1 more and return from the function. |
 | `push a carry;` | Pay 1 and consume the reserved slot. The fixed-length continuation sees the new length. |
 | `return call f(buf, expr);` | Forward a word or refusal. Pay for argument expressions, one invocation, one return and the child body. |
@@ -604,7 +605,7 @@ ownstmt     ::= ("reserve" ownarg | "fill" ownarg | "cancel" | "start") ";"
               | ("first" | "second") ownblock
               | "match" ("first" | "second")? "{" (name ownblock)+ "}"
 wordfn      ::= "fn" name "(" ("word" name ("," "word" name)*)? ")" "returns" "word"
-                "steps" ("infer" | "at_most" natural) "{" "return" wordexpr ";" "}"
+                "steps" ("infer" | "at_most" natural) "{" local* "return" wordexpr ";" "}"
 arrayfn     ::= head ("infer" | "at_most" expression) "{" local* arraystmt* "}"
               | "contract" head "at_most" expression "frames" natural
                 "append" "capped" name "on" "full" "steps" "at_most" natural "=" name ";"
@@ -624,14 +625,15 @@ arraystmt   ::= "try" "reserve" name "else" "return" ";"
               | "commit" name "(" wordexpr ("," wordexpr)* ")" ";"
               | "for" name "in" name "{" arraystmt* "}" | "mac" name wordref wordref ";"
               | "if" "len" "(" name ")" "<" name "{" child ";" "}" "else" "{" child ";" "}"
-              | "if" wordref "==" natural "{" ("return" wordexpr? ";" | emit) "}"
+              | "if" wordexpr "{" arraystmt* "}" ("else" "{" arraystmt* "}")?
               | "set" wordref "=" wordexpr ";" | emit
               | child ("into" wordref)? ";" | "return" child ";"
               | "push" name wordref ";" | "return" wordexpr? ";"
 visitlimit  ::= natural | "len" "(" name ")" | "bits" "(" "len" "(" name ")" ")"
 wordprobe   ::= "index" name "=" wordexpr "in" name
 editblock   ::= "{" (slotstmt | "if" (wordexpr | wordprobe) editblock ("else" editblock)?)* "}"
-visitblock  ::= "{" (slotstmt | "if" (wordexpr | wordprobe) visitblock ("else" visitblock)?)*
+visitblock  ::= "{" (slotstmt | "repeat" visitlimit visitblock
+                  | "if" (wordexpr | wordprobe) visitblock ("else" visitblock)?)*
                 ("break" ";" | "next" ";")? "}"
 assign      ::= "set" wordref "=" wordexpr ";"
 slot        ::= name "[" name "]"

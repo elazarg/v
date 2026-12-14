@@ -130,6 +130,23 @@ end V.Linear
 
 namespace V.Borrow.Table
 
+/-- A closed word call may change its answer. Its arity and the upper
+    bound on its evaluation cost are the interface checked here. -/
+structure WordReplacement (reference candidate : WordCode) : Prop where
+  arity : candidate.params.length = reference.params.length
+  price : candidate.cost ≤ reference.cost
+
+theorem WordReplacement.call_le {f g : WordCode} (h : WordReplacement f g)
+    (name : String) (args : List Expr) :
+    (Expr.invoke name args (some g)).cost ≤ (Expr.invoke name args (some f)).cost :=
+  Nat.add_le_add_left h.price (Expr.argsCost args)
+
+def WordReplacement.check (f g : WordCode) : Except String (PLift (WordReplacement f g)) := do
+  if arity : g.params.length = f.params.length then
+    if price : g.cost ≤ f.cost then return ⟨⟨arity, price⟩⟩
+    else throw s!"cannot prove {g.cost} ≤ {f.cost} steps"
+  else throw s!"expected {f.params.length} word parameters, found {g.params.length}"
+
 /-- Select dependencies explicitly. Unrelated helpers may be added,
     removed or renamed without changing the requested boundary. -/
 def replacements (reference candidate : Table) (names : List String) :
@@ -139,6 +156,11 @@ def replacements (reference candidate : Table) (names : List String) :
   names.mapM fun name => do
     if ModuleName.isPrivate name then throw "replacement requires a public function"
     let success := s!"verified {name} against reference contract"
+    if let some (_, f) := reference.words.find? (·.1 == name) then
+      let some (_, g) := candidate.words.find? (·.1 == name)
+        | throw s!"candidate has no word function '{name}'"
+      let _ ← (WordReplacement.check f g).mapError fun err => s!"in {name}: {err}"
+      return s!"{success}, word body {g.cost} ≤ {f.cost} steps"
     if let some f := reference.owners.find? (·.decl.name == name) then
       let some g := candidate.owners.find? (·.decl.name == name)
         | throw s!"candidate has no owning function '{name}'"
@@ -146,7 +168,7 @@ def replacements (reference candidate : Table) (names : List String) :
         g.decl.source.addContext s!"in {name}: {err}"
       return s!"{success}, progress with {c.allowance.pretty f.decl.params} free_cells"
     let some f := reference.streams.find? (·.decl.name == name)
-      | throw s!"reference has no owning function or capped stream '{name}'"
+      | throw s!"reference has no owning function, word function or capped stream '{name}'"
     let some g := candidate.streams.find? (·.decl.name == name)
       | throw s!"candidate has no capped stream '{name}'"
     let _ ← (Capped.Replacement.check f g).mapError fun err =>

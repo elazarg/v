@@ -154,6 +154,17 @@ private def parseIndexLoop (cursor : String) (tokens : List Token) :
   let (body, rest) ← parseIndexBlock rest
   return (.indexed cursor array divisor body, rest)
 
+private def parseRepeatBound (tokens : List Token) : Except String (RepeatBound × List Token) := do
+  match tokens with
+  | ⟨.number n, _⟩ :: rest => return (.fixed n, rest)
+  | ⟨.word "len", _⟩ :: _ =>
+    let (name, rest) ← parseArrayLength tokens
+    return (.length name, rest)
+  | ⟨.word "bits", _⟩ :: rest =>
+    let (name, rest) ← parseArrayLength (← expect (.symbol '(') rest)
+    return (.bits name, ← expect (.symbol ')') rest)
+  | _ => expected "a literal, len(array) or bits(len(array))" tokens
+
 private structure PathParser (P N : Type) where
   probe : List Token → Except String (P × List Token)
   next : List Token → Except String (N × List Token)
@@ -194,6 +205,11 @@ mutual
       let (yes, no, rest) ← parsePathArms syntaxFor rest
       let (tail, rest) ← parsePathBody syntaxFor rest
       return (.branch test yes no tail, rest)
+    | ⟨.word "repeat", _⟩ :: rest =>
+      let (limit, rest) ← parseRepeatBound rest
+      let (body, rest) ← parsePathBlock syntaxFor rest
+      let (tail, rest) ← parsePathBody syntaxFor rest
+      return (.nested limit body tail, rest)
     | ⟨.word "next", _⟩ :: rest =>
       let (name, rest) ← syntaxFor.next rest
       return (.next name, ← expect (.symbol ';') rest)
@@ -211,17 +227,6 @@ private def parseWalk (up : Bool) (tokens : List Token) : Except String (ArraySt
   let (array, rest) ← parseName rest "an array parameter name"
   let (body, rest) ← parsePathBlock ⟨parseIndexExpr, (parseName · "an index name")⟩ rest
   return ((if up then ArrayStmt.ascend else ArrayStmt.descend) cursor array body, rest)
-
-private def parseRepeatBound (tokens : List Token) : Except String (RepeatBound × List Token) := do
-  match tokens with
-  | ⟨.number n, _⟩ :: rest => return (.fixed n, rest)
-  | ⟨.word "len", _⟩ :: _ =>
-    let (name, rest) ← parseArrayLength tokens
-    return (.length name, rest)
-  | ⟨.word "bits", _⟩ :: rest =>
-    let (name, rest) ← parseArrayLength (← expect (.symbol '(') rest)
-    return (.bits name, ← expect (.symbol ')') rest)
-  | _ => expected "a literal, len(array) or bits(len(array))" tokens
 
 /-- Both scan modifiers are contextual. A complete limit clause can
     follow an array whose name happens to be "reverse". -/
@@ -261,18 +266,18 @@ mutual
       let (full, rest) ← parseArrayFnBody rest
       return (.ifLength array limit below full, rest)
     | ⟨.word "if", _⟩ :: rest =>
-      let (word, rest) ← parseWordRef rest
-      let rest ← expect (.paired '=' '=') rest
-      let (value, rest) ← parseNat rest
-      let rest ← expect (.symbol '{') rest
-      match rest with
-      | ⟨.word "emit", _⟩ :: rest =>
-        let (emit, rest) ← parseEmit rest (some (word, value))
-        return (emit, ← expect (.symbol '}') rest)
-      | _ =>
-        let rest ← expect (.word "return") rest
-        let (result, rest) ← parseArrayReturn rest
-        return (.guardEq word value result, ← expect (.symbol '}') rest)
+      let (test, rest) ← parseArrayExpr rest
+      let (yes, rest) ← parseArrayFnBody (← expect (.symbol '{') rest)
+      let (no, rest) ← match rest with
+        | ⟨.word "else", _⟩ :: rest => parseArrayFnBody (← expect (.symbol '{') rest)
+        | _ => pure ([], rest)
+      -- Preserve the one-tick immediate guards used for entry pricing and streams.
+      match test, yes, no with
+      | .compare .eq (.var x) (.lit n), [.ret result], [] =>
+        return (.guardEq x n result, rest)
+      | .compare .eq (.var x) (.lit n), [.emit a value none], [] =>
+        return (.emit a value (some (x, n)), rest)
+      | _, _, _ => return (.branch test yes no, rest)
     | ⟨.word "try", _⟩ :: ⟨.word "call", _⟩ :: rest =>
       let (fn, array, args, rest) ← parseArrayCall rest
       let (dest, rest) ← parseCallDestination rest
@@ -397,7 +402,7 @@ private partial def parseMembers (tokens : List Token) (reversed : List (String 
       return ← expected "a distinct state member name" tokens
     parseMembers rest ((name, value) :: reversed)
 
-private partial def parseLocals (tokens : List Token) (names : List String)
+partial def parseLocals (tokens : List Token) (names : List String)
     (reversed : List (String × Expr)) : Except String (List (String × Expr) × List Token) := do
   match tokens with
   | ⟨.word "let", _⟩ :: rest =>

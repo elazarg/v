@@ -86,10 +86,13 @@ private def pathStmt (probe : P → List String) (s : PathStmt P N) : List Strin
     | .step op rest => indexStmt op ++ pathStmt probe rest
     | .branch test yes no rest => expr test ++ pathStmt probe yes ++ pathStmt probe no ++ pathStmt probe rest
     | .probe _ index yes no rest => probe index ++ pathStmt probe yes ++ pathStmt probe no ++ pathStmt probe rest
+    | .nested limit body rest =>
+      (variants% V.RepeatBound)[limit.ctorIdx]! :: pathStmt probe body ++ pathStmt probe rest
     | .done | .next _ | .stop => []
 
 private partial def arrayStmt (s : ArrayStmt) : List String :=
   (variants% V.ArrayStmt)[s.ctorIdx]! :: match s with
+    | .branch test yes no => expr test ++ yes.flatMap arrayStmt ++ no.flatMap arrayStmt
     | .ifLength _ _ below full => below.flatMap arrayStmt ++ full.flatMap arrayStmt
     | .each _ _ body reverse limit =>
       (if limit.isSome then ["limited element scan"] else []) ++

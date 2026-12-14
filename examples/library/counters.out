@@ -1,0 +1,13 @@
+draw 160 | work=0 host=0 free=160 held=0 cells=0 slots=0 burned=0
+array counts length=0 capacity=0 words=[] | work=1 host=0 free=159 held=0 cells=1 slots=0 burned=0
+push counts 4294967294 length=1 capacity=1 words=[4294967294] | work=2 host=0 free=157 held=0 cells=2 slots=0 burned=0
+push counts 3 length=2 capacity=2 words=[4294967294, 3] | work=3 host=0 free=154 held=0 cells=3 during=4 slots=0 burned=0
+push counts 6 length=3 capacity=4 words=[4294967294, 3, 6] | work=4 host=0 free=150 held=0 cells=5 during=7 slots=0 burned=0
+call increment(counts, 0, 5) -> ok reserved=22 spent=22 returned=0 length=3 capacity=4 words=[4294967295, 3, 6] | work=23 host=0 free=127 held=0 cells=5 slots=0 burned=0
+call increment(counts, 1, 0) -> ok reserved=22 spent=4 returned=18 length=3 capacity=4 words=[4294967295, 3, 6] | work=5 host=0 free=122 held=0 cells=5 slots=0 burned=0
+call increment(counts, 7, 5) -> ok reserved=22 spent=6 returned=16 length=3 capacity=4 words=[4294967295, 3, 6] | work=7 host=0 free=115 held=0 cells=5 slots=0 burned=0
+call decay(counts, 3) -> ok result=2 reserved=44 spent=38 returned=6 length=3 capacity=4 words=[4294967292, 0, 3] | work=39 host=0 free=76 held=0 cells=5 slots=0 burned=0
+word active value=2 | work=1 host=0 free=75 held=0 cells=6 slots=0 burned=0
+drop active value=2 | work=1 host=0 free=74 held=0 cells=5 slots=0 burned=0
+drop counts length=3 capacity=4 words=[4294967292, 0, 3] | work=1 host=0 free=73 held=0 cells=0 slots=0 burned=0
+total host=0 free=73 work=87 burned=0

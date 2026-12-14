@@ -37,38 +37,41 @@ private structure Input (env : Init k) where
 
 /-- Locals and call arguments use the same substitution. Copies keep
     their original bound. Arbitrary arithmetic may wrap to any word. -/
-private def Init.input (env : Init k) (f : ArrayFn) (expr : Expr) :
+private def Init.input (env : Init k) (expr : Expr) :
     Except String (Input env) := do
-  let scope := { f with params := env.names }
   match expr with
   | .var x =>
-    let i ← wordIndex scope x
+    let i ← wordSlot env.names x
     return ⟨⟨fun words => words[i.val], 1⟩, env.frame.bounds[i.val], fun args => by
       simpa only [Vector.getElem_map] using env.frame.valid args i⟩
   | .lit n =>
     let w ← wordLiteral n
     return ⟨⟨fun _ => w, 1⟩, .lit w, fun _ => Nat.le_refl _⟩
   | _ =>
-    let v ← formula (param scope) expr
+    let v ← formula (frameWord env.names) expr
     return ⟨v, Linear.Code.wordLimit, fun args => Linear.Code.withinLimit _ args⟩
+
+def prepareWords (params : List String) (locals : List (String × Expr))
+    (reserved : List String := []) : Except String (Init params.length) := do
+  let mut env := Init.entry params
+  for (name, expr) in locals do
+    let root := (name.splitOn ".").headD name
+    if (reserved ++ params).contains root || env.names.contains name then
+      throw s!"local '{name}' shadows an existing binding"
+    let input ← env.input expr
+    env := env.push name input.value input.upper input.valid
+  return env
 
 def prepareLocals (f : ArrayFn) : Except String (Init f.params.length) := do
   unless (f.array :: f.inputs ++ f.params).Nodup do
     throw "array and word parameter names must be distinct"
-  let mut env := Init.entry f.params
-  for (name, expr) in f.locals do
-    let root := (name.splitOn ".").headD name
-    if (f.array :: f.inputs ++ f.params).contains root || env.names.contains name then
-      throw s!"local '{name}' shadows an existing binding"
-    let input ← env.input f expr
-    env := env.push name input.value input.upper input.valid
-  return env
+  prepareWords f.params f.locals (f.array :: f.inputs)
 
 /-- Evaluate all arguments in the caller before installing the new frame. -/
 def prepareCall (f g : ArrayFn) (args : List Expr) :
     Except String (Frame f.params.length g.params.length) := do
   let entry := Init.entry f.params
-  let values ← args.mapM (entry.input f)
+  let values ← args.mapM entry.input
   if h : values.length = g.params.length then
     let inputs : Vector _ g.params.length := ⟨values.toArray, by simpa using h⟩
     return {

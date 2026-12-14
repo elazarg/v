@@ -17,6 +17,8 @@ private def PathStmt.mapExpressions (f : Expr → Except String Expr)
   | .probe name index yes no rest =>
       return .probe name (← probe index) (← yes.mapExpressions f probe) (← no.mapExpressions f probe)
         (← rest.mapExpressions f probe)
+  | .nested limit body rest =>
+      return .nested limit (← body.mapExpressions f probe) (← rest.mapExpressions f probe)
   | stmt@.done | stmt@(.next ..) | stmt@.stop => pure stmt
 
 private def mapProbe (f : Expr → Except String Expr) (probe : Expr × String) :
@@ -27,6 +29,8 @@ private def ArrayStmt.mapExpressions (f : Expr → Except String Expr) :
     ArrayStmt → Except String ArrayStmt
   | .commit array fields => return .commit array (← fields.mapM f)
   | .guardEq word value result => return .guardEq word value (← result.mapM f)
+  | .branch test yes no =>
+      return .branch (← f test) (← yes.mapM (mapExpressions f)) (← no.mapM (mapExpressions f))
   | .ifLength array limit below full =>
       return .ifLength array limit (← below.mapM (mapExpressions f)) (← full.mapM (mapExpressions f))
   | .each item array body reverse limit =>
