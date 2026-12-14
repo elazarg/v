@@ -71,6 +71,8 @@ Why cancel? The array keeps the extra capacity. On `Reserved`, the caller can ap
 
 ## Explore
 
+[Follow one request from refusal to retry](examples/README.md). Change the pool size and see why two runs can spend exactly the same number of steps and return different data.
+
 Lean proofs connect the checker to V's abstract machine. Steps measure work on that machine. Bounds can be conservative, and resource proofs alone don't establish that an algorithm computes the right answer.
 
 - [Programming guide](docs/Guide.md) · [Resource accounting](docs/Resources.md) · [Ownership](docs/Ownership.md)

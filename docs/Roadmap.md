@@ -6,6 +6,20 @@
 
 **Precision is best effort.** An upper bound must be sound. It can be loose. Improve inference when a practical client exposes an obstruction. A tighter estimate by itself is insufficient reason for a new construct or a special case.
 
+## Proposed 0.1 release
+
+An author can publish a checked array library. A second author can use it in a finite pool, handle refusal, and replace the provider without losing the promised resource bounds. The release would target the checker and interpreter on V's abstract machine. The version in [Lake](../lakefile.toml) is package metadata.
+
+| Work | Evidence for release |
+| --- | --- |
+| Define the supported language | One reference covers words, array functions, owning functions, loans, exits, imports, pool calls and resource clauses. Mark which combinations are supported, which are rejected and which checks depend on the selected pool path. |
+| Check provider replacement | Finish milestone 21 for the same typed ports. Check both providers against a fixed public declaration. Reject a removed or weakened progress promise even if today's client has enough space. |
+| Make failures actionable | The [ingestion walkthrough](../examples/README.md) distinguishes a charged refusal, an insufficient pool draw and an unproved library bound. Diagnostics should identify the source location, operation and relevant budget for each failure. |
+| Test the public workflow | Give an independent author the release docs and a fixed interface. Require a working client with success, refusal, retry and cleanup under both providers. Check outputs as well as receipts. Record every time the author needs to inspect compiler or provider source. |
+| Ship a reproducible build | Verify the documented build on a clean checkout, run the suite and trial replays in CI, expose the checker version and publish release notes with known limitations. Choose and document a project license. |
+
+The register machine, terminal programs, scheduler and optimizer studies can keep their tests and examples outside the first compatibility promise. General recursion, higher-order contracts, arbitrary stack suspension, physical deadlines and whole-program functional correctness can wait. The [proof boundaries](Review.md#open-proof-obligation) still matter when selecting which optimizations to enable.
+
 ## Delivery order
 
 | Milestone | State | Evidence required to finish |
