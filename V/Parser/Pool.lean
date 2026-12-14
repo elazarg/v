@@ -3,29 +3,65 @@ import V.Parser.Array
 
 namespace V.Parser
 
-/-- Libraries and pools have the same declaration region after imports.
-    Preserve source order within each dependency chain. The linker checks
-    array helpers before the owning functions that borrow them. -/
-private partial def parseDeclarations (tokens : List Token) (types : List LinearType)
-    (owners : List OwnFn) (functions : List ArrayFn) :
-    Except String (List LinearType × List OwnFn × List ArrayFn × List Token) := do
+structure Preamble where
+  imports : List String
+  exports : Option (Nat × List String)
+  types : List LinearType
+  owners : List OwnFn
+  functions : List ArrayFn
+  words : List WordFn
+
+private def parseWordFn (line : Nat) (tokens : List Token) : Except String (WordFn × List Token) := do
+  let (name, rest) ← parseName tokens
+  let rest ← expect (.symbol '(') rest
+  let (params, rest) ← match rest with
+    | ⟨.symbol ')', _⟩ :: _ => pure ([], rest)
+    | _ => do
+      let (first, rest) ← parseArrayParam rest
+      parseCommaTail parseArrayParam rest [first]
+  let rest ← expect (.symbol ')') rest
+  let rest ← expect (.word "returns") rest
+  let rest ← expect (.word "word") rest
+  let rest ← expect (.word "steps") rest
+  let (budget, rest) ← match rest with
+    | ⟨.word "infer", _⟩ :: rest => pure (none, rest)
+    | _ => do
+      let (cap, rest) ← parseNat (← expect (.word "at_most") rest)
+      pure (some cap, rest)
+  let rest ← expect (.symbol '{') rest
+  let rest ← expect (.word "return") rest
+  let (body, rest) ← parseArrayExpr rest
+  let rest ← expect (.symbol ';') rest
+  return ({ name, params, budget, body, source := { line } }, ← expect (.symbol '}') rest)
+
+/-- Declarations retain source order within each dependency chain. -/
+private partial def parseDeclarations (tokens : List Token) (acc : Preamble) :
+    Except String (Preamble × List Token) := do
   match tokens with
+  | ⟨.word "fn", line⟩ :: (rest@(_ :: ⟨.symbol '(', _⟩ :: ⟨.word "word", _⟩ :: _))
+  | ⟨.word "fn", line⟩ :: (rest@(_ :: ⟨.symbol '(', _⟩ :: ⟨.symbol ')', _⟩ :: _)) =>
+    let (fn, rest) ← parseWordFn line rest
+    parseDeclarations rest { acc with words := fn :: acc.words }
   | ⟨.word "fn", line⟩ :: rest =>
     let (fn, rest) ← parseArrayFn rest
-    parseDeclarations rest types owners ({ fn with source := { line } } :: functions)
+    parseDeclarations rest { acc with functions := { fn with source := { line } } :: acc.functions }
   | ⟨.word "contract", line⟩ :: rest =>
     let (fn, rest) ← parseStreamContract rest
-    parseDeclarations rest types owners ({ fn with source := { line } } :: functions)
+    parseDeclarations rest { acc with functions := { fn with source := { line } } :: acc.functions }
   | ⟨.word "own", line⟩ :: rest =>
     let (fn, rest) ← parseOwnFn rest
-    parseDeclarations rest types ({ fn with source := { line } } :: owners) functions
+    parseDeclarations rest { acc with owners := { fn with source := { line } } :: acc.owners }
   | ⟨.word "linear", _⟩ :: rest =>
     let (decl, rest) ← parseLinearType rest
-    parseDeclarations rest (decl :: types) owners functions
+    parseDeclarations rest { acc with types := decl :: acc.types }
   | ⟨.word "exits", _⟩ :: rest =>
     let (decl, rest) ← parseLinearType rest
-    parseDeclarations rest ({ decl with publicCases := true } :: types) owners functions
-  | _ => return (types.reverse, owners.reverse, functions.reverse, tokens)
+    parseDeclarations rest { acc with types := { decl with publicCases := true } :: acc.types }
+  | _ => return ({ acc with
+      types := acc.types.reverse
+      owners := acc.owners.reverse
+      functions := acc.functions.reverse
+      words := acc.words.reverse }, tokens)
 
 private partial def parseImports (tokens : List Token) (reversed : List String) :
     Except String (List String × List Token) := do
@@ -35,13 +71,6 @@ private partial def parseImports (tokens : List Token) (reversed : List String) 
     let rest ← expect (.symbol ';') rest
     parseImports rest (path :: reversed)
   | _ => return (reversed.reverse, tokens)
-
-structure Preamble where
-  imports : List String
-  exports : Option (Nat × List String)
-  types : List LinearType
-  owners : List OwnFn
-  functions : List ArrayFn
 
 /-- A library may narrow its public surface once, after all imports.
     Pools are closed clients and cannot publish declarations. -/
@@ -56,13 +85,13 @@ def parsePreamble (tokens : List Token) (library : Bool := false) :
       let (names, rest) ← parseCommaTail entry rest [first]
       pure (some (line, names), ← expect (.symbol ';') rest)
     | _ => pure (none, rest)
-  let (types, owners, functions, rest) ← parseDeclarations rest [] [] []
+  let (source, rest) ← parseDeclarations rest ⟨imports, exports, [], [], [], []⟩
   match rest with
   | ⟨.word "use", line⟩ :: _ =>
     throw s!"line {line}: place 'use' before local declarations and exports"
   | ⟨.word "export", line⟩ :: _ =>
     throw s!"line {line}: place one 'export' after imports and before local declarations"
-  | _ => return (⟨imports, exports, types, owners, functions⟩, rest)
+  | _ => return (source, rest)
 
 private partial def parsePoolInputs (tokens : List Token) (reversed : List String) :
     Except String (List String × List Token) := do
@@ -207,8 +236,8 @@ def parsePoolDecl (tokens : List Token) : Except String (Pool × List Token) := 
   let (slots, rest) ← parseCapacity "slots" rest
   let (frames, rest) ← parseCapacity "frames" rest
   let rest ← expect (.symbol '{') rest
-  let (⟨imports, _, types, owners, functions⟩, rest) ← parsePreamble rest
+  let (⟨imports, _, types, owners, functions, words⟩, rest) ← parsePreamble rest
   let (body, sites, rest) ← parsePoolBody rest
-  return ({ steps, cells, slots, frames, body, functions, imports, types, owners, sites }, rest)
+  return ({ steps, cells, slots, frames, body, functions, imports, types, owners, sites, words }, rest)
 
 end V.Parser

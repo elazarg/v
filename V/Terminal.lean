@@ -28,7 +28,7 @@ private def expression (names : List String) (param : Option String) :
     let l ← expression names param left
     let r ← expression names param right
     return ⟨l.steps + r.steps + 1, fun a regs => arithmetic op (l.read a regs) (r.read a regs)⟩
-  | .compare .. | .select .. | .length .. | .min .. =>
+  | .invoke .. | .compare .. | .select .. | .length .. | .min .. =>
     .error "expected a terminal arithmetic expression"
 
 private def sizeArg (names : List String) (param : Option String) :

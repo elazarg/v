@@ -106,6 +106,7 @@ private def ownerContext (params : List String) (p : Port)
   compare op l r := .word (fun xs x => op.evalWord (l.read xs x) (r.read xs x))
     (.lit ⟨1, by decide⟩) (fun _ _ => op.evalWord_le _ _)
   select := Count.select
+  invoke code args := .word fun xs x => code.read (args.map fun arg => arg.read xs x)
   minimum l r :=
     let read := fun xs x => Nat.min (l.read xs x) (r.read xs x)
     -- Both candidates come with a proof. Prefer an informative ceiling

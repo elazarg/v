@@ -4,7 +4,7 @@ namespace TestSuite.Parsing
 open V
 
 private def testReferences : IO Unit := do
-  let (_, _, [fn], _) ← fromExcept (parseModule "
+  let (_, _, [fn], _, _) ← fromExcept (parseModule "
     own fn inspect(array) returns array {
       match {
         Left { first { call contract via(); } }

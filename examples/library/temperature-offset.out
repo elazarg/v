@@ -1,0 +1,13 @@
+draw 50 | work=0 host=0 free=50 held=0 cells=0 slots=0 burned=0
+array history length=0 capacity=0 words=[] | work=1 host=0 free=49 held=0 cells=1 slots=0 burned=0
+push history 4294967294 length=1 capacity=1 words=[4294967294] | work=2 host=0 free=47 held=0 cells=2 slots=0 burned=0
+push history 18 length=2 capacity=2 words=[4294967294, 18] | work=3 host=0 free=44 held=0 cells=3 during=4 slots=0 burned=0
+call calibrateSamples(history, 3) -> ok reserved=17 spent=17 returned=0 length=2 capacity=2 words=[1, 21] | work=18 host=0 free=26 held=0 cells=3 slots=0 burned=0
+drop history length=2 capacity=2 words=[1, 21] | work=1 host=0 free=25 held=0 cells=0 slots=0 burned=0
+array latest length=0 capacity=0 words=[] | work=1 host=0 free=24 held=0 cells=1 slots=0 burned=0
+push latest 18 length=1 capacity=1 words=[18] | work=2 host=0 free=22 held=0 cells=2 slots=0 burned=0
+call updateLatest(latest, 21, 3) -> latest array need=13 spent=13 returned=0 held=0 | work=13 host=0 free=9 held=0 cells=2 slots=0 burned=0
+word threshold value=28 | work=7 host=0 free=2 held=0 cells=3 slots=0 burned=0
+drop threshold value=28 | work=1 host=0 free=1 held=0 cells=2 slots=0 burned=0
+drop latest length=1 capacity=1 words=[24] | work=1 host=0 free=0 held=0 cells=0 slots=0 burned=0
+total host=0 free=0 work=50 burned=0

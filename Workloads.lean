@@ -51,6 +51,7 @@ private def expr (e : Expr) : List String :=
     | .select condition yes no => expr condition ++ expr yes ++ expr no
     | .length _ => []
     | .min l r => expr l ++ expr r
+    | .invoke _ args _ => args.flatMap expr
 
 private def count (n : Count) : List String :=
   (variants% V.Count)[n.ctorIdx]! :: match n with
@@ -700,7 +701,7 @@ def run : IO Unit := do
     catch err => throw (IO.userError s!"{file}: {err}")
   for lib in libraries do
     let path ← IO.FS.realPath lib
-    let (_, _, owners, functions) ← get (parseModule (← IO.FS.readFile lib))
+    let (_, _, owners, functions, _) ← get (parseModule (← IO.FS.readFile lib))
     for fn in functions do
       ensure (called.contains (path, fn.name)) s!"{lib}: no traced client reaches '{fn.name}'"
     for fn in owners do

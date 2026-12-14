@@ -37,6 +37,7 @@ def compileCap (names : List String) (expr : Expr) : Except String (Form names.l
   | .bin .sub _ _ => .error "resource caps do not support subtraction"
   | .bin .div _ _ => .error "resource caps do not support division"
   | .bin .mod _ _ => .error "resource caps do not support remainder"
+  | .invoke .. => .error "resource caps do not support word calls"
   | .compare _ _ _ => .error "resource caps do not support comparisons"
   | .select _ _ _ => .error "resource caps do not support conditional expressions"
   | .length .. | .min .. => .error "resource caps do not support length or minimum"

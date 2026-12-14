@@ -69,6 +69,7 @@ structure Table where
   owners : List Linear.Function := []
   types : List LinearType := []
   dispatch : Nat := 1
+  words : List (String × WordCode) := []
 
 /-- Alternative cost derivations share the same statement compiler. -/
 inductive LoopRule where
@@ -179,7 +180,10 @@ def Table.summaries (t : Table) : List String :=
     if f.progress.isNone then some f.decl.name else none)
   let aliases := Std.HashSet.ofList (t.streams.filterMap fun f =>
     f.decl.contract.map fun _ => f.decl.name)
-  (t.types.filter fun d => !ModuleName.isPrivate d.name).map typeSummary ++
+  let words := t.words.map fun (name, code) =>
+    let params := String.intercalate ", " (code.params.map ("word " ++ ·))
+    s!"{name}({params}) returns word steps {code.cost} inline"
+  (t.types.filter fun d => !ModuleName.isPrivate d.name).map typeSummary ++ words ++
     (t.functions.filter fun f => !ModuleName.isPrivate f.decl.name).map Function.summary ++
     (t.streams.filter fun f => !ModuleName.isPrivate f.decl.name).map StreamFn.summary ++
     (t.owners.filter fun f => !ModuleName.isPrivate f.decl.name).map

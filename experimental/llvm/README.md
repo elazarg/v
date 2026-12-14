@@ -231,3 +231,35 @@ lake env lean --run experimental/llvm/Memory.lean experimental/llvm/memory.vlib 
 cat "$tmp/run/"*.ll "$tmp/run/optimized.vlib"
 .lake/build/bin/v check "$tmp/run/optimized.vlib"
 ```
+
+## Can a load survive an intervening store?
+
+[`copyNext`](alias.vlib) checks two addresses, reads the first word, writes
+its increment to the second address, then rereads the first. Either failed
+check returns the fallback without touching memory. The replay changes
+only the second index, keeping the same parameters in both versions.
+
+| Second index | LLVM 21 `gvn` | Is reuse valid for all inputs? |
+| --- | --- | --- |
+| `x + 1` | Removes the reload | Yes, even when the sum wraps to zero |
+| `x + delta` | Keeps the reload | No, the caller can supply zero |
+
+Both one-load candidates pass V's 15-step check. The original needs 17
+steps on a hit. A first miss takes four steps and a second miss takes
+eight, with the rest of the reservation refunded. The [replay](alias.py)
+also forces reuse in the dynamic case. With buffer `[1]` and
+`x = delta = 0`, both V runs leave `[2]`. The original returns 2 and the
+cheaper candidate returns 1. A check of prices and final storage alone
+would miss the error.
+
+[Alias.lean](Alias.lean) recognizes these four declarations. For each,
+`compiled_receipt` proves the result, complete buffer, work, refund and
+zero scratch for every buffer, argument vector and amount of spare space,
+using inferred cost for the originals. `safe_iff` proves precisely which
+of the two index expressions permits unconditional reuse, using that same
+one-word counterexample. This result concerns these V bodies only.
+
+The main replay compares canonical LLVM text before and after GVN on a
+[handwritten kernel](alias.ll), runs native samples including the forced
+rewrite, and checks the counterexample through V's `trace-index`. The
+correspondence with LLVM and native execution remains experimental.

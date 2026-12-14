@@ -82,7 +82,7 @@ private def load (provider : String) : IO (Provider × ReportBody) := do
   let root : System.FilePath := "trials/08-reports"
   let (_, .pool pool) ← Library.load (root / "tool" / (provider ++ ".vlib"))
     | throw (IO.userError "missing trial provider")
-  let .ok (_, [], [client], []) := parseModule (← IO.FS.readFile (root / "attempt/client.vlib"))
+  let .ok (_, [], [client], [], _) := parseModule (← IO.FS.readFile (root / "attempt/client.vlib"))
     | throw (IO.userError "expected one client")
   match link { pool with owners := pool.owners ++ [client] } with
   | .ok pair => return pair

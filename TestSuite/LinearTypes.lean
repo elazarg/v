@@ -4,7 +4,7 @@ namespace TestSuite.LinearTypes
 open V V.Linear
 
 def run : IO Unit := do
-  let (_, decls, _, _) ← fromExcept (parseModule "
+  let (_, decls, _, _, _) ← fromExcept (parseModule "
     linear Hidden { Wrap(array); }
     exits Exposed { Success(Hidden); Failure(array); }
   ")

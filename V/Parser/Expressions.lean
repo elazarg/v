@@ -96,6 +96,13 @@ mutual
       let rest ← expect (.symbol ',') rest
       let (no, rest) ← parseExpr rest mode
       return (.select condition yes no, ← expect (.symbol ')') rest)
+    | .array, ⟨.word name, _⟩ :: ⟨.symbol '(', _⟩ :: rest
+    | .owned, ⟨.word name, _⟩ :: ⟨.symbol '(', _⟩ :: rest
+    | .pool, ⟨.word name, _⟩ :: ⟨.symbol '(', _⟩ :: rest =>
+      if let ⟨.symbol ')', _⟩ :: after := rest then return (.invoke name [] none, after)
+      let (arg, rest) ← parseExpr rest mode
+      let (args, rest) ← parseCommaTail (parseExpr · mode) rest [arg]
+      return (.invoke name args none, ← expect (.symbol ')') rest)
     | _, ⟨.number value, _⟩ :: rest => return (.lit value, rest)
     | _, ⟨.word name, _⟩ :: rest =>
       if mode == .array then

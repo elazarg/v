@@ -45,6 +45,8 @@ private def run (path name n register fuel : String) (maxFrames : Option String)
   let (entries, _) ← sourceResult path (checked path source)
   let some entry := lookup entries name | do
     if let .pool p := source.2 then
+      if p.wordPrices.any (·.1 == name) then
+        throw (IO.userError s!"'{name}' is a word function. Use '{name}(...)' in a word expression inside a pool.")
       if p.functions.any (·.name == name) || p.owners.any (·.name == name) then
         throw (IO.userError s!"'run' executes register functions. Call '{name}' inside a pool and use 'v trace FILE.v'.")
     throw (IO.userError s!"unknown function: {name}")
@@ -159,6 +161,18 @@ private def priceArray (path name : String) (backend : Option ArrayPricing.Mode)
     let result ← sourceResult path (ArrayPricing.search pool name steps frames)
     printArrayPrice result.inferred
 
+private def priceWord (path name : String) (source : List Decl × Driver)
+    (code : WordCode) (target : Contract) : IO Unit := do
+  let _ ← sourceResult path (checked path source)
+  IO.println s!"{name} target steps exact {code.cost} frames 0 (inline)"
+  match target with
+  | .infer => pure ()
+  | .atMost bound =>
+    let cost := Cost.lit code.cost
+    unless (cost.proveBound bound).isSome do
+      throw (IO.userError s!"target budget failed: {cost.boundFailure bound}")
+  | _ => throw (IO.userError "word pricing requires a single step budget")
+
 private def price (path name mode : String) (maxSteps maxFrames : Option String) : IO Unit := do
   let (target, frames) ← readTarget maxSteps maxFrames
   let backend ← if mode == "auto" then pure none else do
@@ -166,14 +180,14 @@ private def price (path name mode : String) (maxSteps maxFrames : Option String)
       | throw (IO.userError s!"backend must be direct, inline, direct-all, inline-all, or auto: {mode}")
     pure (some backend)
   let (decls, driver) ← Library.load path
-  let arrayPool := match driver with
-    | .pool pool =>
-      if pool.functions.any (·.name == name) then some pool
-      else none
-    | _ => none
-  match arrayPool with
-  | some pool => priceArray path name backend decls pool target frames
-  | none => priceRegister path name backend decls driver target frames
+  match driver with
+  | .pool pool =>
+    if let some (_, code) := pool.wordPrices.find? (·.1 == name) then
+      priceWord path name (decls, driver) code target
+    else if pool.functions.any (·.name == name) then
+      priceArray path name backend decls pool target frames
+    else priceRegister path name backend decls driver target frames
+  | _ => priceRegister path name backend decls driver target frames
   printStepBudget target
   if let some capacity := frames then
     IO.println s!"target frame budget {capacity} verified"

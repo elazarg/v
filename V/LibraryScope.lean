@@ -16,6 +16,7 @@ structure Scope where
   types : Bindings := {}
   owners : Bindings := {}
   arrays : Bindings := {}
+  words : WordEnv := {}
 
 private def primitive (name : String) := Linear.primitives.any (·.name == name)
 
@@ -35,7 +36,14 @@ def Scope.merge (left right : Scope) : Except String Scope := do
   let arrays ← combine "array function" left.arrays right.arrays
   for (name, _) in owners do
     if arrays.contains name then throw s!"duplicate function '{name}'"
-  return { types, owners, arrays }
+  let mut words := left.words
+  for (name, entry) in right.words do
+    if let some existing := words[name]? then
+      unless existing.1 == entry.1 do throw s!"duplicate word function '{name}'"
+    words := words.insert name entry
+  for (name, _) in words do
+    if arrays.contains name || owners.contains name then throw s!"duplicate function '{name}'"
+  return { types, owners, arrays, words }
 
 private def declarations (ordinal : Nat) (src : Parser.Preamble) : Except String Scope := do
   let mut types : Bindings := {}
@@ -70,7 +78,8 @@ private def checkReference (scope : Scope) : OwnReference → Except String Unit
     definition visible only to a sibling must never satisfy a reference. -/
 def Scope.extend (imports : Scope) (ordinal : Nat) (src : Parser.Preamble) :
     Except String Scope := do
-  let scope ← imports.merge (← declarations ordinal src)
+  let words ← imports.words.extend ordinal src.words
+  let scope ← { imports with words }.merge (← declarations ordinal src)
   for t in src.types do
     for (_, payload) in t.cases do
       (checkType scope payload).mapError fun msg => s!"in {t.name}: {msg}"
@@ -90,12 +99,13 @@ private def select (scope : Scope) (names : List String) : Except String Scope :
   let mut seen : Std.HashSet String := {}
   for name in names do
     if seen.contains name then throw s!"duplicate export '{name}'"
-    let function := scope.owners.contains name || scope.arrays.contains name
+    let function := scope.owners.contains name || scope.arrays.contains name || scope.words.contains name
     if function && scope.types.contains name then throw s!"ambiguous export '{name}'"
     unless function || scope.types.contains name do throw s!"unknown export '{name}'"
     seen := seen.insert name
   let keep := fun (bindings : Bindings) => bindings.filter fun name _ => seen.contains name
-  let surface : Scope := ⟨keep scope.types, keep scope.owners, keep scope.arrays⟩
+  let surface : Scope := ⟨keep scope.types, keep scope.owners, keep scope.arrays,
+    scope.words.filter fun name _ => seen.contains name⟩
   -- Checking each immediate edge also covers nested product payloads,
   -- transitive dependencies and declarations re-exported from another file.
   for bindings in [surface.types, surface.owners] do
