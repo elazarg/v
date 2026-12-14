@@ -1,0 +1,31 @@
+# Trial 10 · Print queue admission
+
+**Frozen result, 0/26 schedules admitted with A and 0/26 with B.** The checker rejected the grant declaration before any of the 99 nonempty prefixes ran. There were no observations of incorrect data or exhausted credit in that run. Both providers produced the [same diagnostic](results.json).
+
+```text
+in process: all inputs: grant: cannot prove 276*capacity + 8589934790 ≤ 300*capacity + 512 by coefficient comparison
+```
+
+## What was held out
+
+At [83c4cfd](https://github.com/elazarg/v/commit/83c4cfd51db5ca60d0c84063cf092a487b97cb4a) the evaluator fixed a [capped append and first-zero query](public.md). Independent Sol sessions wrote [A](A/gate.vlib) and [B](B/gate.vlib). A stops at the first zero. B visits the entire result. Both passed the same [12 preliminary probes](providers.py), spending [30 and 149 steps](provider-probes.json) on one input. An independent setter chose the [client policy](task/spec.md), [reference model](task/oracle.py) and [schedules](task/hidden.json) after the public agreement was fixed. The [plan](plan.md) specifies the access restrictions. These were separate sessions on one machine with instructions, without OS isolation.
+
+The author saw the public agreement, task, [entry point](kit/interface.md), frozen docs and a [wrapper](kit/v) exposing provider A. The evaluator sealed the [scorer](score.py) and [funding audit](audit.py) before reading the submission. The scorer checks each prefix from a fresh pool. It observes exits using separate preallocated markers, compares all three arrays and capacities, checks each call's receipt and balances the pool through cleanup. Seventeen schedules start with zero free cells.
+
+## What failed
+
+The [submission](attempt/client.vlib) uses only the public operation. It observes backlog length, calls `stage` once before any edits and uses its returned word only on success. It removes a prefix from incoming and sometimes a second prefix from backlog. Each removal shifts surviving data and trims the suffix. The helper caps the trim width at initialized length. Its caller receives a price depending on the width, then loses that bound when a local word goes out of scope. Twice the maximum word accounts for 8,589,934,590 of the constant term.
+
+The [author's notes](attempt/notes.md) record a separate experiment raising the grant and a second limitation. The shift uses a word as an index into the reversed array. It assumes initialized lengths fit a word. The task gives no such restriction. Even proving the requested resource bound would leave this data limitation.
+
+## Reproducing the frozen score
+
+The [snapshot](before.json) records the original inputs and executable digest. The evaluator verified it again after scoring. From this directory, pass a binary built at the frozen revision to the following commands. A rebuild can have a different binary digest.
+
+```sh
+sha256sum -c protocol.sha256 scorer.sha256 submission.sha256 results.sha256
+(cd task && sha256sum -c SHA256SUMS)
+V_DIAGNOSTICS=short python3 -B score.py /path/to/frozen/v | diff -u results.json -
+```
+
+To reconstruct the [author kit](kit.sha256), put the frozen revision's `docs/`, `public.md` and `task/spec.md` alongside `kit/v` and `kit/interface.md`, create an empty `kit/work/` and place the frozen binary at `./v`. Check the files with `(cd kit && sha256sum -c ../kit.sha256)`.

@@ -1,0 +1,32 @@
+fn stageAppend(mut array stageDst, word stageItem) steps infer {
+  try reserve stageDst else return;
+  push stageDst stageItem;
+}
+
+fn stageSkip(mut array stageDst) steps infer {}
+
+fn stageVisit(mut array stageDst, word stageItem, word stageLimit) steps infer {
+  if len(stageDst) < stageLimit { call stageAppend(stageDst, stageItem); }
+  else { call stageSkip(stageDst); }
+}
+
+fn stageScan(mut array stageDst) returns word steps infer {
+  let stagePosition = 0;
+  let stageFirst = 0;
+  let stageSeen = 0;
+  for stageItem in stageDst {
+    set stagePosition = stagePosition + 1;
+    // A position can wrap to zero, so track whether a zero was found separately.
+    set stageFirst = select((stageSeen == 0) * (stageItem == 0), stagePosition, stageFirst);
+    set stageSeen = select(stageItem == 0, 1, stageSeen);
+  }
+  return stageFirst;
+}
+
+fn stageImpl(mut array stageDst, array stageSrc, word stageLimit) returns word steps infer {
+  for stageItem in stageSrc { call stageVisit(stageDst, stageItem, stageLimit); }
+  return call stageScan(stageDst);
+}
+
+contract fn stage(mut array dst, array src, word limit) returns word
+  steps at_most 48*n + 32 frames 3 append capped limit on full steps at_most 5 = stageImpl;

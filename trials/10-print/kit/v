@@ -1,0 +1,25 @@
+#!/usr/bin/env python3
+"""Expose a frozen public CLI to the trial author."""
+from pathlib import Path
+import subprocess
+import shutil
+import sys
+import tempfile
+
+kit = Path(__file__).resolve().parent
+if len(sys.argv) < 3 or sys.argv[1] not in ('check', 'trace', 'explore', 'funding', 'run'):
+    raise SystemExit('usage: v {check,trace,explore,funding,run} work/FILE [options]')
+source = Path(sys.argv[2]).resolve()
+if source.parent != kit / 'work' or not source.is_file():
+    raise SystemExit('place the V file directly in work/')
+with tempfile.TemporaryDirectory() as tmp:
+    for path in (kit / 'work').glob('*.v*'):
+        shutil.copy(path, tmp)
+    shutil.copy(kit.parent / 'A/gate.vlib', tmp)
+    p = subprocess.run([kit.parent / 'v', sys.argv[1], source.name, *sys.argv[3:]],
+                       cwd=tmp, capture_output=True, text=True)
+    for channel, output in ((sys.stdout, p.stdout), (sys.stderr, p.stderr)):
+        for line in output.splitlines():
+            if not (line.startswith('stage') and not line.startswith('stage(')):
+                print(line.replace(tmp, '<public>'), file=channel)
+    sys.exit(p.returncode)
