@@ -22,12 +22,12 @@ Keep the first tour focused on library code. Register programs, terminals, sched
 
 ## What ordinary library code still needs
 
-The next experiments start with programs that currently fail to compose. Each has a useful intermediate result, a condition for moving on and a case the checker must reject. The first two rows are the core implementation priority. The later rows are proposals to test before adding syntax.
+The next experiments start with programs that currently fail to compose. Each has a useful intermediate result, a condition for moving on and a case the checker must reject. The first three rows guide core implementation. The [layout experiment](../experimental/generic/README.md) tests the fourth before adding syntax.
 
 | Question | Test program | Evidence required |
 | --- | --- | --- |
-| Can an author extract a calculation? | [Temperature calibration](../examples/library/temperature-offset.v) uses one pure helper in a pool, a scan and an owning update. Next extract a calculation with locals, an early exit and a shared tail. | Keep each operand's evaluation count, check the body once, account for any added calls and preserve hidden dependencies. Reject unbounded counts even when a parameter is unused. |
-| Can the same block run in different contexts? | Move a filter across a position test, then extract the edit from [sample drops](../examples/library/sample-drops.vlib). Use it inside a visit without moving the array out of its caller. | Share the branch and continuation rules. Check data, access order, early exits, peak frames and refunds. Reject an escaped address and a second mutable loan. |
+| Can an author extract a calculation? | [Temperature calibration](../examples/library/temperature-offset.v) uses one pure helper in a pool, a scan and an owning update. [Counters](../examples/library/counters.vlib) adds a local. A pure helper with an early exit still needs a way to report path-dependent work. | Keep each operand's evaluation count, check the body once, account for any added calls and preserve hidden dependencies. Reject unbounded counts even when a parameter is unused. |
+| Can the same block run in different contexts? | The [filter test](../tests/ordinary_blocks.py) runs in both orders. Next extract the edit from [sample drops](../examples/library/sample-drops.vlib). Use it inside a visit without moving the array out of its caller. | Share the branch and continuation rules. Check data, access order, early exits, peak frames and refunds. Reject an escaped address and a second mutable loan. |
 | Can independent buffers participate in one algorithm? | Multiply small dense matrices with two read-only sources and one destination. Then implement a partition that mutates two independent buffers. | Check nested visit bounds and changing lengths. Permit shared readers. Reject aliased writes. Account for partially completed edits on each exit. Compare to a simple reference implementation. |
 | Can a library abstract over data and behavior? | Use the same bounded traversal for words and two-word records, then supply two comparison routines behind one resource contract. | Preserve element layout, call depth and costs across providers. Test a comparator that exceeds the advertised price. Start with fixed layouts and first-order calls before general higher-order values. |
 | Can a library define stored computational potential? | Publish a growable array whose successful cheap appends fund later resize copies. Mix appends, refusal, cancellation and transfer between clients. | Prove the sequence bound from the initial balance, charged work and final potential. No double spending. A counterexample must expose any operation that loses the invariant, including a representation change. |
@@ -78,7 +78,10 @@ Before promoting a general rule, test it in at least two unrelated programs and 
 | 30. Test a user-defined bounded traversal | Complete for explicit visit limits | [Path compression, peak search and galloping search](#milestone-30-results) use the same scoped positions and pricing rules. Tree walks retain their completion proof. |
 | 31. Rejoin checked paths | Complete for checked blocks and visits | [Sample drops and sorting](#milestone-31-results) exercise shared edits and nested positions. Expanded and factored traversals have identical charges and access traces. |
 | 32. Extract a pure calculation without borrowing an array | Complete for single expressions | [Word functions](#milestone-32-results) work in array, owner and pool expressions with strict arguments, lexical scope and a checked body price. |
-| 33. Let the same word test guard an edit in either order | Next | Check the same data transformation with the word test outside and inside an index test. Preserve the actual evaluation order, prove the price of each path and keep existing early returns and allocation rules intact. |
+| 33. Let the same word test guard an edit in either order | Complete for single-array edits and element scans | [Branches and guards](#milestone-33-results) share continuations, preserve early returns and track a reserved slot on each path. |
+| 34. Nest bounded traversals | Complete within one fixed-length array | [Selection sort](#milestone-34-results) keeps an outer address live across a suffix scan. Length-dependent prices compose. |
+| 35. Check a static word provider | Complete for arity and work | [One scan](#milestone-35-results) accepts two layouts and two comparators under one resource ceiling. Layout and behavioral contracts remain experimental. |
+| 36. Address independent buffers | Next | Start with checked reads from two sources while editing a fixed destination. Compare matrix products against a reference. Test shared readers, a destination alias and an absent position in each buffer. Then allow independent writes with separate permissions. |
 
 Advance by demonstrated capability. If an experiment exposes a more basic obstruction, record the failing case and change the next milestone explicitly. Replays of known tasks remain development evidence.
 
@@ -262,9 +265,23 @@ The old standalone index interpreter has been replaced by the same checked paths
 
 The language review exposed an obstruction more basic than rearranging guards. Authors could compute with words but could not name a calculation without lending an unrelated owner. The [word function](Language.md#word-functions) now performs that extraction. [One definition](../examples/library/temperature-offset.vlib) is used in three contexts. Its complete client consumes 50 steps. A separate zero-frame client exercises arithmetic without opening an array.
 
-[Word linking](../V/WordLink.lean) checks every definition in its own scope and proves that the price for any argument list fits the argument costs plus the declared ceiling. [Preflight](../V/Transfer.lean) checks operand funding before evaluating potentially expensive expressions. [Regression tests](../tests/word_functions.py) include a short chain whose nested calls would cost hundreds of thousands of steps. The language currently inlines one expression, and an owner's analysis can lose useful range information at the result. Ordinary block bodies, opaque word-provider substitution and arbitrary callbacks remain open.
+[Word linking](../V/WordLink.lean) checks every definition in its own scope and proves that the price for any argument list fits the argument costs plus the declared ceiling. [Preflight](../V/Transfer.lean) checks operand funding before evaluating potentially expensive expressions. [Regression tests](../tests/word_functions.py) include a short chain whose nested calls would cost hundreds of thousands of steps. An owner’s analysis can lose useful range information at the result. Subsequent milestones extend the initial expression body and check static replacements.
 
 **Parallel experiment.** [An intervening store](../experimental/llvm/README.md#can-a-load-survive-an-intervening-store) exposed a cheaper implementation that meets its resource bound and leaves the same buffer but returns the wrong word when two addresses coincide. The Lean proof covers the two V address formulas in the experiment. Keep the result and exit checks alongside storage and resource checks.
+
+## Milestone 33 results
+
+[Private words](../V/ArrayFrame.lean) now initialize in the same order in array functions and pure helpers. The latter still return one expression at a fixed price. [Counters](../examples/library/counters.vlib) uses a pure saturating addition inside a guarded position check, then a conditional scan. Testing a disabled update before the address check saves two steps. An invalid position with a nonzero amount favors the opposite order by two steps.
+
+[Branch tests](../tests/ordinary_blocks.py) cover early exits, a shared suffix after 48 choices, and a computed guard before a fallible reservation. Entering the guard and returning costs five steps. Reaching a refused reservation costs six. A branch that already appended can return before the common append. Removing the return fails checking.
+
+## Milestone 34 results
+
+The [checked path interpreter](../V/IndexPath.lean) uses natural prices for tree walks and standalone edits and symbolic prices for bounded visits. A nested loop retains the enclosing address scope and consumes its own control decisions. [Selection sort](../examples/library/selection-sort.vlib) checks at `23*n*n + 19*n + 12` steps and one frame. [Tests](../tests/nested_visits.py) check data, access order, exact charges, zero visits, three levels and scope errors. The resource proof bounds even an exhausted traversal. Correct sorting still depends on the algorithm and word-addressable positions.
+
+## Milestone 35 results
+
+[Static word replacement](Modularity.md#checking-a-replacement) checks arity and price, including calls hidden behind exports. A six-step comparator fails against the four-step reference. The [experiment](../experimental/generic/README.md) links a single scan against all four layout and comparison combinations. Each needs 238 credits at entry. Actual work varies from 151 to 229. The pair layout alternates cheap and expensive visits, while the bound allows every visit to take the expensive path. A useful next experiment should check two instantiations in the same library and expose incomplete records through the interface. Runtime function values and record types remain open.
 
 ## Generalization
 

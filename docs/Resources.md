@@ -164,6 +164,8 @@ Word arguments are evaluated by value. A child can change its own parameters wit
 
 A `let` declaration adds a mutable word to the frame. A `state` block groups private words under a name, as in `state acc { sum = seed; count = 0; }`. Initializers read parameters and previously initialized words in source order. Each pays its expression cost and one assignment. Fields such as `acc.sum` live for one invocation and occupy the abstract call frame. V measures frame depth and does not charge separate pool cells for these words.
 
+A computed condition costs its expression and one branch step. Only the chosen arm runs. Each arm includes the remaining statements if it continues. The checker takes the larger frame depth and joins the two work bounds by taking the larger coefficient for each term. This can exceed either price at the current length. A direct `if x == 0 { return; }` retains the one-step literal test. A computed guard can also return before a reservation. All work up to a refused reservation, including guard evaluation, is charged.
+
 For functions with a single array the checker derives one of two storage guarantees.
 
 - **Fixed length and capacity.** [Tail.call](../V/Borrow.lean) preserves both quantities, even on early return. The caller can continue with another pass or use a spare slot reserved before the call. The remainder of its bound still uses the same length `n`. A return inside the child resumes the caller.
@@ -210,9 +212,11 @@ An address costs one step per syntax node. A load adds one to its address cost. 
 
 A library can choose the next position from a loaded word. In [path compression](../examples/library/links.vlib), the first pass follows parent pointers for at most `len(links)` visits. It sets a flag on finding a root. A cycle can exhaust the count, so the second pass checks that flag before editing anything. The [language reference](Language.md#bounded-visits) shows the smaller root test.
 
-For an initialized length `n`, the limit `L` is a literal, `n` or `bits(n)`. On empty input these allow the literal number of visits, zero visits or one visit respectively. Each visit starts with the current words and array and no checked addresses. A word probe wraps before checking the initialized length. A successful probe binds its address throughout its arm, including nested tests. Neither a failed probe nor spare capacity grants access.
+For an initialized length `n`, the limit `L` is a literal, `n` or `bits(n)`. On empty input these allow the literal number of visits, zero visits or one visit respectively. Each visit starts with the current words and array and any addresses from the enclosing scope. A word probe wraps before checking the initialized length. A successful probe binds its address throughout its arm, including nested tests. Neither a failed probe nor spare capacity grants access.
 
 Let `C` be the maximum path cost. Each word or position test adds the cost of its expression, one for the test and the larger of its two arms. A checked address costs one. Indexed operations use the prices above. Each `next;` or `break;` costs one. The loop reserves `2 + L*C` and pays two plus the costs of the paths taken. Both stopping and running out of visits continue after the loop with all completed edits, the same length and capacity, and any reserved slot intact.
+
+A nested loop contributes its own `2 + L*C` to the enclosing path. [The composition proof](../V/IndexPath.lean) adds the cost of the outer continuation once and passes it the state left by the inner loop. A zero limit still costs two. No call frame is needed for nesting. The [selection sort example](../examples/library/selection-sort.v) reserves 682 steps at length five, spends 404 and returns 278.
 
 [Traversal.paid](../V/Traversal.lean) proves this work bound independently of whether the algorithm has reached its goal. The author chooses the limit. For example, [galloping search](../examples/library/gallop.vlib) first doubles the one-based position, then halves the remaining interval. Using `bits(len(a))` for both passes reduces the six-word call grant from 883 to 158 compared with allowing 32 visits in the second pass. [Tests](../tests/gallop.py) compare both probe sequences and check the results against a lower-bound search.
 

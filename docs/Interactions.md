@@ -83,9 +83,15 @@ Try `lake exe v explore examples/library/heartbeat-policy.v --draw 356,357`. Thi
 
 The public flag makes this factoring possible. A guard that depends on private state stays inside the helper. V reports that the write may be skipped and disallows borrowing that helper as a guaranteed commit.
 
+## Which paths reach the next statement?
+
+The [counter library](../examples/library/counters.vlib) checks the amount before checking a bucket. [Reversing the checks](../tests/ordinary_blocks.py) gives the same data and a different receipt. With a zero amount and a valid bucket the original pays four steps and the reversed version pays six. With a nonzero amount and an absent bucket those charges exchange places.
+
+A [single-array branch](../V/ArrayChecker.lean) passes the current edit permission to each arm. A push consumes that path's spare slot. A return finishes that path. The remaining paths check their common suffix with the permissions they still have. Inside a scan the same control flow operates on the current element, so it cannot reborrow the array. A stream's planning pass also has to predict output length and allocation before editing. Its restricted guards remain separate.
+
 ## Who chooses the next position?
 
-A standalone `if index` and a probe inside `repeat` share the [word address check](../V/IndexGuard.lean). Both use the same block checker. In [sample drops](../examples/library/sample-drops.vlib), a nested test chooses a reference reading or a baseline. The following store can still use `current`. It cannot use `following`, which exists only inside the successful arm. A saturated sample takes `next;` and skips the store. All addresses expire on `next;` or `break;`. Earlier edits survive either decision.
+A standalone `if index` and a probe inside `repeat` share the [word address check](../V/IndexGuard.lean). Both use the same block checker. In [sample drops](../examples/library/sample-drops.vlib), a nested test chooses a reference reading or a baseline. The following store can still use `current`. It cannot use `following`, which exists only inside the successful arm. A saturated sample takes `next;` and skips the store. Addresses acquired in a visit expire on its `next;` or `break;`. An inner `repeat` keeps the outer bindings because every inner step preserves the initialized length. Earlier edits survive either decision.
 
 Standalone blocks end for free. A visit must eventually choose a direction or stop, and that decision costs one step. The [regressions](../tests/join.py) compare the factored and fully expanded versions under `repeat`, `descend` and `ascend`. They check access order, results, grants, charges and refunds.
 
