@@ -78,6 +78,53 @@ prove { grant <= 3, extra_cells <= 0, frames <= 1; progress with 0 free_cells; }
     compare(cli, walk, candidate, 'startWordWalk', 'advanceWordWalk', 'finishWordWalk')
 
 
+def streams(cli, directory):
+    capture = LIBRARY / 'sample-capture.vlib'
+    compare(cli, capture, capture, 'captureBatch', 'captureWithChecksum')
+    checked = invoke(cli, 'check', capture)
+    require('  uses contract captureBatch' in checked, checked)
+    compare(cli, capture, capture, 'captureSamples', error='reference needs a published')
+    original = ROOT / 'trials/10-print/A/gate.vlib'
+    other = ROOT / 'trials/10-print/B/gate.vlib'
+    compare(cli, original, other, 'stage')
+    compare(cli, other, original, 'stage')
+    candidate = directory / 'candidate.vlib'
+    source = other.read_text()
+    for old, new, error in (
+        ('stageImpl', 'otherBody', None),
+        ('limit', 'maximum', None),
+        ('48*n + 32', '32 + n*48', None),
+        ('48*n + 32', '48*n + 31', 'different steps'),
+        ('48*n + 32', '48*n + 33', 'different steps'),
+        ('frames 3', 'frames 4', 'different frames'),
+        ('at_most 5 =', 'at_most 6 =', 'different refusal'),
+    ):
+        require(old in source, old)
+        candidate.write_text(source.replace(old, new))
+        compare(cli, original, candidate, 'stage', error=error)
+    # bits(n) and n+1 have the same convenient affine upper bound.
+    # Their actual prices can differ, even with the same refusal cap.
+    candidate.write_text(source.replace('48*n + 32', '47*n + 31 + bits(n)'))
+    compare(cli, original, candidate, 'stage', error='different steps')
+    raw = source.split('contract fn')[0].replace('stageImpl', 'stage')
+    candidate.write_text(raw)
+    compare(cli, original, candidate, 'stage', error='candidate needs a published')
+    candidate.write_text(source.replace(' returns word steps infer {\n  for stageItem', ' steps infer {\n  for stageItem')
+                         .replace('  return call stageScan(stageDst);', '')
+                         .replace('word limit) returns word', 'word limit)'))
+    compare(cli, original, candidate, 'stage', error='different return types')
+    # Both word slots are well typed. Only their positions distinguish
+    # which one controls preallocation.
+    pair = directory / 'pair.vlib'
+    expanded = source.replace('word stageLimit) returns word', 'word stageLimit, word other) returns word')
+    expanded = expanded.replace('word limit) returns word', 'word limit, word unused) returns word')
+    pair.write_text(expanded)
+    compare(cli, original, pair, 'stage', error='expected 1 word parameters')
+    candidate.write_text(expanded.replace('word stageLimit, word other', 'word other, word stageLimit')
+                         .replace('word limit, word unused', 'word unused, word limit'))
+    compare(cli, pair, candidate, 'stage', error='different cap parameter')
+
+
 def shared_types(cli, directory):
     # A tiny source graph represents more than a billion repeated leaves.
     body = []
@@ -95,6 +142,6 @@ def shared_types(cli, directory):
 if __name__ == '__main__':
     cli = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / '.lake/build/bin/v'
     with tempfile.TemporaryDirectory() as tmp:
-        for test in changes, vocabulary, shared_types:
+        for test in changes, vocabulary, shared_types, streams:
             test(cli, Path(tmp))
-    print('Frozen owning interface checks passed.')
+    print('Owning and capped stream interface checks passed.')

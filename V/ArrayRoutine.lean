@@ -177,7 +177,9 @@ def Table.summaries (t : Table) : List String :=
   -- A contract without a progress clause exports receipt bounds only.
   let linkedProgress := Std.HashSet.ofList (t.owners.filterMap fun f =>
     if f.progress.isNone then some f.decl.name else none)
+  let aliases := Std.HashSet.ofList (t.streams.filterMap fun f =>
+    f.decl.contract.map fun _ => f.decl.name)
   t.types.map typeSummary ++ t.functions.map Function.summary ++ t.streams.map StreamFn.summary ++
-    t.owners.map (·.summary t.types linkedProgress)
+    t.owners.map (·.summary t.types linkedProgress aliases)
 
 end V.Borrow

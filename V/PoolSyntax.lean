@@ -189,7 +189,7 @@ inductive OwnStmt where
   deriving Repr, Inhabited
 
 /-- Keep the namespace until after import visibility has been checked.
-    A borrow is a linked array dependency even inside a contract client. -/
+    Whether a borrow names a contract becomes known after linking. -/
 inductive OwnReference where
   | owner (mode : CallMode) (name : String)
   | array (name : String)
@@ -216,10 +216,10 @@ decreasing_by
   omega
 
 /-- A summary only needs the function name and the proof boundary. -/
-def OwnStmt.calls (stmt : OwnStmt) : List (CallMode × String) :=
+def OwnStmt.calls (aliases : Std.HashSet String) (stmt : OwnStmt) : List (CallMode × String) :=
   stmt.references.filterMap fun
     | .owner mode name => some (mode, name)
-    | .array name => some (.linked, name)
+    | .array name => some (if aliases.contains name then .contract else .linked, name)
     | .typeName _ => none
 
 structure MeasureDecl where

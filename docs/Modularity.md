@@ -143,7 +143,7 @@ The allowance accepts the same nonnegative affine expressions as `extra_cells`, 
 
 ## Checking a replacement
 
-Keep a reference library and its dependencies fixed. Choose the owning functions the client will use. Before compiling any client, compare a candidate with the reference.
+Keep a reference library and its dependencies fixed. Choose the owning functions and capped stream aliases the client will use. Before compiling any client, compare a candidate with the reference.
 
 ```sh
 lake exe v check examples/library/sample-log-buffered.vlib --against examples/library/sample-log.vlib appendSamples
@@ -153,12 +153,24 @@ Both providers publish `progress with 1 free_cells;`. The [direct implementation
 
 The comparison checks each whole library independently, then compares only the functions named after the reference path. Supply several names to check a group. Keep the reference source and imports separate from the paths being edited. Both libraries need valid implementations. There is no separate interface file format.
 
+**Owning functions**
+
 * Word arguments are positional. Parameter names may change. Typed input and output ports, including payloads and the order of constructors, must match. The checker also follows nested types to preserve constructor visibility and named measures. A renamed measure can resolve to the same field and still break client code.
 * Both sides must publish progress. The candidate may promise a smaller sufficient allowance if coefficient comparison proves it. Neither side can substitute the checker's private estimate for a public promise.
 * Compiled receipt clauses must agree, including exit budgets, implications and measure bounds. Normalized affine expressions can coincide despite different spelling. This conservative check can reject reordered facts or tighter budgets. It does not try to prove general logical implication.
 * [`Replacement.portable`](../V/Replacement.lean) derives the existing `PortableAt` relation from two proofs against one reference contract. This establishes the same caller flow and a common sufficient allowance at that call. It does not guarantee the same exit, output data, actual bill or success of the rest of a concrete pool. Name collisions with unrelated imports and linked calls still require checking the client.
 
 Try the [two-array client](../examples/library/sample-log-pair.v) with each provider. At nine cells the direct version appends four samples and removes the scratch item. The buffered one returns `Full`, then appends a single sample on retry and leaves the scratch item intact. See the [full experiment](Evaluation.md#writing-a-client-from-the-public-contract).
+
+**Capped streams**
+
+```sh
+lake exe v check trials/10-print/B/gate.vlib --against trials/10-print/A/gate.vlib stage
+```
+
+Both sides must publish a `contract fn` with one reader. The checker compares the word arity, return kind, position of the word controlling growth, frame ceiling, refusal cap and step polynomial. Reordering terms and renaming parameters are fine. A smaller price can change a caller's grant or refund, so V compares polynomial coefficients in both directions. A private implementation with the right shape cannot stand in for a published contract. One command can check a mixture of owning functions and stream contracts.
+
+[`Replacement.sameReceipt`](../V/CappedReplacement.lean) proves that the two compiled calls agree on admission, grant, guaranteed refund, frame bound, resulting capacity and scratch for the same owners, arguments and space. A predicate of that receipt transfers directly. The proof excludes actual spending, output length and data, including any returned word. In the [queue control](../trials/10-print/REPORT.md) a provider returning zero on every success passed this check and broke 22 schedules. A client that branches on the word can spend different amounts or take a different exit.
 
 ### Evidence from audited reports
 

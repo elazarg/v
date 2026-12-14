@@ -15,8 +15,9 @@ private def testReferences : IO Unit := do
   requireCheck "visibility keeps the namespace and order of nested references"
     (fn.body.flatMap OwnStmt.references ==
       [.owner .contract "via", .array "read", .typeName "Result"])
-  requireCheck "call summaries omit constructors and mark loans as linked"
-    (fn.body.flatMap OwnStmt.calls == [(.contract, "via"), (.linked, "read")])
+  requireCheck "call summaries omit constructors and resolve the loan boundary"
+    (fn.body.flatMap (OwnStmt.calls {}) == [(.contract, "via"), (.linked, "read")] &&
+     fn.body.flatMap (OwnStmt.calls {"read"}) == [(.contract, "via"), (.contract, "read")])
 
 def run : IO Unit := do
   testReferences

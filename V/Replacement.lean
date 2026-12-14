@@ -1,6 +1,6 @@
 import Init.ShareCommon
 import V.LinearComposition
-import V.ArrayRoutine
+import V.CappedReplacement
 
 namespace V.Linear
 
@@ -134,15 +134,22 @@ namespace V.Borrow.Table
     removed or renamed without changing the requested boundary. -/
 def replacements (reference candidate : Table) (names : List String) :
     Except String (List String) := do
-  if names.isEmpty then throw "select at least one owning function after the reference library"
+  if names.isEmpty then throw "select at least one function after the reference library"
   unless names.Nodup do throw "duplicate function in replacement check"
   names.mapM fun name => do
-    let some f := reference.owners.find? (·.decl.name == name)
-      | throw s!"reference has no owning function '{name}'"
-    let some g := candidate.owners.find? (·.decl.name == name)
-      | throw s!"candidate has no owning function '{name}'"
-    let c ← (Linear.Replacement.check f g reference.types candidate.types).mapError fun err =>
+    let success := s!"verified {name} against reference contract"
+    if let some f := reference.owners.find? (·.decl.name == name) then
+      let some g := candidate.owners.find? (·.decl.name == name)
+        | throw s!"candidate has no owning function '{name}'"
+      let c ← (Linear.Replacement.check f g reference.types candidate.types).mapError fun err =>
+        g.decl.source.addContext s!"in {name}: {err}"
+      return s!"{success}, progress with {c.allowance.pretty f.decl.params} free_cells"
+    let some f := reference.streams.find? (·.decl.name == name)
+      | throw s!"reference has no owning function or capped stream '{name}'"
+    let some g := candidate.streams.find? (·.decl.name == name)
+      | throw s!"candidate has no capped stream '{name}'"
+    let _ ← (Capped.Replacement.check f g).mapError fun err =>
       g.decl.source.addContext s!"in {name}: {err}"
-    return s!"verified {name} against reference contract, progress with {c.allowance.pretty f.decl.params} free_cells"
+    return s!"{success}, same capped stream receipt"
 
 end V.Borrow.Table

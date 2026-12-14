@@ -295,8 +295,8 @@ private def conditionRow (names : List String) (out : String)
 
 /-- Show the boundary on each direct dependency, even inside nested arms.
     Linked-only functions keep their original compact summary. -/
-private def dependencies (f : OwnFn) (linkedProgress : Std.HashSet String) : List String :=
-  let calls := f.body.flatMap OwnStmt.calls
+private def dependencies (f : OwnFn) (linkedProgress aliases : Std.HashSet String) : List String :=
+  let calls := f.body.flatMap (OwnStmt.calls aliases)
   if calls.any (·.1 == .contract) then
     calls.eraseDups.flatMap fun (mode, name) => match mode with
       | .contract =>
@@ -307,7 +307,7 @@ private def dependencies (f : OwnFn) (linkedProgress : Std.HashSet String) : Lis
   else []
 
 def Function.summary (f : Function) (types : List LinearType := [])
-    (linkedProgress : Std.HashSet String := {}) : String :=
+    (linkedProgress : Std.HashSet String := {}) (aliases : Std.HashSet String := {}) : String :=
   let names := f.decl.params
   let params := f.input.name :: names.map ("word " ++ ·)
   let flow := f.flow
@@ -318,6 +318,6 @@ def Function.summary (f : Function) (types : List LinearType := [])
     publicRows types f.output "on" flow.toTag names ++ f.certificates.map (proofRow names) ++
     f.measures.map (·.pretty f.output.name) ++
     f.conditions.map (conditionRow names f.output.name) ++
-    f.budgets.map (budgetRow names f.output.name) ++ published ++ dependencies f.decl linkedProgress ++ storage)
+    f.budgets.map (budgetRow names f.output.name) ++ published ++ dependencies f.decl linkedProgress aliases ++ storage)
 
 end V.Linear

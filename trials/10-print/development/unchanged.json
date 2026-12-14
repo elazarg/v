@@ -1145,7 +1145,14 @@
       "  on Decision.NoPermit grant at_most 280*capacity + 200 extra_cells at_most capacity frames 4 net_debit at_most 280*capacity + 200 growth at_most capacity",
       "  on Decision.Accepted grant at_most 280*capacity + 200 extra_cells at_most capacity frames 4 net_debit at_most 280*capacity + 200 growth at_most capacity",
       "  all inputs grant at_most 280*capacity + 200 extra_cells at_most capacity frames 4 verified grant <= 300*capacity + 512, extra_cells <= 4*capacity + 4, frames <= 6",
-      "  verified progress with 0 free_cells"
+      "  verified progress with 0 free_cells",
+      "  uses contract stage",
+      "  uses linked printDifference",
+      "  uses linked printRemovePrefix",
+      "  uses linked printHeartbeat",
+      "  uses linked printPaused",
+      "  uses linked printQueueId",
+      "  uses linked printSpendPermit"
     ]
   },
   "B": {
@@ -2294,7 +2301,14 @@
       "  on Decision.NoPermit grant at_most 280*capacity + 200 extra_cells at_most capacity frames 4 net_debit at_most 280*capacity + 200 growth at_most capacity",
       "  on Decision.Accepted grant at_most 280*capacity + 200 extra_cells at_most capacity frames 4 net_debit at_most 280*capacity + 200 growth at_most capacity",
       "  all inputs grant at_most 280*capacity + 200 extra_cells at_most capacity frames 4 verified grant <= 300*capacity + 512, extra_cells <= 4*capacity + 4, frames <= 6",
-      "  verified progress with 0 free_cells"
+      "  verified progress with 0 free_cells",
+      "  uses contract stage",
+      "  uses linked printDifference",
+      "  uses linked printRemovePrefix",
+      "  uses linked printHeartbeat",
+      "  uses linked printPaused",
+      "  uses linked printQueueId",
+      "  uses linked printSpendPermit"
     ]
   }
 }
