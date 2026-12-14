@@ -28,16 +28,30 @@ def check(cli, folder):
     error = invoke(cli, 'check', codec, accept=False)
     require('at n=0, estimate 1 exceeds limit 0' in error, error)
 
-    # These excerpts define client functions. Supply only their documented imports.
+    # The README adapter includes its imports and public surface. Check
+    # the shorter excerpt in the reference against that same source.
+    surface, walk, helper = snippets('docs/Language.md')
+    require(booking.startswith(surface), surface)
     submit, = snippets('examples/README.md')
-    for name, body in (('booking', booking), ('ingest', submit)):
+    for name, body in (('booking', booking), ('ingest', 'use "ingest.vlib";\n' + submit)):
         shutil.copy(LIBRARY / f'{name}.vlib', folder)
         adapter = folder / 'adapter.vlib'
-        adapter.write_text(f'use "{name}.vlib";\n' + body)
+        adapter.write_text(body)
         checked = invoke(cli, 'check', adapter)
         require('uses contract' in checked and 'progress from linked' not in checked, checked)
 
-    helper, = snippets('docs/Language.md')
+    source.write_text("pool steps 500 cells 7 slots 0 frames 1 {\n" + walk + """
+  draw 500;
+  array links;
+  push links 1; push links 0; push links 2;
+  call reachesRoot(links, 0);
+  call reachesRoot(links, 2);
+  call reachesRoot(links, 3);
+  drop links;
+}""")
+    trace = invoke(cli, 'trace', source)
+    require(re.findall(r'result=(\d+)', trace) == ['0', '1', '0'], trace)
+
     lib = folder / 'append.vlib'
     lib.write_text(helper)
     source.write_text("""pool steps 64 cells 2 slots 0 frames 3 {

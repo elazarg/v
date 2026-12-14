@@ -79,7 +79,7 @@ private def compileBody (f : ArrayFn) (item : String) (r : Bool) :
   | .tryCall .. :: _ | .call .. :: _ | .forward .. :: _ => .error "cannot reborrow an array while an element is live"
   | .partition .. :: _ => .error "cannot search while an array element is live"
   | .atIndex .. :: _ => .error "cannot check an index while an array element is live"
-  | .ascend .. :: _ | .descend .. :: _ | .prefixes .. :: _
+  | .bounded .. :: _ | .ascend .. :: _ | .descend .. :: _ | .prefixes .. :: _
   | .indexed .. :: _ | .each .. :: _ | .drain .. :: _ => .error "nested array loops are not allowed"
   | .reserve _ :: _ | .push .. :: _ =>
     .error "cannot reserve or push while borrowing an array element"
@@ -127,13 +127,16 @@ private def compileTail (rule : LoopRule) (fs : Table) (f : ArrayFn) (room r : B
     let edit ← compileIndexed f cursor 1 (by decide) body
     let callee ← fixedHelper fs name false
     return .prefixes edit callee fs.dispatch (← compileTail rule fs f room r rest)
+  | .bounded limit body :: rest => do
+    let (visits, path) ← compileRepeat f limit body
+    return .bounded visits path (← compileTail rule fs f room r rest)
   | .ascend cursor array body :: rest => do
     checkArray f array
-    let walk ← compileAscent f cursor body
+    let walk ← compileWalk .up f cursor body
     return .ascend walk (← compileTail rule fs f room r rest)
   | .descend cursor array body :: rest => do
     checkArray f array
-    let walk ← compileDescent f cursor body
+    let walk ← compileWalk .down f cursor body
     return .descend walk (← compileTail rule fs f room r rest)
   | .atIndex cursor array offset hit miss :: rest => do
     checkArray f array

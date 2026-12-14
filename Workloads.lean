@@ -16,7 +16,7 @@ private def required : List String :=
   variants% V.Delivery ++
   variants% V.Stmt ++ variants% V.Count ++ variants% V.Expr ++ variants% V.Cmp ++
   variants% V.Bin ++ variants% V.Driver ++ variants% V.ArrayStmt ++
-  variants% V.IndexExpr ++ variants% V.IndexStmt ++ variants% V.DescentStmt ++
+  variants% V.IndexExpr ++ variants% V.IndexStmt ++ variants% V.PathStmt ++ variants% V.RepeatBound ++
   variants% V.MeasureSource ++ ["reserved measure", "spare measure"] ++
   variants% V.OwnShape ++ variants% V.OwnStmt ++ variants% V.OwnArg ++ variants% V.TrimEnd ++
   ["contract call", "progress promise", "net debit cap", "growth cap", "limited element scan", "reverse element scan", "focused word loan", "opaque linear type", "public exits", "live owner argument", "fixed array loan", "growing array loan", "stream loan", "contract loan", "commit loan", "first owner", "second owner", "match first", "match second", "nested owner", "owner split", "owner caps", "conditional owner caps", "owner parameter equality", "frames", "spent", "array steps infer", "array steps at_most", "pool call fallback", "library import",
@@ -80,11 +80,11 @@ private def indexStmt (s : IndexStmt) : List String :=
     | .swap _ i _ j => indexExpr i ++ indexExpr j
     | .set _ value => expr value
 
-private def descentStmt (s : DescentStmt) : List String :=
-  (variants% V.DescentStmt)[s.ctorIdx]! :: match s with
-    | .step op rest => indexStmt op ++ descentStmt rest
-    | .branch test yes no => expr test ++ descentStmt yes ++ descentStmt no
-    | .probe _ index yes no => indexExpr index ++ descentStmt yes ++ descentStmt no
+private def pathStmt (probe : P → List String) (s : PathStmt P N) : List String :=
+  (variants% V.PathStmt)[s.ctorIdx]! :: match s with
+    | .step op rest => indexStmt op ++ pathStmt probe rest
+    | .branch test yes no => expr test ++ pathStmt probe yes ++ pathStmt probe no
+    | .probe _ index yes no => probe index ++ pathStmt probe yes ++ pathStmt probe no
     | .next _ | .stop => []
 
 private partial def arrayStmt (s : ArrayStmt) : List String :=
@@ -96,7 +96,9 @@ private partial def arrayStmt (s : ArrayStmt) : List String :=
     | .drain _ _ _ _ predicate _ body => expr predicate ++ body.flatMap arrayStmt
     | .indexed _ _ _ body | .prefixes _ _ body _ => body.flatMap indexStmt
     | .atIndex _ _ offset hit miss => expr offset ++ hit.flatMap indexStmt ++ miss.flatMap indexStmt
-    | .descend _ _ body | .ascend _ _ body => descentStmt body
+    | .bounded limit body =>
+      (variants% V.RepeatBound)[limit.ctorIdx]! :: pathStmt (fun p => expr p.1) body
+    | .descend _ _ body | .ascend _ _ body => pathStmt indexExpr body
     | .commit _ fields => fields.flatMap expr
     | .forward _ _ args => args.flatMap expr
     | .call _ _ args dest | .tryCall _ _ args dest =>

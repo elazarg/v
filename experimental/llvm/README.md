@@ -15,6 +15,10 @@ The two extra V steps per addition pay for the literal and operation. Reading
 claim about native instruction counts, cycles or elapsed time. A call from a
 pool still has separate invocation charges.
 
+The [control-flow experiment](#can-llvm-remove-a-guard) takes a second
+route through LLVM. It removes a redundant early return and checks which
+path saves a step.
+
 ## Replay
 
 From the repository root after `lake build`, with Python 3 and LLVM 21
@@ -126,8 +130,55 @@ excluding the cost of entering it and the rest of the program. These
 observations belong to these particular object files. No observation or
 report feeds the validator.
 
-A useful next experiment would remove an array bounds check using a
-source invariant. Preserve which exits are possible, who owns the array,
-and the work charged before each exit. Reconstruct a candidate whose
-effects V can check. Reject an optimization if the translation loses
-the facts needed for that check.
+## Can LLVM remove a guard?
+
+[`classify`](guard.vlib) tests the same word twice. The first guard
+returns 5 when `x == 4294967295`. The second would return 6 on the same
+condition, but reaching it already establishes that the test failed.
+Every other input returns `x`.
+
+The replay above includes this experiment. To inspect its files separately,
+run these commands from the root.
+
+```sh
+tmp=$(mktemp -d)
+lake env lean --run experimental/llvm/Guard.lean experimental/llvm/guard.vlib "$tmp/run"
+cat "$tmp/run/"*.ll "$tmp/run/optimized.vlib"
+.lake/build/bin/v check "$tmp/run/optimized.vlib"
+```
+
+[The driver](Guard.lean) emits two conditional branches and three returns.
+Each LLVM `i64` carries a word in its low half and a return-site tag in its
+high half. The fallback uses 0, the first guard uses 1 and the unreachable
+guard uses 2. This makes the exits distinguishable even if all three return
+the same word. `opt-21 -S -passes=simplifycfg` produces a single comparison,
+a zero extension and a select. The driver decodes this exact shape, checks
+the predicate, tag and result, then gives V a single early return followed
+by the original fallback.
+
+V rejects the original three-step promise. The baseline uses `steps infer`
+so that both programs can run. Work and refunds below cover the function
+body only.
+
+| Input | Result | Original work / refund | Replacement work / refund |
+| --- | --- | --- | --- |
+| 4294967295 | 5 | 3 / 1 | 3 / 0 |
+| Any other word | x | 4 / 0 | 3 / 0 |
+
+`lower` proves that the two guards reconstruct the parsed V body.
+`validate` proves the reconstructed candidate has the expected V syntax
+and the two packed results agree for every input. `Guards.receipt` derives
+the path costs using V's `Tail.guardEq`. For the declarations in this
+example, `compiled_receipt` additionally checks the actual `Borrow.compile`
+and `Program.run` results for every input, borrowed buffer and amount of
+spare space. Both runs return successfully with the original buffer and
+zero scratch. Their reservations and refunds can differ.
+
+[The tests](guard.py) run both paths through V pools, inspect a borrowed
+word after each call and sample both native kernels. A second case sets
+the key to 5, so returning `x` unconditionally would pass a value-only test.
+Negative controls change the predicate, returned value, tag, extension
+flags, reachability of the second guard and budget. The LLVM text and ABI
+remain outside the Lean proof. This case has no array accesses, allocation
+or failure exits. A bounds check would need additional evidence about
+memory and the consequences of a failed check.

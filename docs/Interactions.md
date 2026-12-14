@@ -75,6 +75,12 @@ Try `lake exe v explore examples/library/heartbeat-policy.v --draw 356,357`. Thi
 
 The public flag makes this factoring possible. A guard that depends on private state stays inside the helper. V reports that the write may be skipped and disallows borrowing that helper as a guaranteed commit.
 
+## Who chooses the next position?
+
+A standalone `if index` and a probe inside `repeat` share the [word address check](../V/IndexGuard.lean). The standalone arms are straight-line blocks. A visit can nest more tests while retaining earlier addresses from the current path. All addresses expire on `next;` or `break;`. The edit survives even when the last visit uses `next;`.
+
+[PathRules](../V/IndexChecker.lean) separates address and advancement evidence from the common [branch and cost rules](../V/IndexPath.lean). A tree walk requires a natural successor that shrinks the remaining search space. This proves completion. A bounded visit may follow an arbitrary word, even one that points back to itself. The count bounds the work. [Path compression](../examples/library/links.vlib) handles a cycle by exhausting its read pass and skipping the write pass.
+
 ## Following a refusal across calls
 
 The [ingestion example](../examples/library/ingest.v) starts with a full two-word log, a pending packet ID and a decode buffer. Seven of nine cells are occupied. Growing the log needs a four-cell replacement, so the first attempt fails. The log and pending ID survive. Releasing the decode buffer frees two cells. The retry succeeds, appends the sample once and removes the pending ID.

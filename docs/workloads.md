@@ -312,6 +312,9 @@ The spare-slot workload checks single-array pool quotes at full and spare capaci
 | Borrowing from owned functions and reusing refunds | [Stereo codec](../examples/library/stereo-codec.v), [Relay](../examples/library/relay.v), [Compact recording](../examples/library/log-policy.v) |
 | Pass expressions to both kinds of call and check a wrapping sum | [Page checksum](../examples/library/checksum.v) |
 | Pad a frame through a published append contract | [Computed width](../examples/library/operands.v) |
+| Compress parent links only after finding a root | [Two bounded passes](../examples/library/links.v), [Cycle and missing-link tests](../tests/bounded.py) |
+| Compare adjacent words in a bitonic prefix | [Peak search](../examples/library/peak.v) |
+| Bracket a sorted key exponentially and refine it by bisection | [Galloping search](../examples/library/gallop.v), [Two visit limits](../tests/gallop.py) |
 | Log packet gaps across a sequence wrap and handle a full pool | [Packet gaps](../examples/library/packet-gaps.v) |
 | Replace the oldest reading with no free space | [Rolling window](../examples/library/rolling.v) |
 | Reject a suffix and replace it in a full pool | [Rollback](../examples/library/rollback.v) |

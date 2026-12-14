@@ -500,6 +500,7 @@ Declare array functions in a library or inside the pool before its operations. A
 | `for i in 0 .. len(a) / 2 { ... }` | Visit indices below half the length. Omit the divisor to visit all indices. Pay 3 once, then the body cost plus 2 per visit. [Address rules](Resources.md#walking-an-array-by-index) |
 | `load a[i] into x;` or `store a[i] x;` | Inside an indexed loop, pay one per address expression node and one for access. A store also pays for its word expression. |
 | `swap a[2*i] a[2*i+1];` | Exchange two initialized words in an indexed loop. Pay for both addresses plus four steps. |
+| `repeat len(a) { ... }` | Choose positions with checked word probes. Stop with `break;` or spend another available visit with `next;`. A literal or `bits(len(a))` can also bound visits. [Charges and exhaustion](Resources.md#bounded-visits) |
 | `descend i in a { ... }` | Start at the root if present. Pay 2 plus at most `bits(n)` visits. Each path ends in `break;` or `next child;`. |
 | `if index child = 2*i + 1 { ... } else { ... }` | Inside a descent, pay for the address, one test and the chosen arm. Only the first arm can use the new index. |
 | `ascend i in a { ... }` | Start at the last initialized word. A successful parent test at least halves the one-based position. |
@@ -613,6 +614,7 @@ wordref     ::= name ("." name)?
 child       ::= "call" name "(" name ("," wordexpr)* ")"
 emit        ::= "emit" name wordexpr ";"
 arraystmt   ::= "try" "reserve" name "else" "return" ";"
+              | "repeat" visitlimit visitblock
               | "partition" name "in" name "while" wordexpr "into" wordref ";"
               | "if" "index" name "=" wordexpr "in" name "{" slotstmt* "}" "else" "{" assign* "}"
               | "try" child ("into" wordref)? "else" "return" ";"
@@ -624,6 +626,9 @@ arraystmt   ::= "try" "reserve" name "else" "return" ";"
               | "set" wordref "=" wordexpr ";" | emit
               | child ("into" wordref)? ";" | "return" child ";"
               | "push" name wordref ";" | "return" wordexpr? ";"
+visitlimit  ::= natural | "len" "(" name ")" | "bits" "(" "len" "(" name ")" ")"
+visitblock  ::= "{" slotstmt* ("break" ";" | "next" ";"
+              | "if" (wordexpr | "index" name "=" wordexpr "in" name) visitblock "else" visitblock) "}"
 assign      ::= "set" wordref "=" wordexpr ";"
 slot        ::= name "[" name "]"
 slotstmt    ::= assign | "load" slot "into" wordref ";" | "store" slot wordexpr ";"
@@ -904,7 +909,7 @@ For each owning function, [the compiler proves](Modularity.md#what-the-compiler-
 - [V/Local.lean](../V/Local.lean) accounts for private words and [V/Continuation.lean](../V/Continuation.lean) prices work after a growing child.
 - [V/Partition.lean](../V/Partition.lean) proves the binary search invariant and probe bound.
 - [V/IndexProof.lean](../V/IndexProof.lean) checks addresses. [V/IndexLoop.lean](../V/IndexLoop.lean) proves indexed loop costs and [V/ReverseProof.lean](../V/ReverseProof.lean) proves the result of reversal.
-- [V/Descent.lean](../V/Descent.lean) bounds path length. [V/DescentPath.lean](../V/DescentPath.lean) checks branch costs and [V/IndexChecker.lean](../V/IndexChecker.lean) scopes successor indices.
+- [V/Traversal.lean](../V/Traversal.lean) bounds work for explicit visit limits and proves completion under a halving measure. [V/Descent.lean](../V/Descent.lean) bounds path length. [V/IndexPath.lean](../V/IndexPath.lean) checks branch costs and [V/IndexChecker.lean](../V/IndexChecker.lean) scopes successor indices.
 - [V/Reservation.lean](../V/Reservation.lean) proves concrete length quotes. [V/VisitSum.lean](../V/VisitSum.lean) proves closed forms for affine and logarithmic costs.
 - [V/Batch.lean](../V/Batch.lean) checks repeated helper calls with one capacity reservation for the entire input. [V/BatchFinish.lean](../V/BatchFinish.lean) composes the final pass and [V/SelectionBound.lean](../V/SelectionBound.lean) bounds capped selection work.
 - [V/Visit.lean](../V/Visit.lean) proves that a prepared visit agrees with a standalone helper call.
