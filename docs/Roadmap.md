@@ -61,7 +61,8 @@ Keep the first tour focused on library code. Register programs, terminals, sched
 | 28. Pass computed words across boundaries | Complete for calls, loans and owning edits | [Frame padding](../examples/library/operands.vlib) matches the explicit-local proof on success and refusal. The [page checksum](../examples/library/checksum.v) passes expressions to both kinds of call from a pool. |
 | 29. Make the module boundary explicit | Complete for explicit export lists | Use the [two ticket representations](../experimental/modularity/README.md). Keep one client source and published interface. Make a helper private without changing the proof, exporting the helper transitively or colliding with a client name. Preserve existing imports and reject attempts to leak a private payload. |
 | 30. Test a user-defined bounded traversal | Complete for explicit visit limits | [Path compression, peak search and galloping search](#milestone-30-results) use the same scoped positions and pricing rules. Tree walks retain their completion proof. |
-| 31. Rejoin checked paths | Next | Write the common tail of a visit once after a word or index test. Keep outer addresses in scope and reject escaping inner ones. Check the price and behavior against the expanded program, including early exits. |
+| 31. Rejoin checked paths | Complete for checked blocks and visits | [Sample drops and sorting](#milestone-31-results) exercise shared edits and nested positions. Expanded and factored traversals have identical charges and access traces. |
+| 32. Let the same word test guard an edit in either order | Next | Check the same data transformation with the word test outside and inside an index test. Preserve the actual evaluation order, prove the price of each path and keep existing early returns and allocation rules intact. |
 
 Advance by demonstrated capability. If an experiment exposes a more basic obstruction, record the failing case and change the next milestone explicitly. Replays of known tasks remain development evidence.
 
@@ -229,9 +230,17 @@ The [bounded visit](Language.md#bounded-visits) lets a library pick its next pos
 
 [The shared interpreter](../V/Traversal.lean) separates the work bound from a proof that the algorithm finishes. Authors of bounded visits must handle exhaustion. [Tree walks](../experimental/traversal/README.md) additionally prove a halving measure and agreement with their earlier implementation. The three libraries are development examples. Their functional tests are separate from V's resource proofs.
 
-**Next in the core.** In the bisection pass, every update currently ends with its own `next;`. Longer common tails would be duplicated too. Allow branches to rejoin with the original address scope. Charge the suffix once on a path that reaches it and skip it after `break;` or `next;`. Exercise this with nested checks and a shared edit, and compare the expanded and factored versions.
+**Parallel experiment.** [LLVM guard elimination](../experimental/llvm/README.md) brings a four-step body under a three-step promise. Both paths return successfully.
 
-**Parallel experiment.** [LLVM guard elimination](../experimental/llvm/README.md) now brings a four-step body under a three-step promise. Both paths return successfully. A future memory example needs evidence about the accessed locations and what happens on failure. Keep compilation separate from core acceptance.
+## Milestone 31 results
+
+A word or position check inside a [checked block](Language.md#checked-blocks) can now share the following statements. The [path proof](../V/IndexPath.lean) shows that either arm can edit the state before the tail runs in its original address scope. A visit that takes `next;` or `break;` skips the tail. [Tests](../tests/join.py) compare charges and accesses with fully expanded source for all three traversal forms. [Galloping search](../examples/library/gallop.vlib) now shares its upper-bound update between an absent midpoint and a successful comparison.
+
+The old standalone index interpreter has been replaced by the same checked paths, with a free exit. A [three-word sorting network](../examples/library/network.vlib) now uses two checked positions without a loop. [Tests](../tests/checked_index.py) cover short arrays, duplicates, maximal words and an untouched suffix. The network reserves 75 steps and takes two frames.
+
+**Next in the core.** Inside an index check, a word condition can guard an edit. At the outer level of a single-array function the same word condition still has restricted forms. Allow a cheap filter to skip an address check entirely. Compare both orders on missing positions and disabled edits. Preserve the difference in charges, including paths that return early. Keep growing calls and element loans subject to their current checks.
+
+**Parallel experiment.** [LLVM load reuse](../experimental/llvm/README.md#can-llvm-reuse-a-checked-load) reduces work on a hit from 13 to 11. A miss still costs four. The proof covers the compiled V pair. The decoder accepts one exact LLVM result. A meaningful next test would distinguish a safe repeated read from an intervening write through a potentially equal address.
 
 ## Generalization
 
