@@ -4,6 +4,18 @@ import V.LinearDistribute
 namespace V.Linear.Code
 open Owned
 
+/-- Resolve a dotted array path once for both loan forms. Each lift
+    preserves the untouched sibling and charges a projection step.
+    Only fallible calls need to distribute that sibling over exits. -/
+def focusArray {F : Port → Type} (leaf : F .array)
+    (left : ∀ x y, F x → F (.pair x y)) (right : ∀ x y, F y → F (.pair x y)) :
+    List Bool → (a : Port) → Except String (F a)
+  | [], .array => .ok leaf
+  | [], p => .error s!"expected 'array', found '{p.name}'"
+  | false :: path, .pair x y => left x y <$> focusArray leaf left right path x
+  | true :: path, .pair x y => right x y <$> focusArray leaf left right path y
+  | _ :: _, _ => .error "first and second require a pair of owners"
+
 /-- A frame-local value beside an owner. It has no independent footprint
     and cannot escape into the public ownership language. -/
 structure Delivered (A R : Type) where

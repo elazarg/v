@@ -12,6 +12,18 @@ structure Elaborated (k : Nat) (a b : Port) where
   ready : code.Ready requiredSpace
 
 namespace Elaborated
+
+def arguments (name : String) (arity : Nat) (args : List α) :
+    Except String (Vector α arity) := do
+  if h : args.toArray.size = arity then return ⟨args.toArray, h⟩
+  else throw s!"'{name}' expects {arity} word arguments, got {args.length}"
+
+def expect (actual expected : Port) : Except String (PLift (actual = expected)) :=
+  if h : actual = expected then .ok ⟨h⟩
+  else .error s!"expected '{expected.name}', found '{actual.name}'"
+
+abbrev Result (k : Nat) (a : Port) := (b : Port) × Elaborated k a b
+
 open Code
 variable {k j : Nat} {a b c d x y : Port}
 

@@ -227,6 +227,17 @@ def check_journal(cli, path):
             check = [(-sum(log)) % (1 << 32)] if indexed else []
             check_array(lines, 'drop index ', check, len(check))
             total(lines, work=work - saving, free=47 - work + saving)
+
+            # The example consumes all three exits identically. Give just the
+            # expected exit a visible effect to detect a mislabeled payload.
+            tag = 'Full' if cells == 5 else ('Indexed' if indexed else 'Unindexed')
+            probe = source.replace('draw 47;', 'draw 48;').replace('steps 47 ', 'steps 48 ')
+            probe = probe.replace(f'{tag} {{}}', f'{tag} {{ reorder (a, b) to (b, a); }}')
+            path.write_text(probe)
+            swapped = invoke(cli, 'trace', path, '--cells', str(cells)).splitlines()
+            check_array(swapped, 'drop log ', check, len(check))
+            check_array(swapped, 'drop index ', log, len(log))
+            total(swapped, work=work - saving + 1, free=47 - work + saving)
     require(summaries[0] == summaries[1], summaries)
 
 
@@ -242,7 +253,9 @@ def check_diagnostics(cli, path):
          "expected '(cell, array)', found 'array'"),
         ('array', 'borrow addAndRead(sample) then word x {} else { save x; };', "unknown word 'x'"),
         ('array', 'borrow appendReading() then word x {} else {};', 'expects 1 word arguments, got 0'),
-        ('array', 'borrow stamp(sample) then word x {} else {};', 'does not return a word'),
+        # Reject the call before checking code that depends on an invalid binding.
+        ('array', 'borrow stamp(sample) then word x { save missing; } else {};', 'does not return a word'),
+        ('array', 'borrow appendReading(sample) into x; save missing;', "use 'then word'"),
         ('array', 'borrow appendReading(sample) then word x {};', "expected 'else'"),
         ('array', 'borrow appendReading(sample) then word x {} else {}', "expected ';'"),
         ('array', 'borrow appendReading(sample) into x;', 'may grow'),

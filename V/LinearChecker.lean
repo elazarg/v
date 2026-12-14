@@ -1,18 +1,12 @@
 import V.LinearTypes
-import V.LinearElaboration
-import V.LinearDeliveryFocus
+import V.LinearLoanElaboration
 import V.LinearDistribute
 import V.LinearReorder
 import V.LinearCount
-import V.LoanPrice
 
 namespace V.Linear
 open V.Linear.Code (Responsive Ready)
-
-private def arguments (name : String) (arity : Nat) (args : List α) :
-    Except String (Vector α arity) := do
-  if h : args.toArray.size = arity then return ⟨args.toArray, h⟩
-  else throw s!"'{name}' expects {arity} word arguments, got {args.length}"
+open Elaborated (arguments expect Result)
 
 private def target (fs : List Function) (name : String) : Except String Function := do
   let some f := fs.find? (·.decl.name == name) | throw s!"unknown ownership function '{name}'"
@@ -22,10 +16,6 @@ def resolve (fs : List Function) (name : String) (args : List Nat) :
     Except String ((f : Function) × Vector Word f.decl.params.length) := do
   let f ← target fs name
   return ⟨f, ← arguments name f.decl.params.length (← args.mapM Operand.literal)⟩
-
-private def expect (actual expected : Port) : Except String (PLift (actual = expected)) :=
-  if h : actual = expected then .ok ⟨h⟩
-  else .error s!"expected '{expected.name}', found '{actual.name}'"
 
 private def inject (k : Nat) (a : Port) (tag : String) : (p : Port) → Except String (Elaborated k a p)
   | .choice _ label b rest => do
@@ -58,8 +48,6 @@ private def dispatch (arms : List (Arm k)) (out : Port) :
   | .void => .ok (.proved Responsive.absurd)
   | _ => .error "expected a sum type"
 
-private abbrev Result (k : Nat) (a : Port) := (b : Port) × Elaborated k a b
-
 /-- A side match distributes the sibling into every arm. The selected
     type still controls visibility, even under several layers of pairs. -/
 private def prepareMatch (ts : TypeEnv) (origin : String) (k : Nat) (a : Port)
@@ -77,95 +65,6 @@ private def prepareMatch (ts : TypeEnv) (origin : String) (k : Nat) (a : Port)
     let step ← Code.distributeSecond (k := k) right left
     return ⟨right.distribute left true, h.symm ▸ .ofTotal step⟩
   | some _, _ => throw "a side match requires a pair of owners"
-
-private def loanOperands (params : List String) (name : String) (args : List OwnArg)
-    (arity : Nat) : Except String (Vector (Operand params.length) arity) := do
-  arguments name arity (← args.mapM (Operand.compile params))
-
-private def priceLoan (k : Nat) (name : String) (c : Cost) :=
-  (loanPrice k c).mapError fun msg => s!"borrowing '{name}': {msg}"
-
-/-- Symbolic flow carries a single debit expression. Prefer the estimate
-    with less dependence on the array length. Concrete gates can use both. -/
-private def priceFixed (name : String) (p : Borrow.Tail j false r) (args : Vector (Operand k) j) :
-    Except String {cost : Time k // ∀ n xs, p.quote n (args.map (Operand.read xs)) ≤ cost.eval n xs} := do
-  let ⟨general, paid⟩ ← priceLoan k name p.bound
-  match h : p.wordBound with
-  | none => pure ()
-  | some candidate =>
-    let other := candidate.val.pass args
-    if other.linear.cap < general.linear.cap then
-      return ⟨other, fun n xs => by
-        simp only [other, Time.eval_pass, Borrow.Tail.quote]
-        rw [h]
-        exact Nat.min_le_right _ _⟩
-  return ⟨general, fun n xs => Nat.le_trans (p.quote_le n _) (paid n xs)⟩
-
-/-- Array bodies are linked first. This one-way dependency lets a loan
-    call a local helper without allowing a callback into an owned context. -/
-private def loan (arrays : Borrow.Table) (a : Port) (params : List String) (name : String)
-    (args : List OwnArg) : Except String (Result params.length a) := do
-  let operands := loanOperands params name args
-  let priceFor := priceLoan params.length name
-  if let some g := arrays.functions.find? (·.decl.name == name) then
-    let ⟨eq⟩ ← expect a .array
-    let words ← operands g.decl.params.length
-    match g.impl with
-    | .fixed p =>
-      let ⟨price, sound⟩ ← priceFixed name p words
-      return ⟨.array, eq.symm ▸ .proved (Responsive.borrowFixed p words price sound)⟩
-    | .growing p =>
-      let ⟨price, sound⟩ ← priceFor p.bound
-      return ⟨arrayLoanResult, eq.symm ▸ .proved (Responsive.borrowGrowing p words price sound)⟩
-  let some g := arrays.streams.find? (·.decl.name == name)
-    | throw s!"unknown array function '{name}'"
-  if let some cert := g.commit then
-    unless g.decl.inputs.length == 2 do throw s!"commit '{name}' requires two readers"
-    let ⟨eq⟩ ← expect a reportInput
-    let words ← operands g.decl.params.length
-    let ⟨price, sound⟩ ← priceFor g.bound
-    return ⟨commitResult, eq.symm ▸ .proved (Responsive.borrowCommit g cert words price sound)⟩
-  unless g.decl.inputs.length == 1 do
-    throw s!"borrowing '{name}' requires one shared input or an unguarded two-reader cursor ending in commit"
-  let ⟨eq⟩ ← expect a (.pair .array .array)
-  let words ← operands g.decl.params.length
-  let checked : { cert // g.admission = some cert } ← match h : g.admission with
-    | some cert => pure ⟨cert, h⟩
-    | none => throw s!"borrowing '{name}' requires a single preallocation before edits"
-  if form : g.markers = 0 ∧ g.emits = [1] then
-    let ⟨price, sound⟩ ← priceFor g.bound
-    let ok := Responsive.borrowStream g checked.val checked.property form.1 form.2 words price sound
-    return ⟨loanResult, eq.symm ▸ .proved ok⟩
-  throw s!"borrowing '{name}' requires at most one new word per input and no extra output"
-
-/-- A fixed loan has only a success continuation. A growing loan needs
-    both. In either case the success arm receives exactly one local word
-    after the complete ownership context has been restored. -/
-private def wordLoan {a b : Port} (arrays : Borrow.Table) (params : List String)
-    (path : List Bool) (name : String) (args : List OwnArg)
-    (yes : Elaborated (params.length+1) a b) (no : Option (Elaborated params.length a b)) :
-    Except String (Elaborated params.length a b) := do
-  let some g := arrays.functions.find? (·.decl.name == name) | do
-    if arrays.streams.any (·.decl.name == name) then
-      throw s!"'{name}' is a stream helper and cannot return a word"
-    throw s!"unknown array function '{name}'"
-  let helper : Borrow.Routine g.decl.params.length true ←
-    if returns : g.decl.returnsWord = true then pure (returns ▸ g.impl)
-    else throw s!"'{name}' does not return a word"
-  let words ← loanOperands params name args g.decl.params.length
-  match helper with
-  | .fixed p =>
-    let ⟨price, sound⟩ ← priceFixed name p words
-    let ⟨_, ready⟩ ← Code.deliverFixed path a p words price sound
-    return ⟨_, _, (Ready.ofResponsive ready).seq yes.ready.receive⟩
-  | .growing p =>
-    let some no := no
-      | throw s!"'{name}' may grow, use 'then word' with an 'else' block to handle refusal"
-    let ⟨price, sound⟩ ← priceLoan params.length name p.bound
-    let ⟨_, ready⟩ ← Code.focusDelivery (Code.deliverWord p words price sound)
-      (Code.deliverWord_responsive p words price sound) path a
-    let handlers := (yes.ready.receive.branch (no.ready.branch (.ofResponsive Responsive.absurd))).charge 0
-    return ⟨_, _, (Ready.ofResponsive ready).seq handlers⟩
 
 private def checkLocalWord (params : List String) (name : String) : Except String Unit := do
   if params.contains name then throw s!"duplicate word '{name}'"
@@ -275,17 +174,19 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Funct
     | .reorder source target => do
       let ⟨out, code⟩ ← Code.reorder f.params.length a source target
       finish ⟨out, (Elaborated.ofTotal code).charge 0⟩
-    | .borrow name args => loan arrays a f.params name args >>= finish
+    | .borrow name args => Elaborated.loan arrays a f.params name args >>= finish
     | .borrowInto path name args dest => do
       checkLocalWord f.params dest
+      let bindLoan ← Elaborated.wordLoan arrays a f.params path name args false
       let ⟨b, code⟩ ← compileBlock arrays ts fs (f.bind dest true) a tail
-      return ⟨b, ← wordLoan arrays f.params path name args code none⟩
+      return ⟨b, bindLoan b code ()⟩
     | .borrowThen path name args dest yes no => do
       checkLocalWord f.params dest
+      let bindLoan ← Elaborated.wordLoan arrays a f.params path name args true
       let ⟨b, accepted⟩ ← compileBlock arrays ts fs (f.bind dest true) a yes
       let ⟨c, refused⟩ ← compileBlock arrays ts fs f a no
       let ⟨eq⟩ ← expect c b
-      finish ⟨b, ← wordLoan arrays f.params path name args accepted (some (eq ▸ refused))⟩
+      finish ⟨b, bindLoan b accepted (eq ▸ refused)⟩
     | .call mode name args => do
       let g ← target fs name
       let ⟨eq⟩ ← expect a g.input

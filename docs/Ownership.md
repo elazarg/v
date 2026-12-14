@@ -105,7 +105,7 @@ prove { extra_cells <= 0, frames <= 2; } {
 
 The helper sees one mutable array. The [framing rule](../V/LinearPair.lean) restores each pair with its sibling intact before binding the scalar in the caller's block. Every projection costs one step, including each part of a nested path such as `first.second`. No allocation, second evaluation or additional frame is needed for the path. A path traverses visible products only. A match must expose a wrapped payload first.
 
-Without `into`, the dotted form expands to ordinary focus blocks. With `into`, [the same framing operation](../V/LinearLoan.lean) carries the word out of the selected component. This is why `first { borrow latestReading(fallback) into value; }` still scopes the word to that inner block. The [tests](../tests/loan_results.py) also use a mutating helper and check both the changed leaf and its untouched sibling.
+When the caller discards the result, the dotted form expands to ordinary focus blocks. With `into`, [the same framing operation](../V/LinearLoan.lean) carries the word out of the selected component. This is why `first { borrow latestReading(fallback) into value; }` still scopes the word to that inner block. The [tests](../tests/loan_results.py) also use a mutating helper and check both the changed leaf and its untouched sibling.
 
 ### Growing array loans
 

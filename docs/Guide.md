@@ -894,7 +894,7 @@ For each owning function, [the compiler proves](Modularity.md#what-the-compiler-
 - [V/Sharing.lean](../V/Sharing.lean) prices candidate lowerings using shared source proofs and cached target summaries.
 - [V/Examples.lean](../V/Examples.lean) provides a worked Hoare proof and a backend with different primitive costs.
 - [V/PoolSyntax.lean](../V/PoolSyntax.lean) defines the pool commands. [V/Pool.lean](../V/Pool.lean) checks and traces pool ledgers.
-- [V/LinearTypes.lean](../V/LinearTypes.lean) resolves names, private constructors and measure projections. [V/LinearChecker.lean](../V/LinearChecker.lean) elaborates owned calls and matches. [V/Linear.lean](../V/Linear.lean) certifies their [flow summaries](../V/LinearFlow.lean) and [V/LinearTransfer.lean](../V/LinearTransfer.lean) integrates them with the pool.
+- [V/LinearTypes.lean](../V/LinearTypes.lean) resolves names, private constructors and measure projections. [V/LinearChecker.lean](../V/LinearChecker.lean) elaborates owned calls and matches. [V/LinearLoanElaboration.lean](../V/LinearLoanElaboration.lean) checks helper calls and prepares the branches that receive their results. [V/Linear.lean](../V/Linear.lean) certifies their [flow summaries](../V/LinearFlow.lean) and [V/LinearTransfer.lean](../V/LinearTransfer.lean) integrates them with the pool.
 - [V/Transfer.lean](../V/Transfer.lean) quotes operations and accounts for their resource transfers.
 - [V/Buffer.lean](../V/Buffer.lean) implements word arrays and proves limb arithmetic and resize accounting properties.
 - [V/Library.lean](../V/Library.lean) resolves relative library imports and checks dependency visibility.

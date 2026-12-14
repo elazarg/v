@@ -65,17 +65,13 @@ private def restoreSecond :
 /-- Charge each projection before entering the selected array. Restore
     every sibling inside the live outcome before the continuation runs. -/
 def focusDelivery (f : Code k Port.array.El (Delivery Port.array.El R)) (h : f.Responsive) :
-    List Bool → (a : Port) → Except String {g : Code k a.El (Delivery a.El R) // g.Responsive}
-  | [], .array => .ok ⟨f, h⟩
-  | [], p => .error s!"expected 'array', found '{p.name}'"
-  | false :: path, .pair x y => do
-    let sub ← focusDelivery f h path x
-    let g := frameFirst (c := y) sub.val sub.property
-    return ⟨_, (g.property.seq restoreFirst.property).charge 0⟩
-  | true :: path, .pair x y => do
-    let sub ← focusDelivery f h path y
-    let g := frameSecond (c := x) sub.val sub.property
-    return ⟨_, (g.property.seq restoreSecond.property).charge 0⟩
-  | _ :: _, _ => .error "first and second require a pair of owners"
+    List Bool → (a : Port) → Except String {g : Code k a.El (Delivery a.El R) // g.Responsive} :=
+  focusArray (F := fun p => {g : Code k p.El (Delivery p.El R) // g.Responsive}) ⟨f, h⟩
+    (fun _ y sub =>
+      let g := frameFirst (c := y) sub.val sub.property
+      ⟨_, (g.property.seq restoreFirst.property).charge 0⟩)
+    (fun x _ sub =>
+      let g := frameSecond (c := x) sub.val sub.property
+      ⟨_, (g.property.seq restoreSecond.property).charge 0⟩)
 
 end V.Linear.Code

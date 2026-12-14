@@ -115,23 +115,14 @@ theorem Responsive.borrowFixed : (Code.borrowFixed p args price sound).Responsiv
 
 /-- A fixed helper has a single exit. Restore the siblings beside its
     scalar without introducing a match or a new allocation. -/
-private def focusLoan {R : Type} (loan : WithResult k .array .array R) (h : loan.Responsive) :
-    List Bool → (a : Port) → Except String {g : WithResult k a a R // g.Responsive}
-  | [], .array => .ok ⟨loan, h⟩
-  | [], a => .error s!"expected 'array', found '{a.name}'"
-  | false :: path, .pair x _ => do
-    let inner ← focusLoan loan h path x
-    return ⟨_, inner.property.first.step⟩
-  | true :: path, .pair _ y => do
-    let inner ← focusLoan loan h path y
-    return ⟨_, inner.property.second.step⟩
-  | _ :: _, _ => .error "first and second require a pair of owners"
-
 def deliverFixed (path : List Bool) (a : Port) (helper : Borrow.Tail j false true)
     (operands : Vector (Operand k) j) (cost : Time k)
     (covers : ∀ n env, helper.quote n (operands.map (Operand.read env)) ≤ cost.eval n env) :
     Except String {g : Code k a.El (Delivered a.El (Borrow.Result true)) // g.Responsive} := do
-  let loan ← focusLoan _ (fixedLoan_responsive helper operands cost covers) path a
+  let loan ← focusArray (F := fun p => {g : WithResult k p p (Borrow.Result true) // g.Responsive})
+    ⟨_, fixedLoan_responsive helper operands cost covers⟩
+    (fun _ _ sub => ⟨_, sub.property.first.step⟩)
+    (fun _ _ sub => ⟨_, sub.property.second.step⟩) path a
   return ⟨_, loan.property.deliver⟩
 
 end V.Linear.Code
