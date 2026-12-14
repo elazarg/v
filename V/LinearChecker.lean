@@ -1,3 +1,4 @@
+import V.LinearTypes
 import V.LinearElaboration
 import V.LinearDistribute
 import V.LinearReorder
@@ -6,79 +7,6 @@ import V.LoanPrice
 
 namespace V.Linear
 open V.Linear.Code (Responsive)
-
-private structure Types where
-  ports : List Port := primitives
-  decls : List LinearType := []
-
-private def Types.lookup (ts : Types) (name : String) : Except String Port :=
-  match ts.ports.find? (·.name == name) with
-  | some p => .ok p
-  | none => .error s!"unknown linear type '{name}'"
-
-private def Types.resolveShape (ts : Types) : OwnShape → Except String Port
-  | .name name => ts.lookup name
-  | .pair left right => return .pair (← ts.resolveShape left) (← ts.resolveShape right)
-
-private def Types.checkAccess (ts : Types) (origin name : String) (matching : Bool) :
-    Except String Unit := do
-  if let some d := ts.decls.find? (·.name == name) then
-    unless d.origin == origin || (matching && d.publicCases) do
-      throw s!"constructors of '{name}' are private to its defining module"
-
-private def component (root : Port) (path : List Bool) (what : String) : Except String Port := do
-  let mut owner := root
-  for right in path do
-    let .pair a b := owner | throw s!"{what} path requires a pair of owners"
-    owner := if right then b else a
-  return owner
-
-/-- A definition projects an existing resource from a private payload.
-    Validate every declaration even when no function mentions its name. -/
-private def checkMeasures (d : LinearType) (root : Port) : Except String Unit := do
-  if d.measures.isEmpty then return
-  unless (d.measures.map MeasureDecl.name).Nodup do
-    throw s!"duplicate measure in '{d.name}'"
-  unless (d.measures.map MeasureDecl.path).Nodup do
-    throw s!"duplicate measure projection in '{d.name}'"
-  let .choice _ _ payload .void := root
-    | throw "measures require a single private constructor"
-  if d.publicCases then throw "measures require a single private constructor"
-  for m in d.measures do
-    if m.name == "spare" then throw "'spare' is reserved for arrays"
-    let leaf ← component payload m.path "measure"
-    match m.source with
-    | "spare" => unless leaf = .array do throw "spare measure requires an array"
-    | "reserved" => unless leaf = .pending do throw "reserved measure requires a pending reservation"
-    | _ => throw s!"unknown measure source '{m.source}'"
-
-/-- Resolve only against the selected nominal type. No constructor or
-    payload path is available in a client clause. -/
-private def Types.projection (ts : Types) (root : Port) (fields : List Bool) (name : String) :
-    Except String MeasurePath := do
-  let owner ← component root fields (if name == "spare" then "spare" else "measure")
-  let path := fields.map MeasureStep.field
-  if name == "spare" then
-    unless owner = .array do throw "spare requires an array at the selected component"
-    return path
-  let some d := ts.decls.find? (·.name == owner.name)
-    | throw s!"'{owner.name}' has no measure '{name}'"
-  let some m := d.measures.find? (·.name == name)
-    | throw s!"'{owner.name}' has no measure '{name}'"
-  return path ++ [.unwrap] ++ m.path.map MeasureStep.field
-
-private def elaborateTypes (decls : List LinearType) : Except String Types := do
-  let mut ts : Types := {}
-  for d in decls do
-    if ts.ports.any (·.name == d.name) then throw s!"duplicate linear type '{d.name}'"
-    if d.cases.isEmpty then throw s!"linear type '{d.name}' has no constructors"
-    unless (d.cases.map Prod.fst).Nodup do throw s!"duplicate constructor in '{d.name}'"
-    let mut row := Port.void
-    for (tag, name) in d.cases.reverse do
-      row := .choice d.name tag (← ts.resolveShape name) row
-    checkMeasures d row
-    ts := ⟨row :: ts.ports, d :: ts.decls⟩
-  return ts
 
 private def arguments (name : String) (arity : Nat) (args : List α) :
     Except String (Vector α arity) := do
@@ -133,18 +61,18 @@ private abbrev Result (k : Nat) (a : Port) := (b : Port) × Elaborated k a b
 
 /-- A side match distributes the sibling into every arm. The selected
     type still controls visibility, even under several layers of pairs. -/
-private def prepareMatch (ts : Types) (origin : String) (k : Nat) (a : Port)
+private def prepareMatch (ts : TypeEnv) (origin : String) (k : Nat) (a : Port)
     (side : Option Bool) : Except String (Result k a) := do
   match side, h : a with
   | none, p =>
-    ts.checkAccess origin p.name true
+    ts.checkMatch origin p.name
     return ⟨p, h.symm ▸ (.proved Responsive.skip : Elaborated k p p)⟩
   | some false, .pair left right =>
-    ts.checkAccess origin left.name true
+    ts.checkMatch origin left.name
     let step ← Code.distributeFirst (k := k) left right
     return ⟨left.distribute right false, h.symm ▸ .ofTotal step⟩
   | some true, .pair left right =>
-    ts.checkAccess origin right.name true
+    ts.checkMatch origin right.name
     let step ← Code.distributeSecond (k := k) right left
     return ⟨right.distribute left true, h.symm ▸ .ofTotal step⟩
   | some _, _ => throw "a side match requires a pair of owners"
@@ -236,7 +164,7 @@ private def Scope.uninformative (f : Scope) : Operand f.params.length → Bool
 private def Scope.bind (f : Scope) (name : String) (wide : Bool) : Scope :=
   ⟨f.origin, name :: f.params, Fin.cases wide f.fullRange⟩
 
-private def compileBlock (arrays : Borrow.Table) (ts : Types) (fs : List Function) (f : Scope)
+private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Function) (f : Scope)
     (a : Port) (body : List OwnStmt) : Except String (Result f.params.length a) := do
   if let .focus right leftBlock :: .focus other rightBlock :: rest := body then
     if right != other then
@@ -312,14 +240,7 @@ private def compileBlock (arrays : Borrow.Table) (ts : Types) (fs : List Functio
         let ⟨eq⟩ ← expect a .pending
         finish ⟨.array, eq.symm ▸ .proved Responsive.cancel⟩
     | .wrap name tag => do
-      let p ← ts.lookup name
-      ts.checkAccess f.origin name false
-      if name == "reservation" then throw "use reserve to construct a reservation"
-      if name == "opening" then throw "use start to construct an opening"
-      if name == "progress" then throw "use advance to construct progress"
-      if name == loanResult.name || name == arrayLoanResult.name then throw "use borrow to construct a loan"
-      if name == "commit" then throw "use borrow to construct a commit"
-      if name == "patch" then throw "use commit(...) or trim to construct a patch"
+      let p ← ts.wrapTarget f.origin name
       finish ⟨p, (← inject f.params.length a tag p).charge 0⟩
     | .reorder source target => do
       let ⟨out, code⟩ ← Code.reorder f.params.length a source target
@@ -351,7 +272,7 @@ private def compileBlock (arrays : Borrow.Table) (ts : Types) (fs : List Functio
       let code : Elaborated f.params.length g.input g.output ← match mode with
         | .linked => pure (Elaborated.linked g getters)
         | .contract => do
-          let ⟨spec, proof⟩ ← g.interface (g.output.publicExits ts.decls)
+          let ⟨spec, proof⟩ ← g.interface (ts.publicExits g.output)
           pure (Elaborated.contract g spec proof getters)
       finish ⟨g.output, eq.symm ▸ code⟩
     | .focus right block => do
@@ -382,13 +303,13 @@ decreasing_by
     simp_all
     omega
 
-private def publicExit (ts : Types) (out : Port) (tag : String) : Except String (List Bool) := do
-  unless out.publicExits ts.decls do throw s!"'{out.name}.{tag}' is not a public exit"
+private def publicExit (ts : TypeEnv) (out : Port) (tag : String) : Except String (List Bool) := do
+  unless ts.publicExits out do throw s!"'{out.name}.{tag}' is not a public exit"
   let some (_, bs) := out.alternatives.find? (·.1 == tag)
     | throw s!"unknown exit '{out.name}.{tag}'"
   return bs
 
-private def checkCondition (ts : Types) (out : Port) (names : List String)
+private def checkCondition (ts : TypeEnv) (out : Port) (names : List String)
     (flow : Flow names.length) (claim : ExitClaim) : Except String (ExitFact flow) := do
   let bs ← publicExit ts out claim.exitTag
   let value ← Operand.compile names (.var claim.param)
@@ -398,7 +319,7 @@ private def checkCondition (ts : Types) (out : Port) (names : List String)
 private def fieldNames (fields : List Bool) :=
   fields.map fun b => if b then "second" else "first"
 
-private def checkMeasure (ts : Types) (input out : Port) (names : List String)
+private def checkMeasure (ts : TypeEnv) (input out : Port) (names : List String)
     (flow : Flow names.length) (claim : MeasureClaim) : Except String (MeasureProof flow) := do
   let (bs, root) ← match claim.exitTag with
     | none => pure ([], out)
@@ -420,7 +341,7 @@ private def checkMeasure (ts : Types) (input out : Port) (names : List String)
   let loc := if claim.path.isEmpty then "" else " " ++ String.intercalate "." (fieldNames claim.path)
   MeasureProof.check flow claim.exitTag s!"{label}{loc} >= {rhs}" ⟨bs, path, floor⟩
 
-private def elaborate (arrays : Borrow.Table) (ts : Types) (fs : List Function) (f : OwnFn) : Except String Function := do
+private def elaborate (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Function) (f : OwnFn) : Except String Function := do
   unless f.params.Nodup do throw "duplicate word parameter"
   let a ← ts.resolveShape f.input
   let b ← ts.resolveShape f.output
@@ -441,7 +362,7 @@ private def elaborate (arrays : Borrow.Table) (ts : Types) (fs : List Function) 
 
 def compile (types : List LinearType) (owners : List OwnFn) (arrays : Borrow.Table := {}) :
     Except String (List Function) := do
-  let ts ← elaborateTypes types
+  let ts ← TypeEnv.build types
   unless (owners.map OwnFn.name).Nodup do throw "duplicate ownership function"
   let mut fs := []
   for f in owners do

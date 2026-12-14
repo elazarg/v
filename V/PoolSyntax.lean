@@ -100,6 +100,17 @@ structure ArrayFn where
   traceIndex : Bool := false
   deriving Repr, Inhabited
 
+/-- All array functions referenced by a statement, in source order. -/
+def ArrayStmt.calls : ArrayStmt → List String
+  | .call fn .. | .tryCall fn .. | .forward fn .. | .prefixes _ _ _ fn => [fn]
+  | .ifLength _ _ below full => below.flatMap ArrayStmt.calls ++ full.flatMap ArrayStmt.calls
+  | .each _ _ body _ _ | .drain _ _ _ _ _ _ body => body.flatMap ArrayStmt.calls
+  | .guardEq .. | .reserve .. | .mac .. | .push .. | .set .. | .emit .. | .ret ..
+  | .commit .. | .partition .. | .indexed .. | .descend .. | .ascend .. | .atIndex .. => []
+
+def ArrayFn.calls (fn : ArrayFn) : List String :=
+  fn.contract.toList.map (·.target) ++ fn.body.flatMap ArrayStmt.calls
+
 /-- Product types and pool binding patterns share the same binary shape.
     In a type the leaves are nominal names, in a pattern they are handles. -/
 inductive OwnShape where
@@ -155,14 +166,38 @@ inductive OwnStmt where
   | reorder (source target : OwnShape)
   deriving Repr, Inhabited
 
-/-- Direct dependencies, including calls nested under a match or focus. -/
-partial def OwnStmt.calls : OwnStmt → List (CallMode × String)
-  | .call mode name _ => [(mode, name)]
-  | .borrow name _ | .borrowInto _ name _ _ => [(.linked, name)]
-  | .ifZero _ yes no | .scratch yes no => yes.flatMap calls ++ no.flatMap calls
-  | .focus _ body => body.flatMap calls
-  | .cases _ arms => arms.flatMap fun (_, body) => body.flatMap calls
-  | _ => []
+/-- Keep the namespace until after import visibility has been checked.
+    A borrow is a linked array dependency even inside a contract client. -/
+inductive OwnReference where
+  | owner (mode : CallMode) (name : String)
+  | array (name : String)
+  | typeName (name : String)
+  deriving BEq, Repr
+
+/-- References in source order. Adding a statement requires deciding which
+    declarations it can reach, including those nested under its branches. -/
+def OwnStmt.references : OwnStmt → List OwnReference
+  | .call mode name _ => [.owner mode name]
+  | .borrow name _ | .borrowInto _ name _ _ => [.array name]
+  | .wrap name _ => [.typeName name]
+  | .ifZero _ yes no | .scratch yes no => yes.flatMap references ++ no.flatMap references
+  | .focus _ body => body.flatMap references
+  | .cases _ arms => arms.flatMap fun arm => arm.2.flatMap references
+  | .save .. | .take .. | .word .. | .commit .. | .start | .advance ..
+  | .reserve .. | .trim .. | .fill .. | .cancel | .reorder .. => []
+decreasing_by
+  all_goals decreasing_tactic
+  have := List.sizeOf_lt_of_mem ‹arm ∈ arms›
+  cases arm
+  simp_all
+  omega
+
+/-- A summary only needs the function name and the proof boundary. -/
+def OwnStmt.calls (stmt : OwnStmt) : List (CallMode × String) :=
+  stmt.references.filterMap fun
+    | .owner mode name => some (mode, name)
+    | .array name => some (.linked, name)
+    | .typeName _ => none
 
 structure MeasureDecl where
   name : String

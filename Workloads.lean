@@ -585,9 +585,13 @@ private def runExample (file : FilePath) (scripts : List FilePath) :
     let mut loans := []
     for fn in p.owners.reverse do
       if reached.contains fn.name then
-        let calls := (fn.body.flatMap OwnStmt.calls).map Prod.snd
-        reached := calls ++ reached
-        loans := calls ++ loans
+        for ref in fn.body.flatMap OwnStmt.references do
+          match ref with
+          | .owner _ name => reached := name :: reached
+          | .array name =>
+            reached := name :: reached
+            loans := name :: loans
+          | .typeName _ => pure ()
     let arrayLoans := direct.functions.filterMap fun f =>
       if loans.contains f.decl.name then
         some (match f.impl with
@@ -658,7 +662,9 @@ def run : IO Unit := do
     for fn in direct.owners do
       let body := fn.decl.body
       let saves := (body.flatMap ownStmt).contains "V.OwnStmt.save"
-      let inherited := (body.flatMap OwnStmt.calls).any fun (_, name) => mandatory.contains name
+      let inherited := (body.flatMap OwnStmt.references).any fun
+        | .owner _ name => mandatory.contains name
+        | .array _ | .typeName _ => false
       ensure (fn.mayRequireSpace == (saves || inherited))
         s!"{lib}: incorrect progress classification for '{fn.decl.name}'"
       if fn.mayRequireSpace then mandatory := fn.decl.name :: mandatory
