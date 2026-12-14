@@ -58,7 +58,9 @@ Keep the first tour focused on library code. Register programs, terminals, sched
 | 25. Try a client that branches on a provider’s result | Frozen failure, repaired in development | [Print queue](../trials/10-print/REPORT.md) failed admission with both providers. A second derivation through linked helpers admits the unchanged submission. |
 | 26. Unify removal and compare stream providers | Complete for two ends and capped aliases | [Rolling window](../examples/library/rolling.v) reuses space after prefix removal. [Replacement](../V/CappedReplacement.lean) proves equal public receipts at each compiled stream call. |
 | 27. Compute with words without borrowing an unrelated array | Complete for owning locals and conditions | The [queue](../trials/10-print/development/scalar.vlib) and [packet logger](../examples/library/packet-gaps.v) use direct expressions. [Tests](../tests/scalars.py) check shared values and costs. |
-| 28. Review where a computed word can be used | Next | Compare binding a local with passing a scalar expression directly to an owning call, loan or edit. Require a single evaluation before transfer, explicit charging, unchanged refusal behavior and no loss of existing proofs for simple operands. |
+| 28. Pass computed words across boundaries | Complete for calls, loans and owning edits | [Frame padding](../examples/library/operands.vlib) matches the explicit-local proof on success and refusal. The [page checksum](../examples/library/checksum.v) passes expressions to both kinds of call from a pool. |
+| 29. Make the module boundary explicit | Next | Use the [two ticket representations](../experimental/modularity/README.md). Keep one client source and published interface. Make a helper private without changing the proof, exporting the helper transitively or colliding with a client name. Preserve existing imports and reject attempts to leak a private payload. |
+| 30. Test a user-defined bounded traversal | Research | Use [the shared halving proof](../experimental/traversal/README.md) as a baseline. Require an unfamiliar algorithm with safe accesses and a compositional price before adding a surface rule. |
 
 Advance by demonstrated capability. If an experiment exposes a more basic obstruction, record the failing case and change the next milestone explicitly. Replays of known tasks remain development evidence.
 
@@ -204,7 +206,15 @@ The [revised client](../trials/10-print/development/client.vlib) removes a prefi
 
 [Direct scalar expressions](Ownership.md#scalar-expressions) removed three helper loans from the print queue. Across the 99 calls each provider saved 1,058 steps. All 99 prefix observations and 26 opening-credit checks passed per provider. The [packet gap logger](../examples/library/packet-gaps.v) separately exercises unsigned wraparound, clipping, skipped writes and charged allocation refusal in one frame.
 
-Array and owning functions share syntax, word operators and the expression cost. Owning expressions also track ceilings needed to use exact counts as words. Pool counts still use natural arithmetic with a concrete range check at storage. Passing a computed value as an owning operand currently requires a named binding.
+Array and owning functions share syntax, word operators and the expression cost. Owning expressions also track ceilings needed to use exact counts as words. At this stage, owning operands required a named binding and pools had a separate count grammar.
+
+## Milestone 28 results
+
+The [same expression traversal](../V/WordExpr.lean) now handles all three contexts. [Twenty comparisons](../tests/scalars.py) check value and cost against independent expectations in each. Pool calls share a single source operation and the [same argument proof](../V/Transfer.lean) for literals, live words and computed values. Owning operands lower to ordinary bindings before transfer. [Tests](../tests/operands.py) compare funding, proof summaries and execution with explicit bindings.
+
+[Frame padding](../examples/library/operands.v) needs and spends 18 credits when the allocation fits. With one fewer cell it needs 16, spends 14, and returns two. The [checksum](../examples/library/checksum.v) instead computes its check word inside the successful arm. Refusal still pays for the initial scan.
+
+[Partition search](../V/Partition.lean) now uses the indexed traversal continuation. Lean checked the old and new definitions for all continuations. The larger logarithmic interpreter stays experimental. The [ticket experiment](Modularity.md#choosing-a-boundary-when-a-representation-changes) also showed why the replacement check should stay strict for live owners. The next problem is controlling what a client can import from behind an adapter.
 
 ## Generalization
 

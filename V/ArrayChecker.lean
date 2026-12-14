@@ -500,14 +500,10 @@ private def validateCall (fs : Table) (fn array : String) (inputs : List String)
 private def validateOp (fs : Table) (op : Op) : Except String Unit := do
   match op with
   | .bindOwner dest fn source args =>
-    let ⟨f, _⟩ ← Linear.resolve fs.owners fn (args.map PoolArg.literalOrZero)
+    let ⟨f, _⟩ ← Linear.resolve fs.owners fn (args.map Expr.literalOrZero)
     Linear.Pattern.checkCall f.input f.output source dest
-  | .stream fn array inputs args _ pushTo =>
-    validateCall fs fn array inputs args pushTo.isSome
-  | .invoke fn array args _ pushTo =>
-    validateCall fs fn array [] args pushTo.isSome
   | .apply fn array inputs args delivery _ _ =>
-    let literals := args.map PoolArg.literalOrZero
+    let literals := args.map Expr.literalOrZero
     validateCall fs fn array inputs literals (match delivery with | .discard => false | _ => true)
   | _ => pure ()
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env -S python3 -B
-"""Compare the same word expression in array and owning frames."""
+"""Compare the same word expression in pool, array and owning code."""
 from pathlib import Path
 import sys
 import tempfile
@@ -44,18 +44,80 @@ def differential(cli, path):
   }}
 """
         body = f"""
+  word x = {x}; word y = {y};
+  set x = {expression};
+  drop x; drop y;
   array a; push a 0;
   call evaluate(a, {x}, {y}) then word z; drop z;
   let a = call record(a, {x}, {y}); drop a;
 """
-        budget = 15 + 2*cost
+        budget = 22 + 3*cost
         fixture(path, declarations, body, steps=budget, cells=3, frames=1)
         lines = invoke(cli, 'trace', path).splitlines()
+        event, ledger = trace_event(lines, 'set x ')
+        require(fields(event)['value'] == expected and fields(ledger)['work'] == cost + 1, event)
+        require(fields(ledger)['cells'] == 2, ledger)
         event, _ = trace_event(lines, 'call evaluate(')
         require(fields(event)['result'] == expected and fields(event)['spent'] == cost + 1, event)
         receipt(lines, 'record', need=cost+7, spent=cost+7, returned=0, cells=2)
         check_array(lines, 'drop a ', [expected], 1)
         total(lines, free=0, work=budget)
+
+
+def pool_conditions(cli, path):
+    body = """
+  word x = 4294967296 / 2;
+  word y = 2;
+  if x > y { set x = x * y; } else {};
+  if x { set x = 3; } else { set x = 7; };
+  if 4294967296 == 4294967296 { set y = 4; } else {};
+  drop x; drop y;
+"""
+    fixture(path, '', body, steps=24, cells=2, frames=0)
+    lines = invoke(cli, 'trace', path).splitlines()
+    trace_event(lines, 'drop x value=7 ')
+    trace_event(lines, 'drop y value=4 ')
+    total(lines, free=0, work=24)
+    for expr, error in (
+        ('min(5, 4294967296 + 1)', 'word operand 4294967296 exceeds'),
+        ('select(1, 0, 4294967296)', 'word operand 4294967296 exceeds'),
+        ('select(1, 0, missing)', "no live handle 'missing'"),
+    ):
+        fixture(path, '', f'word x = {expr}; drop x;')
+        reject(cli, path, error)
+
+
+def pool_arguments(cli, path):
+    # Three cells are all live before either call. Both arguments read
+    # the incoming owner. The named source word survives both transfers.
+    declarations = """
+  fn identity(mut array dst, word value) returns word steps infer { return value; }
+  own fn write(array, word value) returns array {
+    commit(value); match { ok {} short {} }
+  }
+"""
+    body = """
+  array a; push a 0;
+  word x = 4294967295;
+  call identity(a, word x + len(a));
+  let a = call write(a, word (x + len(a)) + 7);
+  drop x; drop a;
+"""
+    fixture(path, declarations, body, steps=24, cells=3, frames=1)
+    lines = invoke(cli, 'trace', path).splitlines()
+    event, ledger = trace_event(lines, 'call identity(a, 0)')
+    require(fields(event)['reads'] == 3 and fields(ledger)['work'] == 6, event)
+    receipt(lines, 'write', need=6, spent=6, returned=0, cells=3, reads=5)
+    trace_event(lines, 'drop x value=4294967295 ')
+    check_array(lines, 'drop a ', [7], 1)
+    total(lines, free=0, work=24)
+    for initial, need in ((10, 6), (21, 11)):
+        fixture(path, declarations, body, steps=initial, cells=3, frames=1)
+        reject(cli, path, f'need {need} free steps, only {need - 1} guaranteed')
+    for bad in ('call identity(a, word 4294967296 + 1);',
+                'let a = call write(a, word select(0, 4294967296, 1));'):
+        fixture(path, declarations, f'array a; {bad} drop a;')
+        reject(cli, path, 'word operand 4294967296 exceeds')
 
 
 def branches(cli, path):
@@ -109,6 +171,6 @@ def bounds(cli, path):
 
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as tmp:
-        for check in differential, branches, bounds:
+        for check in differential, pool_conditions, pool_arguments, branches, bounds:
             check(Path(sys.argv[1]), Path(tmp) / 'scalar.v')
     print('Scalar values, charges, branches and word bounds passed.')

@@ -47,19 +47,16 @@ def parsePreamble (tokens : List Token) :
 
 private partial def parsePoolInputs (tokens : List Token) (reversed : List String) :
     Except String (List String × List Token) := do
+  if startsWordArg tokens then return (reversed.reverse, tokens)
   match tokens with
-  | ⟨.symbol ',', _⟩ :: ⟨.word "word", _⟩ :: ⟨.word _, _⟩ :: _ =>
-    return (reversed.reverse, tokens)
   | ⟨.symbol ',', _⟩ :: ⟨.word name, _⟩ :: rest =>
     parsePoolInputs rest (name :: reversed)
   | _ => return (reversed.reverse, tokens)
 
-private def parsePoolArg (tokens : List Token) : Except String (PoolArg × List Token) := do
+private def parsePoolArg (tokens : List Token) : Except String (Expr × List Token) :=
   match tokens with
-  | ⟨.word "word", _⟩ :: ⟨.word name, _⟩ :: rest => return (.word name, rest)
-  | _ =>
-    let (value, rest) ← parseNat tokens "a natural number word argument"
-    return (.lit value, rest)
+  | ⟨.word "word", _⟩ :: rest => parseExpr rest .pool
+  | _ => parseExpr tokens .pool
 
 private def parseSimpleOp (tokens : List Token) : Except String (Op × List Token) := do
     let count (ctor : Nat → Op) (rest : List Token) := do
@@ -77,10 +74,10 @@ private def parseSimpleOp (tokens : List Token) : Except String (Op × List Toke
       let (a, rest) ← parseNat rest first
       let (b, rest) ← parseNat rest second
       return (ctor name a b, rest)
-    let wordAssignment (ctor : String → PoolExpr → Op) (rest : List Token) := do
+    let wordAssignment (ctor : String → Expr → Op) (rest : List Token) := do
       let (name, rest) ← parseName rest "a pool word name"
       let rest ← expect (.symbol '=') rest
-      let (value, rest) ← parsePoolExpr rest
+      let (value, rest) ← parseExpr rest .pool
       return (ctor name value, rest)
     match tokens with
     | ⟨.word "word", _⟩ :: rest => wordAssignment .word rest
@@ -134,13 +131,11 @@ mutual
       Except String (Op × List OpSite × List Token) := do
     match tokens with
     | ⟨.word "if", _⟩ :: rest =>
-      let (test, rest) ← parsePoolExpr rest
-      let rest ← expect (.paired '=' '=') rest
-      let (value, rest) ← parseNat rest
+      let (test, rest) ← parseExpr rest .pool
       let (yes, yesSites, rest) ← parsePoolBody (← expect (.symbol '{') rest)
       let rest ← expect (.word "else") rest
       let (no, noSites, rest) ← parsePoolBody (← expect (.symbol '{') rest)
-      return (.branch test value yes no, yesSites ++ noSites, rest)
+      return (.branch test yes no, yesSites ++ noSites, rest)
     | ⟨.word "call", _⟩ :: rest =>
       let (fn, rest) ← parseName rest "an array function name"
       let rest ← expect (.symbol '(') rest
@@ -154,24 +149,15 @@ mutual
           let (fallback, fallbackSites, rest) ← parsePoolBody (← expect (.symbol '{') rest)
           pure (some fallback, fallbackSites, rest)
         | _ => pure (none, [], rest)
-      let literals : Option (List Nat) := args.mapM fun
-        | .lit value => some value
-        | .word _ => none
-      let legacyCall (values : List Nat) (pushTo : Option String) :=
-        if inputs.isEmpty then Op.invoke fn array values fallback pushTo
-        else Op.stream fn array inputs values fallback pushTo
-      let op := match literals, success, delivery with
-        | some values, none, .discard => legacyCall values none
-        | some values, none, .push dest => legacyCall values (some dest)
-        | _, _, _ => Op.apply fn array inputs args delivery (success.getD []) fallback
+      let op := Op.apply fn array inputs args delivery success fallback
       return (op, successSites ++ fallbackSites, rest)
     | _ =>
       let (op, rest) ← parseSimpleOp tokens
       return (op, [], rest)
 
   private partial def parsePoolThen (tokens : List Token) :
-      Except String (Delivery × Option (List Op) × List OpSite × List Token) := do
-    let ⟨.word "then", _⟩ :: rest := tokens | return (.discard, none, [], tokens)
+      Except String (Delivery × List Op × List OpSite × List Token) := do
+    let ⟨.word "then", _⟩ :: rest := tokens | return (.discard, [], [], tokens)
     let (delivery, rest) ← match rest with
       | ⟨.symbol '{', _⟩ :: _ => pure (.discard, rest)
       | ⟨.word "word", _⟩ :: rest => do
@@ -184,8 +170,8 @@ mutual
     match rest with
     | ⟨.symbol '{', _⟩ :: rest =>
       let (success, sites, rest) ← parsePoolBody rest
-      return (delivery, some success, sites, rest)
-    | _ => return (delivery, none, [], rest)
+      return (delivery, success, sites, rest)
+    | _ => return (delivery, [], [], rest)
 
   private partial def parsePoolBody (tokens : List Token) :
       Except String (List Op × List OpSite × List Token) := do

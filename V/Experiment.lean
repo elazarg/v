@@ -70,7 +70,7 @@ def label (settings : Settings) : String :=
 private def observation (e : Pool.AuditEvent) : Option String := do
   let op ← e.op
   match op with
-  | .invoke .. | .stream .. | .apply .. | .bindOwner .. =>
+  | .apply .. | .bindOwner .. =>
     -- An owning wrapper can handle a refusal internally. Only report
     -- `full` when that is the transfer's actual exit to the pool.
     let status := if e.full then " full" else ""

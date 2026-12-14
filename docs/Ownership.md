@@ -27,7 +27,7 @@ own fn begin(array, word n) returns Attempt {
 
 Both declarations introduce nominal types. Each case carries one owner or a product of owners. Only functions in the declaring file may use `wrap`. A `linear` declaration also hides its cases from external matches. An `exits` declaration publishes the case names and payload types for exhaustive matching. Canonical file paths identify library boundaries. A client can construct its own wrapper around an imported ticket without opening the ticket.
 
-An `own fn` body has one current ownership context. An empty block passes it through. A call transfers it to an earlier function along with zero or more literal or parameter words. A match consumes the sum and gives each arm its payload. All arms must yield the same type, and that type feeds the next instruction. The checker examines every arm and every function even if unused. Types may refer to earlier types. After imports, declarations can be interleaved with array helpers. The linker checks array helpers first, so a loan may name a helper written earlier or later in the file.
+An `own fn` body has one current ownership context. An empty block passes it through. A call transfers it to an earlier function along with zero or more word values. A match consumes the sum and gives each arm its payload. All arms must yield the same type, and that type feeds the next instruction. The checker examines every arm and every function even if unused. Types may refer to earlier types. After imports, declarations can be interleaved with array helpers. The linker checks array helpers first, so a loan may name a helper written earlier or later in the file.
 
 At the pool boundary, `let t = call begin(a, 2);` consumes `a` and binds the returned `Attempt` to `t`. The result may reuse the input name. A distinct destination must be free. The pool checks live handles along the selected path. It allows moves, rejects access through the consumed name and forbids dropping a wrapped owner even when it holds zero credits. All owners must ultimately close.
 
@@ -186,7 +186,7 @@ own fn collectRelay(loan) returns (array, array) {
 
 The spelling `loan(array, array)` and the original `loan` mean the same two-array result. Only a stream loan can produce it from the two arrays. Both loan shapes use the same [exit and refund rules](../V/FallibleLoan.lean). Their constructors are reserved, so a caller cannot forge success with `wrap`. Both arms regain the two arrays in the same order. The [stream proof](../V/LinearStreamLoan.lean) returns the original reader on both paths. On `full` the destination also stays unchanged and there is no extra storage. On `ok` the peak includes the old allocation while copying. Other components remain live, including their held credits.
 
-A call with `j` word operands needs one dispatch step, `j` operand steps and the helper's grant before entry. The enclosing function also pays its own dispatch. A short work budget rejects the program before entering the helper. A short allocation can instead return `full` and release unused work. Pool arguments written as `word name` add one read each outside the ownership grant. Ordinary literal pool arguments add no reads.
+After [binding computed arguments](#scalar-expressions), a loan with `j` word operands needs one dispatch step, `j` operand steps and the helper's grant before entry. The enclosing function also pays its own dispatch. A short work budget rejects the program before entering the helper. A short allocation can instead return `full` and release unused work. Pool arguments written as `word name` add one read each outside the ownership grant. Ordinary literal pool arguments add no reads.
 
 In the [log policy](../examples/library/log-policy.vlib), the nine-cell run starts with 57 free steps after setup. The preferred and compact requests each quote 46 body steps. The first spends three and returns 43. The second spends 38. Dispatch, operands, matches and wrapping cost ten more steps. The operation spends 51 and returns six. Across all inputs the inferred grant is at most `15*capacity + 16`. Even two refusals debit at most 16 steps and add zero cells. [Tests](../tests/loan.py) check all three exits and the cost of reducing the grant by one.
 
@@ -288,7 +288,7 @@ if distance <= 1 {
 
 With `previous = 4294967294` and `current = 1`, the distance is three. The logger records two missing packets. The calculation needs no additional frame, allocation or loan.
 
-* Array and owning functions share [word operators](../V/WordExpr.lean) and [expression costs](../V/PoolSyntax.lean). Arithmetic wraps at each operation modulo 2³². Division by zero gives zero and remainder by zero gives the dividend. Comparisons produce zero or one. `select(test, a, b)` returns `a` for any nonzero test. Both alternatives must be valid and both are charged.
+* Pools, array functions and owning functions share [word operators](../V/WordExpr.lean) and [expression costs](../V/PoolSyntax.lean). Arithmetic wraps at each operation modulo 2³². Division by zero gives zero and remainder by zero gives the dividend. Comparisons produce zero or one. `select(test, a, b)` returns `a` for any nonzero test. Both alternatives must be valid and both are charged.
 * Each literal, word read, length and operator costs one step. Binding adds one. The subtraction above costs four steps including binding. The comparison costs three and branching adds one. Both blocks must yield the same owner shape. Only the selected block runs.
 * A direct test of a single word name or literal, including `if k == 0` or `if k != 0` in either operand order, takes one step total. These tests retain zero and positive facts about the operand. A computed condition uses a temporary inside the test and generally provides no facts about its inputs.
 
@@ -300,7 +300,17 @@ word next = clipped + 1;                 // wraps if clipped is the maximum word
 word pairs = min(limit, len(self) / 2);  // divide at natural precision
 ```
 
-V rejects `min(limit, len(self) + 1)` because the addition needs a word before the outer minimum runs. A comparison supplies an upper bound of one. A selection keeps a common ceiling if one arm’s bound covers the other. General arithmetic can produce any word. To pass a calculation to an owning call, loan or `commit`, bind the result first.
+V rejects `min(limit, len(self) + 1)` because the addition needs a word before the outer minimum runs. A comparison supplies an upper bound of one. A selection keeps a common ceiling if one arm’s bound covers the other. General arithmetic can produce any word. Use an explicit binding when several instructions need the same snapshot.
+
+**Passing an expression.** A linked or contract call, a loan, `commit`, `reserve`, `fill`, `trim` or `save` accepts a word expression wherever it accepts a word operand. A name or literal passes directly, including inside parentheses. V binds each other operand to an immutable local in source order, before moving the owner or focusing a projected loan. Each occurrence pays the expression cost plus one binding step in addition to the ordinary instruction price. There is no new frame or cell. If the instruction refuses, the caller has already spent the argument work.
+
+```v
+borrow first.readAt(min(limit, len(second))) into value;
+```
+
+Here `second` is visible while evaluating the argument. Only the first array enters the loan. Inside `first { ... }`, the current array would instead be `self`.
+
+The [frame padding library](../examples/library/operands.vlib) passes a clipped expression to a contract call. The [operand checks](../tests/operands.py) compare its proof, funding and trace with those of the explicit binding on both success and refusal.
 
 #### Editing an owned array
 

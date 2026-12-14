@@ -50,7 +50,7 @@ partial def parseArrayLength (tokens : List Token) (owned : Bool := false) : Exc
   return (array, ← expect (.symbol ')') rest)
 
 inductive ExprMode where
-  | plain | array | owned
+  | plain | array | owned | pool
   deriving BEq, Inhabited
 
 mutual
@@ -76,16 +76,19 @@ mutual
   private partial def parseValue (mode : ExprMode) (tokens : List Token) :
       Except String (Expr × List Token) := do
     match mode, tokens with
+    | .pool, ⟨.word "len", _⟩ :: ⟨.symbol '(', _⟩ :: _
     | .owned, ⟨.word "len", _⟩ :: ⟨.symbol '(', _⟩ :: _ =>
-      let (path, rest) ← parseArrayLength tokens true
+      let (path, rest) ← parseArrayLength tokens (mode == .owned)
       return (.length path, rest)
     | .array, ⟨.word "min", _⟩ :: ⟨.symbol '(', _⟩ :: rest
+    | .pool, ⟨.word "min", _⟩ :: ⟨.symbol '(', _⟩ :: rest
     | .owned, ⟨.word "min", _⟩ :: ⟨.symbol '(', _⟩ :: rest =>
       let (x, rest) ← parseExpr rest mode
       let rest ← expect (.symbol ',') rest
       let (y, rest) ← parseExpr rest mode
       return (.min x y, ← expect (.symbol ')') rest)
     | .array, ⟨.word "select", _⟩ :: ⟨.symbol '(', _⟩ :: rest
+    | .pool, ⟨.word "select", _⟩ :: ⟨.symbol '(', _⟩ :: rest
     | .owned, ⟨.word "select", _⟩ :: ⟨.symbol '(', _⟩ :: rest =>
       let (condition, rest) ← parseExpr rest mode
       let rest ← expect (.symbol ',') rest
@@ -105,6 +108,14 @@ mutual
     | _, _ => expected "a natural number, variable name, or '('" tokens
 end
 
+/-- A bare handle named `word` is still an owner or reader. The marker
+    starts a scalar argument only when followed by an expression. -/
+def startsWordArg : List Token → Bool
+  | ⟨.symbol ',', _⟩ :: ⟨.word "word", _⟩ :: ⟨.word _, _⟩ :: _
+  | ⟨.symbol ',', _⟩ :: ⟨.word "word", _⟩ :: ⟨.number _, _⟩ :: _
+  | ⟨.symbol ',', _⟩ :: ⟨.word "word", _⟩ :: ⟨.symbol '(', _⟩ :: _ => true
+  | _ => false
+
 def parseArrayExpr (tokens : List Token) : Except String (Expr × List Token) :=
   parseExpr tokens .array
 
@@ -119,40 +130,5 @@ def parseWordOperand (reference : List Token → Except String (String × List T
   | _ =>
     let (name, rest) ← reference tokens
     return (.var name, rest)
-
-private partial def parsePoolDivision (value : PoolExpr) (tokens : List Token) :
-    Except String (PoolExpr × List Token) := do
-  match tokens with
-  | ⟨.symbol '/', _⟩ :: rest =>
-    let (divisor, remaining) ← parseNat rest "a positive natural number divisor"
-    if divisor == 0 then
-      return ← expected "a positive natural number divisor" rest
-    parsePoolDivision (.div value divisor) remaining
-  | _ => return (value, tokens)
-
-mutual
-  partial def parsePoolExpr (tokens : List Token) :
-      Except String (PoolExpr × List Token) := do
-    let (value, rest) ← parsePoolAtom tokens
-    parsePoolDivision value rest
-
-  private partial def parsePoolAtom (tokens : List Token) :
-      Except String (PoolExpr × List Token) := do
-    match tokens with
-    | ⟨.number value, _⟩ :: rest => return (.lit value, rest)
-    | ⟨.word "len", _⟩ :: ⟨.symbol '(', _⟩ :: _ =>
-      let (array, rest) ← parseArrayLength tokens
-      return (.length array, rest)
-    | ⟨.word "min", _⟩ :: ⟨.symbol '(', _⟩ :: rest =>
-      let (left, rest) ← parsePoolExpr rest
-      let rest ← expect (.symbol ',') rest
-      let (right, rest) ← parsePoolExpr rest
-      return (.min left right, ← expect (.symbol ')') rest)
-    | ⟨.word name, _⟩ :: rest => return (.var name, rest)
-    | ⟨.symbol '(', _⟩ :: rest =>
-      let (value, rest) ← parsePoolExpr rest
-      return (value, ← expect (.symbol ')') rest)
-    | _ => expected "a pool word expression" tokens
-end
 
 end V.Parser

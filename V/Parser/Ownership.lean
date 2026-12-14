@@ -2,7 +2,7 @@ import V.Parser.Expressions
 
 namespace V.Parser
 
-private def parseOwnArg := parseWordOperand (parseName · "a natural number or word parameter name")
+private def parseProofOperand := parseWordOperand (parseName · "a natural number or word parameter name")
 
 /-- Only type positions recognize a loan's payload. Bare loan retains
     its original meaning for libraries with one shared reader. -/
@@ -34,9 +34,8 @@ def parseOwnInput (tokens : List Token) (description : String)
     (leaf : List Token → String → Except String (String × List Token) := fun ts desc => parseName ts desc) :
     Except String (OwnShape × List Token) := do
   let (input, rest) ← parseOwnShape tokens description leaf
+  if startsWordArg rest then return (input, rest)
   match rest with
-  -- A bare `word` may be an owner name. Leave `word name` for argument parsing.
-  | ⟨.symbol ',', _⟩ :: ⟨.word "word", _⟩ :: ⟨.word _, _⟩ :: _ => return (input, rest)
   | ⟨.symbol ',', _⟩ :: (tail@(⟨.word _, _⟩ :: _))
   | ⟨.symbol ',', _⟩ :: (tail@(⟨.symbol '(', _⟩ :: _)) =>
     let (right, rest) ← parseOwnShape tail description leaf
@@ -54,12 +53,47 @@ private def projectionPrefix : List Token → List Bool × List Token
     (true :: path, tail)
   | tokens => ([], tokens)
 
-mutual
-  private partial def parseOwnBody (tokens : List Token) :
-      Except String (List OwnStmt × List Token) :=
-    parseBody "owned function block" parseOwnStmt tokens
+private def parseOperands (tokens : List Token) (allowEmpty : Bool) :
+    Except String (List Expr × List Token) := do
+  let tokens ← expect (.symbol '(') tokens
+  if let ⟨.symbol ')', _⟩ :: rest := tokens then
+    if allowEmpty then return ([], rest)
+    return ← expected "a word expression such as a natural number or word parameter name" tokens
+  let (arg, rest) ← parseExpr tokens .owned
+  let (args, rest) ← parseCommaTail (parseExpr · .owned) rest [arg]
+  return (args, ← expect (.symbol ')') rest)
 
-  private partial def parseOwnArms (tokens : List Token)
+/-- Expand a source statement once its index in the block is known.
+    Only ancestor blocks share a word scope, so depth, statement and operand
+    indices distinguish all live temporaries. '#' cannot occur in a name. -/
+private abbrev OwnStep := Nat → List OwnStmt
+
+private def lowerOperand (depth stmt index : Nat) : Expr → Option OwnStmt × OwnArg
+  | .lit n => (none, .lit n)
+  | .var name => (none, .var name)
+  | expr =>
+    let name := s!"#operand.{depth}.{stmt}.{index}"
+    (some (.word name expr), .var name)
+
+private def unaryStep (depth : Nat) (expr : Expr) (ctor : OwnArg → OwnStmt) : OwnStep :=
+  fun stmt =>
+    let (binding, arg) := lowerOperand depth stmt 0 expr
+    binding.toList ++ [ctor arg]
+
+/-- Bind in source order on the incoming owner, before even a projected
+    borrow enters its focus. Use the ordinary local's bounds and charge. -/
+private def operandStep (depth : Nat) (exprs : List Expr) (ctor : List OwnArg → OwnStmt) : OwnStep :=
+  fun stmt =>
+    let args := exprs.mapIdx (lowerOperand depth stmt)
+    args.filterMap Prod.fst ++ [ctor (args.map Prod.snd)]
+
+mutual
+  private partial def parseOwnBody (depth : Nat) (tokens : List Token) :
+      Except String (List OwnStmt × List Token) := do
+    let (steps, rest) ← parseBody "owned function block" (parseOwnStmt depth) tokens
+    return ((steps.mapIdx fun i step => step i).flatten, rest)
+
+  private partial def parseOwnArms (depth : Nat) (tokens : List Token)
       (reversed : List (String × List OwnStmt)) :
       Except String (List (String × List OwnStmt) × List Token) := do
     match tokens with
@@ -67,83 +101,81 @@ mutual
     | _ =>
       let (tag, rest) ← parseName tokens "a match arm tag"
       let rest ← expect (.symbol '{') rest
-      let (body, rest) ← parseOwnBody rest
-      parseOwnArms rest ((tag, body) :: reversed)
+      let (body, rest) ← parseOwnBody depth rest
+      parseOwnArms depth rest ((tag, body) :: reversed)
 
-  private partial def parseOwnStmt (tokens : List Token) :
-      Except String (OwnStmt × List Token) := do
+  private partial def parseOwnStmt (depth : Nat) (tokens : List Token) :
+      Except String (OwnStep × List Token) := do
+    let simple (stmt : OwnStmt) (rest : List Token) : OwnStep × List Token :=
+      (fun _ => [stmt], rest)
     let unary (ctor : OwnArg → OwnStmt) (rest : List Token) := do
-      let (arg, rest) ← parseOwnArg rest
-      return (ctor arg, ← expect (.symbol ';') rest)
+      let (arg, rest) ← parseExpr rest .owned
+      return (unaryStep depth arg ctor, ← expect (.symbol ';') rest)
     let focus (right : Bool) (rest : List Token) := do
-      let (body, rest) ← parseOwnBody (← expect (.symbol '{') rest)
-      return (OwnStmt.focus right body, rest)
-    let alternatives (ctor : List OwnStmt → List OwnStmt → OwnStmt) (rest : List Token) := do
-      let (yes, rest) ← parseOwnBody (← expect (.symbol '{') rest)
+      let (body, rest) ← parseOwnBody (depth + 1) (← expect (.symbol '{') rest)
+      return simple (.focus right body) rest
+    let alternatives (rest : List Token) := do
+      let (yes, rest) ← parseOwnBody (depth + 1) (← expect (.symbol '{') rest)
       let rest ← expect (.word "else") rest
-      let (no, rest) ← parseOwnBody (← expect (.symbol '{') rest)
-      return (ctor yes no, rest)
+      let (no, rest) ← parseOwnBody (depth + 1) (← expect (.symbol '{') rest)
+      return (yes, no, rest)
     let invocation (description : String) (rest : List Token) := do
       let (fn, rest) ← parseName rest description
-      let rest ← expect (.symbol '(') rest
-      let (args, rest) ← match rest with
-        | ⟨.symbol ')', _⟩ :: _ => pure ([], rest)
-        | _ => do
-          let (arg, rest) ← parseOwnArg rest
-          parseCommaTail parseOwnArg rest [arg]
-      return (fn, args, ← expect (.symbol ')') rest)
+      let (args, rest) ← parseOperands rest true
+      return (fn, args, rest)
     match tokens with
     | ⟨.word "word", _⟩ :: rest =>
       let (name, rest) ← parseName rest "a local word name"
       let (expr, rest) ← parseExpr (← expect (.symbol '=') rest) .owned
-      return (.word name expr, ← expect (.symbol ';') rest)
+      return simple (.word name expr) (← expect (.symbol ';') rest)
     | ⟨.word "if", _⟩ :: rest =>
       let (test, rest) ← parseExpr rest .owned
-      alternatives (.branch test) rest
+      let (yes, no, rest) ← alternatives rest
+      return simple (.branch test yes no) rest
     | ⟨.word "save", _⟩ :: rest => unary .save rest
     | ⟨.word "take", _⟩ :: rest =>
       let (name, rest) ← parseName rest "a local word name"
-      return (.take name, ← expect (.symbol ';') rest)
-    | ⟨.word "scratch", _⟩ :: rest => alternatives .scratch rest
+      return simple (.take name) (← expect (.symbol ';') rest)
+    | ⟨.word "scratch", _⟩ :: rest =>
+      let (yes, no, rest) ← alternatives rest
+      return simple (.scratch yes no) rest
     | ⟨.word "commit", _⟩ :: rest =>
-      let (arg, rest) ← parseOwnArg (← expect (.symbol '(') rest)
-      let (args, rest) ← parseCommaTail parseOwnArg rest [arg]
-      let rest ← expect (.symbol ')') rest
-      return (.commit args, ← expect (.symbol ';') rest)
-    | ⟨.word "start", _⟩ :: rest => return (.start, ← expect (.symbol ';') rest)
+      let (args, rest) ← parseOperands rest false
+      return (operandStep depth args .commit, ← expect (.symbol ';') rest)
+    | ⟨.word "start", _⟩ :: rest => return simple .start (← expect (.symbol ';') rest)
     | ⟨.word "advance", _⟩ :: rest =>
       let (item, rest) ← parseName rest "an item name"
       let rest ← expect (.symbol '=') rest
       let (edit, rest) ← parseArrayExpr rest
-      return (.advance item edit, ← expect (.symbol ';') rest)
+      return simple (.advance item edit) (← expect (.symbol ';') rest)
     | ⟨.word "reserve", _⟩ :: rest => unary .reserve rest
     | ⟨.word "trim", _⟩ :: rest => do
-      let (arg, rest) ← parseOwnArg rest
+      let (arg, rest) ← parseExpr rest .owned
       let (side, rest) ← match rest with
         | ⟨.word "from", _⟩ :: more => match more with
           | ⟨.word "front", _⟩ :: tail => pure (TrimEnd.front, tail)
           | ⟨.word "back", _⟩ :: tail => pure (TrimEnd.back, tail)
           | _ => expected "'front' or 'back'" more
         | _ => pure (TrimEnd.back, rest)
-      return (.trim arg side, ← expect (.symbol ';') rest)
+      return (unaryStep depth arg (.trim · side), ← expect (.symbol ';') rest)
     | ⟨.word "fill", _⟩ :: rest => unary .fill rest
-    | ⟨.word "cancel", _⟩ :: rest => return (.cancel, ← expect (.symbol ';') rest)
+    | ⟨.word "cancel", _⟩ :: rest => return simple .cancel (← expect (.symbol ';') rest)
     | ⟨.word "wrap", _⟩ :: rest =>
       let (typeName, rest) ← parseOwnTypeName rest "a linear type name"
       let rest ← expect (.symbol '.') rest
       let (tag, rest) ← parseName rest "a linear type case tag"
-      return (.wrap typeName tag, ← expect (.symbol ';') rest)
+      return simple (.wrap typeName tag) (← expect (.symbol ';') rest)
     | ⟨.word "match", _⟩ :: rest =>
       let (side, rest) := match rest with
         | ⟨.word "first", _⟩ :: rest => (some false, rest)
         | ⟨.word "second", _⟩ :: rest => (some true, rest)
         | _ => (none, rest)
-      let (arms, rest) ← parseOwnArms (← expect (.symbol '{') rest) []
-      return (.cases side arms, rest)
+      let (arms, rest) ← parseOwnArms (depth + 1) (← expect (.symbol '{') rest) []
+      return simple (.cases side arms) rest
     | ⟨.word "reorder", _⟩ :: rest =>
       let (source, rest) ← parseOwnShape rest "an input owner label"
       let (target, rest) ← parseOwnShape (← expect (.word "to") rest) "an output owner label"
-      return (.reorder source target, ← expect (.symbol ';') rest)
+      return simple (.reorder source target) (← expect (.symbol ';') rest)
     | ⟨.word "first", _⟩ :: rest => focus false rest
     | ⟨.word "second", _⟩ :: rest => focus true rest
     | ⟨.word "call", _⟩ :: rest =>
@@ -151,20 +183,22 @@ mutual
         | ⟨.word "contract", _⟩ :: (tail@(⟨.word _, _⟩ :: _)) => (CallMode.contract, tail)
         | _ => (CallMode.linked, rest)
       let (fn, args, rest) ← invocation "an owned function name" rest
-      return (.call mode fn args, ← expect (.symbol ';') rest)
+      return (operandStep depth args (.call mode fn), ← expect (.symbol ';') rest)
     | ⟨.word "borrow", _⟩ :: rest =>
       let (path, rest) := projectionPrefix rest
       let (fn, args, rest) ← invocation "an array function name" rest
       match rest with
       | ⟨.word "into", _⟩ :: rest =>
         let (dest, rest) ← parseName rest "a local word name"
-        return (.borrowInto path fn args dest, ← expect (.symbol ';') rest)
+        return (operandStep depth args (.borrowInto path fn · dest), ← expect (.symbol ';') rest)
       | ⟨.word "then", _⟩ :: rest =>
         let (dest, rest) ← parseName (← expect (.word "word") rest) "a local word name"
-        let (stmt, rest) ← alternatives (.borrowThen path fn args dest) rest
+        let (yes, no, rest) ← alternatives rest
+        let stmt := operandStep depth args (.borrowThen path fn · dest yes no)
         return (stmt, ← expect (.symbol ';') rest)
       | _ =>
-        let stmt := path.foldr (fun side body => OwnStmt.focus side [body]) (.borrow fn args)
+        let stmt := operandStep depth args fun values =>
+          path.foldr (fun side body => OwnStmt.focus side [body]) (.borrow fn values)
         return (stmt, ← expect (.symbol ';') rest)
     | _ => expected "an owned function statement or '}'" tokens
 end
@@ -258,7 +292,7 @@ private def parseOwnHint (tokens : List Token) : Except String (OwnHint × List 
   | ⟨.word "when", _⟩ :: rest =>
     let (name, rest) ← parseName rest "a word parameter name"
     let rest ← expect (.paired '=' '=') rest
-    let (value, rest) ← parseOwnArg rest
+    let (value, rest) ← parseProofOperand rest
     let hint : OwnHint := { guard := some (name, value) }
     match rest with
     | ⟨.word "infer", _⟩ :: rest => return (hint, rest)
@@ -283,7 +317,7 @@ private def parseMeasureClaim (exitTag : Option String) (tokens : List Token) :
     let (name, rest) ← parseName rest "an input measure name"
     return ({ exitTag, path, target, source := .input fields name }, rest)
   | _ =>
-    let (width, rest) ← parseOwnArg rest
+    let (width, rest) ← parseProofOperand rest
     return ({ exitTag, path, target, source := .word width }, rest)
 
 private structure OwnProof where
@@ -359,7 +393,7 @@ def parseOwnFn (tokens : List Token) : Except String (OwnFn × List Token) := do
       parseOwnProof (← expect (.symbol '{') rest) {}
     | _ => pure ({}, rest)
   let rest ← expect (.symbol '{') rest
-  let (body, rest) ← parseOwnBody rest
+  let (body, rest) ← parseOwnBody 0 rest
   return ({ name, input, output, params, body, hints := proof.hints.reverse,
             measures := proof.measures.reverse,
             conditions := proof.conditions.reverse,

@@ -13,7 +13,7 @@ elab "variants% " ty:ident : term => do
 
 private def required : List String :=
   variants% V.Contract ++ variants% V.Cost ++ variants% V.Cmd ++ variants% V.Op ++
-  variants% V.PoolExpr ++ variants% V.PoolArg ++ variants% V.Delivery ++
+  variants% V.Delivery ++
   variants% V.Stmt ++ variants% V.Count ++ variants% V.Expr ++ variants% V.Cmp ++
   variants% V.Bin ++ variants% V.Driver ++ variants% V.ArrayStmt ++
   variants% V.IndexExpr ++ variants% V.IndexStmt ++ variants% V.DescentStmt ++
@@ -141,12 +141,6 @@ private def ownShape (s : OwnShape) : List String :=
 private def ownArg (arg : OwnArg) : List String :=
   [(variants% V.OwnArg)[arg.ctorIdx]!]
 
-private def poolExpr (e : PoolExpr) : List String :=
-  (variants% V.PoolExpr)[e.ctorIdx]! :: match e with
-    | .div a _ => poolExpr a
-    | .min a b => poolExpr a ++ poolExpr b
-    | .lit _ | .var _ | .length _ => []
-
 private partial def ownStmt (s : OwnStmt) : List String :=
   (variants% V.OwnStmt)[s.ctorIdx]! :: match s with
     | .word _ e => expr e
@@ -173,15 +167,14 @@ private partial def ownStmt (s : OwnStmt) : List String :=
 
 private partial def poolOp (op : Op) : List String :=
   let features := match op with
-    | .word _ e | .assign _ e | .branch e .. => poolExpr e
+    | .word _ e | .assign _ e | .branch e .. => expr e
     | .bindOwner _ _ _ args =>
-      if args.any (fun | .word _ => true | _ => false) then ["live owner argument"] else []
-    | .apply _ _ _ args delivery _ _ =>
-      (variants% V.Delivery)[delivery.ctorIdx]! ::
-        args.map (fun arg => (variants% V.PoolArg)[arg.ctorIdx]!)
-    | .invoke _ _ _ fallback dest | .stream _ _ _ _ fallback dest =>
-      (if dest.isSome then ["call then push"] else []) ++
-      (if dest.isSome && fallback.isSome then ["fallible word delivery"] else []) ++
+      args.flatMap expr ++ (if args.any (fun | .var _ => true | _ => false) then ["live owner argument"] else [])
+    | .apply _ _ _ args delivery _ fallback =>
+      let push := match delivery with | .push _ => true | _ => false
+      [(variants% V.Delivery)[delivery.ctorIdx]!] ++ args.flatMap expr ++
+      (if push then ["call then push"] else []) ++
+      (if push && fallback.isSome then ["fallible word delivery"] else []) ++
       (if fallback.isSome then ["pool call fallback"] else [])
     | _ => []
   (variants% V.Op)[op.ctorIdx]! :: (features ++ op.children.flatMap poolOp)

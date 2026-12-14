@@ -91,7 +91,7 @@ private def compareTickets (p : Pool) : IO Unit := do
       for forward in [false, true] do
         let fn := if forward then "acquireThree" else "begin"
         let args := if forward then [] else [3]
-        let t ← fromCheck (Pool.quote [] s (.bindOwner "t" fn "a" (args.map PoolArg.lit)) table space)
+        let t ← fromCheck (Pool.quote [] s (.bindOwner "t" fn "a" (args.map Expr.lit)) table space)
         -- The dispatch precedes reserve. Its refund can pay for the match
         -- and wrapping that follow it, including on the refusal path.
         let dispatch := 1 + forward.toNat
@@ -105,7 +105,7 @@ private def compareTickets (p : Pool) : IO Unit := do
           let words := if undo then [] else [5]
           let action := if undo then Owned.release else Owned.resolve ⟨5, by decide⟩
           let reference := action.run start.out 0
-          let u ← fromCheck (Pool.quote [] t.after (.bindOwner "a" close "t" (words.map PoolArg.lit)) table 0)
+          let u ← fromCheck (Pool.quote [] t.after (.bindOwner "a" close "t" (words.map Expr.lit)) table 0)
           let [("a", .buffer result)] := u.after.live
             | throw (IO.userError "expected exactly the original array handle")
           let charge := if ready then 4 else 2

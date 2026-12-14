@@ -37,34 +37,25 @@ structure Formula (α : Type) where
   read : α → Word
   cost : Nat
 
-private def compileWord {α : Type} (resolve : String → Except String (α → Word)) :
-    Expr → Except String (α → Word)
-  | .lit n => do
-    let v ← wordLiteral n
-    return fun _ => v
-  | .var x => resolve x
-  | .bin op a b => do
-    let l ← compileWord resolve a
-    let r ← compileWord resolve b
-    return fun env => op.evalWord (l env) (r env)
-  | .compare op a b => do
-    let l ← compileWord resolve a
-    let r ← compileWord resolve b
-    return fun env => op.evalWord (l env) (r env)
-  | .select condition yes no => do
-    let c ← compileWord resolve condition
-    let y ← compileWord resolve yes
-    let n ← compileWord resolve no
-    return fun env => Word.select (c env) (y env) (n env)
-  | .min a b => do
-    let l ← compileWord resolve a
-    let r ← compileWord resolve b
-    return fun env => min (l env) (r env)
-  | .length .. => .error "length requires a count expression"
+private def frameContext {α : Type} (resolve : String → Except String (α → Word)) :
+    ScalarContext (α → Word) (α → Word) where
+  literal n := do
+    let w ← wordLiteral n
+    return fun _ => w
+  variableRef := resolve
+  length _ := .error "length requires a count expression"
+  minimum x y env := min (x env) (y env)
+  quotient x d := do
+    let divisor ← wordLiteral d
+    return fun env => Bin.div.evalWord (x env) divisor
+  asWord := .ok
+  binary op x y env := op.evalWord (x env) (y env)
+  compare op x y env := op.evalWord (x env) (y env)
+  select c x y env := Word.select (c env) (x env) (y env)
 
 def formula (resolve : String → Except String (α → Word)) (e : Expr) :
     Except String (Formula α) := do
-  return ⟨← compileWord resolve e, e.cost⟩
+  return ⟨← e.scalar (frameContext resolve), e.cost⟩
 
 def param (f : ArrayFn) (name : String) :
     Except String (Vector Word f.params.length → Word) := do

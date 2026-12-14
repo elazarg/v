@@ -188,3 +188,11 @@ The [retry regression](../tests/readiness.py) exchanges two providers that enlar
 | Enlarge B | 1 | 2 | Succeeds, A becomes `[9, 8, 8]` | 24 |
 
 The allocator doubles capacity on growth when that exceeds the requested size. Three free cells let the smaller A grow to three slots. The larger A needs four. Dropping scratch before retry restores success for both at 24 credits. A client needing guaranteed success can rely on [spare capacity](../V/OwnerObservations.lean) on the selected owner. The theorem `reserve_at_any_space_iff` shows exactly which requests succeed for every free-space allowance on an unchanged array.
+
+### Choosing a boundary when a representation changes
+
+The [ticket experiment](../experimental/modularity/README.md) compares a pending reservation with an array whose reservation was cancelled early. Both publish the same width guarantee. Their live tickets have different payloads and can hold different credits. Direct replacement fails the type check.
+
+The same [adapter](../experimental/modularity/adapter.vlib) works with either provider. Its `prepare` acquires and releases the ticket within a single owning function, so its caller sees only an array on either exit. Check `prepare` with `--against` after building the adapter twice. This establishes the resource boundary for that operation. A client calling the imported ticket functions separately still depends on those functions and must check its own schedule.
+
+In the example both adapters spend 12 credits. One needs 19 on entry and the other needs 14. A caller with 20 credits meets the published grant for both. A caller with 18 can run only the second implementation. A future module boundary needs to control which names clients can use as well as which resources cross the boundary.

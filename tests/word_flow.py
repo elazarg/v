@@ -99,6 +99,14 @@ def check_delivery(cli, path):
     trace_event(lines, 'call append(dst, 7) -> full ')
     trace_event(lines, 'drop arg value=0 ')
     require(not any(line.startswith('word receipt ') for line in lines), lines)
+    # Evaluate before taking the loan. The refusal still pays for all
+    # three nodes and the old value remains available to the fallback.
+    computed = body.replace('word arg)', 'word arg + len(dst))').replace('set arg = 0;', 'set arg = arg + 1;')
+    fixture(path, computed, grow, cells=2)
+    lines = invoke(cli, 'trace', path).splitlines()
+    event, ledger = trace_event(lines, 'call append(dst, 7) -> full ')
+    require(fields(event)['reads'] == 3 and fields(ledger)['work'] == fields(event)['spent'] + 4, event)
+    trace_event(lines, 'drop arg value=8 ')
     # Three cells admit growth but cannot hold the result. The fallback
     # must never receive control after the successful append.
     fixture(path, body, grow, cells=3)
@@ -179,7 +187,7 @@ def check_rejections(cli, path):
         ('word x = 1; word x = 2;', "handle 'x' is already live"),
         ('array dst; word x = 1; call identity(dst, 2) then word x;',
          "handle 'x' is already live"),
-        ('word x = 1 / 0;', 'expected a positive natural number divisor, found 0'),
+        ('word x = 4294967296 / 0;', 'word operand 4294967296 exceeds 4294967295'),
         ('word x = 4294967296;', 'pool expression 4294967296 exceeds 4294967295'),
         ('array dst; call identity(dst, 4294967296);', 'word literal 4294967296 exceeds 4294967295'),
     ):
