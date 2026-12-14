@@ -4,6 +4,7 @@ Run the exploratory replays separately. The main build has no dependency on this
 
 | Study | Observation | What would justify a language feature? |
 | --- | --- | --- |
+| [One scan for words and pairs](generic/README.md) | The same traversal works with two layouts and two comparison policies. Changing the comparator can change the answer and the refund. | Check two instantiations in one library and make incomplete records visible to the client. |
 | [LLVM feedback](llvm/README.md) | Folding additions, eliminating guards and reusing checked loads saved V steps. A store through a potentially equal address makes reuse unsound even when the final buffer agrees. | Validate a family of memory rewrites with a shared proof of address separation. Keep semantic validation, V pricing and target observations separate. |
 | [Ticket representations](modularity/README.md) | An unchanged adapter passes replacement across two private layouts. Splitting the calls exposes different amounts of liquid credit. | A client must keep a live ticket across calls. Explicit exports now hide internal helpers. A client retaining a ticket still needs a guarantee about its obligations. |
 | [Logarithmic traversals](traversal/README.md) | Tree walks and bounded visits now share an interpreter. The experimental partition adapter preserves the result and probe count. | Before replacing the existing partition implementation, measure host costs and identify a client that benefits from the change. |
