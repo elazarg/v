@@ -70,28 +70,31 @@ private def printStepBudget : Contract → IO Unit
     IO.println s!"target budget at_most ifzero({zero.pretty}, {positive.pretty}) verified"
   | _ => pure ()
 
-private def inlineBackend : Backend := { Backend.direct with inlineCalls := true }
+private def registerBackend (backend : ArrayPricing.Mode) : Backend :=
+  { Backend.direct with inlineCalls := backend.inlineCalls }
 
-private def priceRegister (path name mode : String) (decls : List Decl) (driver : Driver)
+private def priceRegister (path name : String) (backend : Option ArrayPricing.Mode)
+    (decls : List Decl) (driver : Driver)
     (target : Contract) (frames : Option Nat) : IO Unit := do
-  if mode == "auto" then
-    let choices := [("direct", Backend.direct), ("inline", inlineBackend)]
-    let result ← sourceResult path <|
-      Sharing.search choices decls name target frames
-        (fun entries => (checkDriver entries driver).map fun _ => ())
-    printPrice result.inferred result.mode
-  else
-    let backend := if mode == "inline" then inlineBackend else Backend.direct
+  if let some backend := backend then
+    if backend.allVisits then
+      throw (IO.userError s!"backend '{backend.name}' requires an array function")
     let entries ← sourceResult path do
-      let entries ← Sharing.checkAndLower backend decls
+      let entries ← Sharing.checkAndLower (registerBackend backend) decls
       let _ ← checkDriver (entries.map (·.source)) driver
       return entries
     let some entry := entries.find? (·.source.name == name)
       | throw (IO.userError s!"unknown function: {name}")
     -- A named target still reports its inferred price on budget failure.
-    printPrice entry mode
-    if let .error message := Sharing.certifyPrice mode entry target frames then
+    printPrice entry backend.name
+    if let .error message := Sharing.certifyPrice backend.name entry target frames then
       throw (IO.userError message)
+  else
+    let choices := (ArrayPricing.Mode.choices.filter (!·.allVisits)).map fun b => (b.name, registerBackend b)
+    let result ← sourceResult path <|
+      Sharing.search choices decls name target frames
+        (fun entries => (checkDriver entries driver).map fun _ => ())
+    printPrice result.inferred result.mode
 
 private def printArrayPrice (p : ArrayPricing.Price) : IO Unit :=
   IO.println s!"{p.name}(n) target steps at_most {p.bound.pretty} frames {p.frames} ({p.mode})"
@@ -102,18 +105,17 @@ private def validateArraySource (path : String) (decls : List Decl) (pool : Pool
     unless (System.FilePath.mk path).extension == some "vlib" do
       let _ ← checkDriver entries (.pool pool)
 
-private def arrayModes := ["direct", "inline", "direct-all", "inline-all"]
-
-private def inferArrayPrice (pool : Pool) (name mode : String) : Except String ArrayPricing.Price :=
-  ArrayPricing.infer pool name (mode.startsWith "inline") (mode.endsWith "-all")
+private def inferArray (backend : ArrayPricing.Mode) (pool : Pool) (name : String) :
+    Except String ArrayPricing.Price :=
+  ArrayPricing.infer pool name backend.inlineCalls backend.allVisits
 
 private def quoteArray (path name mode len capacity : String) (readers : List String) : IO Unit := do
-  unless arrayModes.contains mode do
-    throw (IO.userError "quote expects direct, inline, direct-all, or inline-all")
+  let some backend := ArrayPricing.Mode.parse mode
+    | throw (IO.userError "quote expects direct, inline, direct-all, or inline-all")
   let (decls, .pool pool) ← Library.load path
     | throw (IO.userError "quote requires a library or pool")
   validateArraySource path decls pool
-  let p ← sourceResult path (inferArrayPrice pool name mode)
+  let p ← sourceResult path (inferArray backend pool name)
   let d ← readNat "LENGTH" len
   let c ← readNat "CAPACITY" capacity
   let (lengths, rest) := readers.span (· != "--words")
@@ -124,26 +126,28 @@ private def quoteArray (path name mode len capacity : String) (readers : List St
   let reserved ← sourceResult path (p.quote d c sizes words)
   IO.println s!"{name} reserved={reserved} frames={p.frames} ceiling={p.bound.eval (d + sizes.sum)} ({p.mode})"
 
-private def priceArray (path name mode : String) (decls : List Decl) (pool : Pool)
-    (target : Contract) (frames : Option Nat) : IO Unit := do
+private def priceArray (path name : String) (backend : Option ArrayPricing.Mode)
+    (decls : List Decl) (pool : Pool) (target : Contract) (frames : Option Nat) : IO Unit := do
   validateArraySource path decls pool
   let steps ← match target with
     | .infer => pure none
     | .atMost bound => pure (some bound)
     | _ => throw (IO.userError "array pricing requires a polynomial target step budget")
-  if mode == "auto" then
-    let result ← sourceResult path (ArrayPricing.search pool name steps frames)
-    printArrayPrice result.inferred
-  else
-    let inferred ← sourceResult path (inferArrayPrice pool name mode)
+  if let some backend := backend then
+    let inferred ← sourceResult path (inferArray backend pool name)
     printArrayPrice inferred
     if let .error message := ArrayPricing.certify inferred steps frames then
       throw (IO.userError message)
+  else
+    let result ← sourceResult path (ArrayPricing.search pool name steps frames)
+    printArrayPrice result.inferred
 
 private def price (path name mode : String) (maxSteps maxFrames : Option String) : IO Unit := do
   let (target, frames) ← readTarget maxSteps maxFrames
-  unless mode == "auto" || arrayModes.contains mode do
-    throw (IO.userError s!"backend must be direct, inline, direct-all, inline-all, or auto: {mode}")
+  let backend ← if mode == "auto" then pure none else do
+    let some backend := ArrayPricing.Mode.parse mode
+      | throw (IO.userError s!"backend must be direct, inline, direct-all, inline-all, or auto: {mode}")
+    pure (some backend)
   let (decls, driver) ← Library.load path
   let arrayPool := match driver with
     | .pool pool =>
@@ -151,11 +155,8 @@ private def price (path name mode : String) (maxSteps maxFrames : Option String)
       else none
     | _ => none
   match arrayPool with
-  | some pool => priceArray path name mode decls pool target frames
-  | none =>
-    if mode.endsWith "-all" then
-      throw (IO.userError s!"backend '{mode}' requires an array function")
-    priceRegister path name mode decls driver target frames
+  | some pool => priceArray path name backend decls pool target frames
+  | none => priceRegister path name backend decls driver target frames
   printStepBudget target
   if let some capacity := frames then
     IO.println s!"target frame budget {capacity} verified"

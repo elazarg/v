@@ -7,13 +7,28 @@ inductive Implementation where
   | array (fn : Borrow.Function)
   | stream (fn : Borrow.StreamFn)
 
+/-- A named target is determined by two independent lowering choices.
+    Parsing a CLI target and reporting an inferred price use the same spelling. -/
+structure Mode where
+  inlineCalls : Bool := false
+  allVisits : Bool := false
+  deriving DecidableEq
+
+def Mode.name (p : Mode) : String :=
+  (if p.inlineCalls then "inline" else "direct") ++ (if p.allVisits then "-all" else "")
+
+def Mode.choices : List Mode :=
+  [{}, { inlineCalls := true }, { allVisits := true }, { inlineCalls := true, allVisits := true }]
+
+def Mode.parse (name : String) : Option Mode :=
+  choices.find? (·.name == name)
+
 structure Price where
   implementation : Implementation
   inlineCalls : Bool
   allVisits : Bool := false
 
-def Price.mode (p : Price) : String :=
-  (if p.inlineCalls then "inline" else "direct") ++ (if p.allVisits then "-all" else "")
+def Price.mode (p : Price) : String := Mode.name ⟨p.inlineCalls, p.allVisits⟩
 
 def Price.name (p : Price) : String :=
   match p.implementation with
