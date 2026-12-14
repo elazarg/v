@@ -174,29 +174,33 @@ mutual
   private partial def parsePathArms (syntaxFor : PathParser P N) (tokens : List Token) :
       Except String (PathStmt P N × PathStmt P N × List Token) := do
     let (yes, rest) ← parsePathBlock syntaxFor tokens
-    let rest ← expect (.word "else") rest
-    let (no, rest) ← parsePathBlock syntaxFor rest
-    return (yes, no, rest)
+    if let ⟨.word "else", _⟩ :: rest := rest then
+      let (no, rest) ← parsePathBlock syntaxFor rest
+      return (yes, no, rest)
+    return (yes, .done, rest)
 
   private partial def parsePathBody (syntaxFor : PathParser P N) (tokens : List Token) :
       Except String (PathStmt P N × List Token) := do
     match tokens with
+    | ⟨.symbol '}', _⟩ :: _ => return (.done, tokens)
     | ⟨.word "if", _⟩ :: ⟨.word "index", _⟩ :: ⟨.word name, _⟩ :: rest =>
       let rest ← expect (.symbol '=') rest
       let (index, rest) ← syntaxFor.probe rest
       let (yes, no, rest) ← parsePathArms syntaxFor rest
-      return (.probe name index yes no, rest)
+      let (tail, rest) ← parsePathBody syntaxFor rest
+      return (.probe name index yes no tail, rest)
     | ⟨.word "if", _⟩ :: rest =>
       let (test, rest) ← parseArrayExpr rest
       let (yes, no, rest) ← parsePathArms syntaxFor rest
-      return (.branch test yes no, rest)
+      let (tail, rest) ← parsePathBody syntaxFor rest
+      return (.branch test yes no tail, rest)
     | ⟨.word "next", _⟩ :: rest =>
       let (name, rest) ← syntaxFor.next rest
       return (.next name, ← expect (.symbol ';') rest)
     | ⟨.word "break", _⟩ :: rest => return (.stop, ← expect (.symbol ';') rest)
     | _ =>
       let (op, rest) ← parseIndexStmt tokens
-        "an indexed operation, 'if', 'next', or 'break' in an indexed traversal"
+        "an indexed operation, 'if' or '}'"
       let (body, rest) ← parsePathBody syntaxFor rest
       return (.step op body, rest)
 end
@@ -241,9 +245,9 @@ mutual
     | ⟨.word "if", _⟩ :: ⟨.word "index", _⟩ :: ⟨.word cursor, _⟩ :: rest =>
       let rest ← expect (.symbol '=') rest
       let ((offset, array), rest) ← parseWordProbe rest
-      let (hit, rest) ← parseIndexBlock rest
-      let rest ← expect (.word "else") rest
-      let (miss, rest) ← parseIndexBlock rest
+      let standalone : PathParser (Expr × String) Empty :=
+        ⟨parseWordProbe, fun _ => throw "'next' requires an enclosing traversal"⟩
+      let (hit, miss, rest) ← parsePathArms standalone rest
       return (.atIndex cursor array offset hit miss, rest)
     | ⟨.word "if", _⟩ :: ⟨.word "len", _⟩ :: ⟨.symbol '(', _⟩ :: rest =>
       let (array, rest) ← parseName rest "an array parameter name"

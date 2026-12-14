@@ -83,9 +83,9 @@ private def indexStmt (s : IndexStmt) : List String :=
 private def pathStmt (probe : P → List String) (s : PathStmt P N) : List String :=
   (variants% V.PathStmt)[s.ctorIdx]! :: match s with
     | .step op rest => indexStmt op ++ pathStmt probe rest
-    | .branch test yes no => expr test ++ pathStmt probe yes ++ pathStmt probe no
-    | .probe _ index yes no => probe index ++ pathStmt probe yes ++ pathStmt probe no
-    | .next _ | .stop => []
+    | .branch test yes no rest => expr test ++ pathStmt probe yes ++ pathStmt probe no ++ pathStmt probe rest
+    | .probe _ index yes no rest => probe index ++ pathStmt probe yes ++ pathStmt probe no ++ pathStmt probe rest
+    | .done | .next _ | .stop => []
 
 private partial def arrayStmt (s : ArrayStmt) : List String :=
   (variants% V.ArrayStmt)[s.ctorIdx]! :: match s with
@@ -95,7 +95,7 @@ private partial def arrayStmt (s : ArrayStmt) : List String :=
       (if reverse then ["reverse element scan"] else []) ++ body.flatMap arrayStmt
     | .drain _ _ _ _ predicate _ body => expr predicate ++ body.flatMap arrayStmt
     | .indexed _ _ _ body | .prefixes _ _ body _ => body.flatMap indexStmt
-    | .atIndex _ _ offset hit miss => expr offset ++ hit.flatMap indexStmt ++ miss.flatMap indexStmt
+    | .atIndex _ _ offset hit miss => expr offset ++ pathStmt (expr ·.1) hit ++ pathStmt (expr ·.1) miss
     | .bounded limit body =>
       (variants% V.RepeatBound)[limit.ctorIdx]! :: pathStmt (fun p => expr p.1) body
     | .descend _ _ body | .ascend _ _ body => pathStmt indexExpr body

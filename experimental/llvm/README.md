@@ -17,7 +17,8 @@ pool still has separate invocation charges.
 
 The [control-flow experiment](#can-llvm-remove-a-guard) takes a second
 route through LLVM. It removes a redundant early return and checks which
-path saves a step.
+path saves a step. The [memory experiment](#can-llvm-reuse-a-checked-load)
+checks a redundant load, a wrapping store and an out-of-bounds return.
 
 ## Replay
 
@@ -182,3 +183,51 @@ flags, reachability of the second guard and budget. The LLVM text and ABI
 remain outside the Lean proof. This case has no array accesses, allocation
 or failure exits. A bounds check would need additional evidence about
 memory and the consequences of a failed check.
+
+## Can LLVM reuse a checked load?
+
+[`doubleAt`](memory.vlib) doubles an initialized word in place and returns
+its old value. On a failed index check, it returns the caller's fallback
+and leaves the entire buffer untouched. A miss is an ordinary word return.
+Neither path requests storage or raises an allocation failure.
+
+The source loads the checked slot twice. Its second load overwrites the
+index argument, but the checked address is already fixed. LLVM 21's
+`early-cse` pass reuses the first value in the wrapping add. Both loads
+originally occurred after the unsigned length test with no intervening
+write. The store stays on the success path. The 64-bit return packs a hit
+bit above the low word so the tests can distinguish a miss even if the old
+word and fallback are equal.
+
+| Index | Original work / refund | Replacement work / refund |
+| --- | --- | --- |
+| Below length | 13 / 0 | 11 / 0 |
+| At or above length | 4 / 9 | 4 / 7 |
+
+V rejects the original 11-step promise. With `steps infer` for the baseline,
+the check and return each cost two steps. Each evaluated load adds two,
+and the store with addition costs five. Only a hit saves work.
+
+The [driver](Memory.lean) accepts one exact pair of V declarations and the
+complete canonical one-load LLVM module. It reparses the emitted V before
+publication. `check` proves each parsed declaration matches the corresponding
+syntax apart from its source position, retaining the budget. For the baseline
+and the 11-step replacement, `compiled_receipt` checks `Borrow.compile` and
+`Program.run` against the table and the specified return and buffer update
+for all buffers, word arguments and available space. Both use zero scratch.
+The proof covers V. LLVM semantics, printing and the native ABI remain
+outside it. Native callers must supply an accurate length and a suitably
+aligned, writable array of that many words, with exclusive access.
+
+The [replay](memory.py) checks V's `trace-index` access sequence and samples
+both native kernels, including a null pointer at length zero. It assembles
+and rejects changed bounds, addresses, stores, fallback values and an
+unconditional load. It also rejects an intervening V store and a ten-step
+promise. To inspect the successful case separately, run
+
+```sh
+tmp=$(mktemp -d)
+lake env lean --run experimental/llvm/Memory.lean experimental/llvm/memory.vlib "$tmp/run"
+cat "$tmp/run/"*.ll "$tmp/run/optimized.vlib"
+.lake/build/bin/v check "$tmp/run/optimized.vlib"
+```

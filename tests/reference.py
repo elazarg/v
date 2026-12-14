@@ -30,7 +30,9 @@ def check(cli, folder):
 
     # The README adapter includes its imports and public surface. Check
     # the shorter excerpt in the reference against that same source.
-    surface, walk, helper = snippets('docs/Language.md')
+    surface, comparator, walk, helper = snippets('docs/Language.md')
+    # The executable sorting-network example exercises this exact helper.
+    require(comparator in (LIBRARY / 'network.vlib').read_text(), comparator)
     require(booking.startswith(surface), surface)
     submit, = snippets('examples/README.md')
     for name, body in (('booking', booking), ('ingest', 'use "ingest.vlib";\n' + submit)):

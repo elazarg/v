@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 
 from caller import check_caller
 from guard import check_guards
+from memory import check_memory
 from observe import observe
 
 HERE = Path(__file__).resolve().parent
@@ -56,6 +57,7 @@ def replay(tmp):
 
     check_caller(invoke, CLI, SOURCE, tmp / "fold")
     check_guards(invoke, CLI, tmp)
+    check_memory(invoke, CLI, tmp)
     report = observe(tmp / "fold")
     if (report["function"], report["source"]["v_body_steps"], report["optimized"]["v_body_steps"],
             report["steps_at_most"]) != ("offset", 6, 4, 4):

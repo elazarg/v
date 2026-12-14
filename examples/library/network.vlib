@@ -1,0 +1,20 @@
+export sortPrefix3;
+
+fn compareExchange(mut array data, word left, word right) steps infer {
+  let x = 0;
+  let y = 0;
+  if index i = left in data {
+    if index j = right in data {
+      load data[i] into x;
+      load data[j] into y;
+      if x > y { swap data[i] data[j]; }
+    }
+  }
+}
+
+// Sort the first three words, or the whole array if it is shorter.
+fn sortPrefix3(mut array data) steps at_most 75 {
+  call compareExchange(data, 0, 1);
+  call compareExchange(data, 1, 2);
+  call compareExchange(data, 0, 1);
+}
