@@ -2,7 +2,9 @@
 
 **Goal.** A library author can publish a checked resource contract once. An unfamiliar client can use it without reading the implementation, and a compiler can choose a cheaper implementation while preserving its promises. Keep routine reasoning automatic. Spend annotations on the invariants that determine whether the algorithm fits.
 
-**Current priority.** Preserve useful distinctions when merging wide flows. Measure where the current path limit loses precision. Check any proposed strategy against both linked and modular callers, including the cost of checking them.
+**Current priority.** Make [interactions between features](Interactions.md) predictable. For every supported combination, specify what moves, which exit occurs, what work is charged and which evidence a caller can rely on. Exercise these rules in libraries. Document why a combination is restricted and keep speculative mechanisms in `experimental/`.
+
+**Precision is best effort.** An upper bound must be sound. It can be loose. Improve inference when a practical client exposes an obstruction. A tighter estimate by itself is insufficient reason for a new construct or a special case.
 
 ## Delivery order
 
@@ -26,7 +28,9 @@
 | 13. Check callers against published evidence | Complete for explicit ownership calls | Both controls now agree under contract calls. The intake library has identical public estimates across providers in both modes of the [modular replay](../trials/07-intake/development/README.md#checking-the-provider-boundary). |
 | 13a. Preserve precision at the call boundary | Complete for net debit and growth | Verify both caps on intake and two successive parcel audits. Check the effect of weakening each promise independently. |
 | 12. Bound the visits of a conditional scan | Complete for mutable element scans | The loop enforces its visit limit in either direction. The five-ticket grant is independent of prefix size, and a second library certifies two passes using the same rule. |
-| 14. Preserve precision when merging paths | Next | Isolate the first merge that loses a useful bound on intake and a second client. Compare checked alternatives under a fixed analysis budget. Retain the substitution proof, termination and conservative fallback. |
+| 14. Make scope and call structure consistent | Complete for array words and pool calls | Compare local words and grouped fields across scans, guards, helper calls and returns. Check alias rules on skipped branches and allow mixed library declarations. |
+| 15. Follow one fallible operation through its callers | Next | Exercise early success, refusal, retry and cleanup through a direct pool call, a borrowed helper and an owning wrapper. Compare exits, surviving owners, charges and refunds under linked and contract calls. Explain each unsupported combination. |
+| 16. Test an unfamiliar composition | Planned | Give an independent author the public interfaces and interaction rules. Score the first implementation on outcomes, ownership, resource safety and dependencies on private knowledge. Record slack separately. |
 
 Advance by demonstrated capability. If an experiment exposes a more basic obstruction, record the failing case and change the next milestone explicitly. Replays of known tasks remain development evidence.
 
@@ -82,7 +86,7 @@ The [intake replay](../trials/07-intake/development/README.md#checking-the-provi
 
 The [second comparison](../trials/07-intake/development/README.md#credit-and-storage-after-return) isolates the effects of a refusal debit and a success growth cap. Growth reduced the sample finish budget from 524 to 404 credits. The debit promise tightened a different branch. The [two-audit client](../examples/library/recheck.vlib) proves the peak space for one audit suffices for both, and a [failed reservation followed by a smaller request](../tests/residuals.py) needs the exact debit promise. All three use the existing sequencing rule.
 
-A more detailed flow can exceed the checker's path limit earlier. Track cases where public contracts produce tighter bounds than linked calls when evaluating future changes to path merging.
+A more detailed flow can exceed the checker's path limit earlier. This can leave a linked proof with a looser bound than a contract proof. The conservative fallback remains acceptable.
 
 ## Milestone 12 results
 
@@ -91,6 +95,12 @@ A [limited scan](Resources.md#limiting-a-scan) reads its limit once and stops af
 The [intake replay](../trials/07-intake/development/README.md#limiting-the-numbering-scan) kept all 49 prefixes correct with each provider. Five tickets after 17 or 1,025 words now need and spend 123 credits with direct reservation and 129 with tickets. One fewer credit is rejected. The [alert client](../examples/library/window.vlib) counts and updates an opening window under a grant of `15*count + 15`, then acknowledges the three newest records under a grant of 28.
 
 Checked word bounds cross private initialization, entry guards, forwarding calls and fixed ownership loans. A nonfinal call or earlier scan can still leave the checker with just the general length price. The checker also needs a single symbolic debit when both the length and the word price are useful. Keep these limitations visible in the next independent trial.
+
+## Milestone 14 results
+
+[Word scope tests](../tests/word_scope.py) compare standalone words with grouped fields, including a limit reassigned inside a scan and a guard before a fallible call. On a successful two-pass stream, testing a local copy must still pay to initialize the write pass. On refusal only the planning pass runs. A private guard can use a uniform estimate.
+
+[Pool call tests](../tests/owner_alias.py) separate duplicate names from handle availability. The [alert library](../examples/library/window.vlib) groups each owning operation with its helpers. The same parser handles these declarations inside pools.
 
 ## Generalization
 

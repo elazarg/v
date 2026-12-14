@@ -1,6 +1,8 @@
 # V
 
-V is the working name for a small language prototype that checks symbolic step budgets and call-frame limits. Register functions take a natural number `n` and operate on a single natural-number register. Array functions borrow a mutable buffer, optionally read other buffers and take 32-bit words by value. Their size parameter `n` sums the initialized lengths on entry. The step budget can depend on whether the register starts at zero. A function can also provide a receipt for the steps it spent, classified by the register it returns. Lean proves the resource bounds of the checked code.
+V is a language prototype for writing libraries with checked resource contracts. A function can borrow arrays, move owners, return unfinished work or promise different resources on different exits. Lean proofs connect the checker’s bounds to execution on V's abstract machine. The estimates can be conservative.
+
+Start with [how V features compose](docs/Interactions.md) for a worked call and the rules for ownership, refusal and refunds. Array functions use 32-bit words and measure input size by the sum of initialized array lengths. Register functions operate on a natural-number register with a natural size parameter and can price calls by the register's initial or final state.
 
 Follow the [roadmap](docs/Roadmap.md) for current work, open proof obligations and acceptance tests. Heap and insertion selection share a checked resource contract. The [parcel audit](examples/library/parcel-audit.v) takes weights, a report, a pair limit and a tolerance. Its library computes the pair count and manages both work arrays. With a zero limit the checker proves a 17-step grant, one frame and zero additional cells.
 
@@ -35,7 +37,7 @@ lake exe v trace examples/library/counter.v
 lake exe v trace examples/library/accelerometer.v
 ```
 
-In a pool, place `use "codec.vlib";` before local functions and operations. A library contains optional imports, linear types and ownership functions, then array functions. Imports resolve relative to the importing file. V loads each canonical path once, rejects cycles and duplicate function names, and checks each library against its own dependencies. Types and functions have separate namespaces. Each name must be unique within its namespace across the linked program. A library can use earlier declarations and its transitive dependencies. Ownership functions may also borrow local array functions declared later in the same file. The linker checks the array functions first.
+In a pool, place `use "codec.vlib";` before local functions and operations. After imports, both pools and libraries can interleave linear types, ownership functions, array functions and stream contracts. Imports resolve relative to the importing file. V loads each canonical path once, rejects cycles and duplicate function names, and checks each library against its own dependencies. Types and functions have separate namespaces. Each name must be unique within its namespace across the linked program. A library can use earlier declarations and its transitive dependencies. Ownership functions may also borrow local array functions declared later in the same file. The linker checks the array functions first.
 
 ### Switch implementations under one contract
 

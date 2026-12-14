@@ -142,10 +142,10 @@ def check_pair_transfers(cli, path):
     require(lines[-1] == 'total host=0 free=0 work=11 burned=0', lines[-1])
 
     for body, error in (
-        ('array a; let bundle = call pack(a, a);', "no live handle 'a'"),
+        ('array a; let bundle = call pack(a, a);', "duplicate input owner 'a'"),
         (f'{pack} push a 1; {unpack} {close}', "no live handle 'a'"),
         (f'{pack} {unpack} let (x, y) = call unpack(bundle);', "no live handle 'bundle'"),
-        (f'{pack} let (x, x) = call unpack(bundle);', "handle 'x' is already live"),
+        (f'{pack} let (x, x) = call unpack(bundle);', "duplicate output owner 'x'"),
         (f'{pack} array x; let (a, x) = call unpack(bundle);', "handle 'x' is already live"),
         (f'{pack} drop bundle;', "cannot drop 'bundle'"),
     ):
@@ -219,9 +219,9 @@ def check_structure(cli, path):
         ('if 1 == 0 { let x = call unpack(y); } else {};', 'expected a pair of owner handles'),
         ('let (x, y) = call pack(a, b);', "expected a single handle for 'Bundle'"),
         ('let (x, y) = call unpack((a, b));', "expected a single handle for 'Bundle'"),
-        ('array a; array b; let (a, (b, c)) = call carry(a, (b, a));', "no live handle 'a'"),
+        ('array a; array b; let (a, (b, c)) = call carry(a, (b, a));', "duplicate input owner 'a'"),
         ('array a; array b; array c; let (x, (y, x)) = call carry(a, (b, c));',
-         "handle 'x' is already live"),
+         "duplicate output owner 'x'"),
     ):
         fixture(path, body, declarations=PAIR + nested)
         reject(cli, path, error)

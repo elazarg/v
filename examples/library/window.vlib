@@ -8,12 +8,6 @@ prove { grant <= 15*count + 15, extra_cells <= 0, frames <= 2; } {
   }
 }
 
-// Acknowledge alerts within the three newest records.
-own fn acknowledgeWindow(array) returns array
-prove { grant <= 28, extra_cells <= 0, frames <= 2; } {
-  borrow acknowledgeRecentAlerts();
-}
-
 fn countOpeningAlerts(mut array log, word count) returns word steps infer {
   let alerts = 0;
   for event in log limit count {
@@ -26,6 +20,12 @@ fn acknowledgeOpeningAlerts(mut array log, word count) steps infer {
   for event in log limit count {
     set event = select(event == 1, 2, event);
   }
+}
+
+// Acknowledge alerts within the three newest records.
+own fn acknowledgeWindow(array) returns array
+prove { grant <= 28, extra_cells <= 0, frames <= 2; } {
+  borrow acknowledgeRecentAlerts();
 }
 
 fn acknowledgeRecentAlerts(mut array log) steps infer {

@@ -303,7 +303,7 @@ def check_commit(cli, path):
     reject(cli, path, 'need 101 free steps, only 100 guaranteed')
     for args, name in (('report, (report, b)', 'report'), ('report, (a, a)', 'a')):
         fixture(path, declarations, body.replace('pack(report, (a, b))', f'pack({args})'))
-        reject(cli, path, f"no live handle '{name}'")
+        reject(cli, path, f"duplicate input owner '{name}'")
     guarded = declarations.replace('borrow scan();', 'borrow scan(1);').replace(
         'array b) steps', 'array b, word stop) steps').replace('for x in', 'if stop == 0 { return; } for x in')
     for invalid, message in (

@@ -17,6 +17,21 @@ def check : (p : Port) → OwnShape → Except String (Pattern p)
   | p, .pair .. => .error s!"expected a single handle for '{p.name}', found a pair"
   | _, .name name => .ok (.leaf name)
 
+private def checkDistinct (side : String) (shape : OwnShape) : Except String Unit := do
+  let mut seen : Std.HashSet String := {}
+  for name in shape.names do
+    if seen.contains name then throw s!"duplicate {side} owner '{name}'"
+    seen := seen.insert name
+
+/-- Check every call independently of the live store. An output can reuse
+    an input name because the transfer consumes all inputs before binding
+    any outputs. Each side must have distinct names even in an untaken arm. -/
+def checkCall (input output : Port) (source dest : OwnShape) : Except String Unit := do
+  let _ ← check input source
+  let _ ← check output dest
+  checkDistinct "input" source
+  checkDistinct "output" dest
+
 /-- Flatten only structural products. A handle for a nominal type keeps
     its original tag and private value. -/
 def bindings : {p : Port} → Pattern p → p.El → List Binding

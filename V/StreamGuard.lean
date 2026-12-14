@@ -71,4 +71,35 @@ def StreamFn.guard (f : StreamFn) (stmt : ArrayStmt) (budget : Option Cost)
       else none
   }
 
+/-- A leading guard can inspect a private slot before any stream action.
+    Set up the frame once for all tests and the continuation. A private
+    index has no meaning in the public argument list, so publish the
+    uniform bound and the ordinary output envelope. -/
+def StreamFn.withFrame (f : StreamFn) (decl : ArrayFn) (initial : Nat)
+    (prepare : Vector Word decl.params.length → Vector Word f.decl.params.length) :
+    Except String StreamFn := do
+  let estimate := Cost.add (.lit initial) f.bound
+  let bound := decl.budget.getD estimate.normalize
+  let some proof := estimate.proveBound bound | throw (estimate.boundFailure bound)
+  if ret : f.decl.returnsWord = decl.returnsWord then
+    return {
+      decl, bound, plan := .uniform bound, ceiling _ _ := Nat.le_refl _
+      emits := f.emits, markers := f.markers, depth := f.depth
+      run b inputs args space := by
+        let words := prepare args
+        let out := f.run b inputs words space
+        have paid := Nat.le_trans out.paid (Nat.le_trans
+          (f.plan.eval_le b inputs words.toList) (f.ceiling b inputs))
+        have slots : Stream.growth f.limit words b.data.size
+            (f.markers + Stream.bill f.emits inputs) ≤ f.markers + Stream.bill f.emits inputs := by
+          unfold Stream.growth
+          split
+          · exact Nat.le_refl _
+          · exact Nat.min_le_left _ _
+        rw [← ret]
+        exact ⟨out.result, out.after, initial + out.work, out.scratch,
+          Nat.le_trans (Nat.add_le_add_left paid initial) (proof.sound _), out.fits,
+          ⟨out.length.1, Nat.le_trans out.length.2 (Nat.add_le_add_left slots _)⟩, out.peak, out.unchanged⟩ }
+  else throw "stream frame changed the result type"
+
 end V.Borrow

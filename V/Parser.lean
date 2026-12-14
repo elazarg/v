@@ -324,11 +324,15 @@ private def parseArrayParam (tokens : List Token) : Except String (String × Lis
   let rest ← expect (.word "word") tokens
   parseName rest "a word parameter name"
 
-private def parseOwnArg (tokens : List Token) : Except String (OwnArg × List Token) :=
+private def parseWordOperand (reference : List Token → Except String (String × List Token))
+    (tokens : List Token) : Except String (OwnArg × List Token) := do
   match tokens with
-  | ⟨.number n, _⟩ :: rest => .ok (.lit n, rest)
-  | ⟨.word name, _⟩ :: rest => .ok (.var name, rest)
-  | _ => expected "a natural number or word parameter name" tokens
+  | ⟨.number n, _⟩ :: rest => return (.lit n, rest)
+  | _ =>
+    let (name, rest) ← reference tokens
+    return (.var name, rest)
+
+private def parseOwnArg := parseWordOperand (parseName · "a natural number or word parameter name")
 
 private partial def parseOwnShape (tokens : List Token) (description : String) :
     Except String (OwnShape × List Token) := do
@@ -655,19 +659,6 @@ private def parseOwnFn (tokens : List Token) : Except String (OwnFn × List Toke
             spares := proof.spares.reverse, conditions := proof.conditions.reverse,
             exitBudgets := proof.exitBudgets.reverse }, rest)
 
-private partial def parseOwnDecls (tokens : List Token) (types : List LinearType)
-    (owners : List OwnFn) : Except String (List LinearType × List OwnFn × List Token) := do
-  match tokens with
-  | ⟨.word keyword, _⟩ :: rest => do
-    if keyword == "linear" || keyword == "exits" then
-      let (typeDecl, rest) ← parseLinearType rest
-      parseOwnDecls rest ({ typeDecl with publicCases := keyword == "exits" } :: types) owners
-    else if keyword == "own" then
-      let (fn, rest) ← parseOwnFn rest
-      parseOwnDecls rest types (fn :: owners)
-    else return (types.reverse, owners.reverse, tokens)
-  | _ => return (types.reverse, owners.reverse, tokens)
-
 private def parseArrayCall (tokens : List Token) :
     Except String (String × String × List Expr × List Token) := do
   let (fn, rest) ← parseName tokens "an array function name"
@@ -863,6 +854,17 @@ private def parseWalk (up : Bool) (tokens : List Token) : Except String (ArraySt
   let (body, rest) ← parseDescentBlock rest
   return ((if up then ArrayStmt.ascend else ArrayStmt.descend) cursor array body, rest)
 
+/-- Both scan modifiers are contextual. A complete limit clause can
+    follow an array whose name happens to be "reverse". -/
+private def parseScanSource (tokens : List Token) : Except String (Bool × String × List Token) := do
+  let (first, rest) ← parseName tokens "an array parameter name"
+  if first == "reverse" then
+    if let ⟨.word "limit", _⟩ :: tail := rest then
+      if let .ok (_, ⟨.symbol '{', _⟩ :: _) := parseWordOperand parseWordRef tail then
+        return (false, first, rest)
+    if let ⟨.word name, _⟩ :: tail := rest then return (true, name, tail)
+  return (false, first, rest)
+
 mutual
   private partial def parseArrayFnBody (tokens : List Token) (reversed : List ArrayStmt) :
       Except String (List ArrayStmt × List Token) := do
@@ -932,10 +934,7 @@ mutual
     | ⟨.word "for", _⟩ :: rest =>
       let (item, rest) ← parseName rest "an item name"
       let rest ← expect (.word "in") rest
-      let (reverse, rest) := match rest with
-        | ⟨.word "reverse", _⟩ :: (tail@(⟨.word _, _⟩ :: _)) => (true, tail)
-        | _ => (false, rest)
-      let (array, rest) ← parseName rest "an array parameter name"
+      let (reverse, array, rest) ← parseScanSource rest
       match rest with
       | ⟨.symbol ',', _⟩ :: rest =>
         if reverse then throw "reverse requires a single mutable array"
@@ -952,7 +951,7 @@ mutual
       | _ =>
         let (limit, rest) ← match rest with
           | ⟨.word "limit", _⟩ :: tail => do
-            let (arg, tail) ← parseOwnArg tail
+            let (arg, tail) ← parseWordOperand parseWordRef tail
             pure (some arg, tail)
           | _ => pure (none, rest)
         let rest ← expect (.symbol '{') rest
@@ -1092,16 +1091,29 @@ private def parseStreamContract (tokens : List Token) : Except String (ArrayFn �
   return ({ fn with budget := some budget, contract := some { target, frames, limit, refusal } },
     ← expect (.symbol ';') rest)
 
-private partial def parseArrayFns (tokens : List Token) (reversed : List ArrayFn) :
-    Except String (List ArrayFn × List Token) := do
+/-- Libraries and pools have the same declaration region after imports.
+    Preserve source order within each dependency chain. The linker checks
+    array helpers before the owning functions that borrow them. -/
+private partial def parseDeclarations (tokens : List Token) (types : List LinearType)
+    (owners : List OwnFn) (functions : List ArrayFn) :
+    Except String (List LinearType × List OwnFn × List ArrayFn × List Token) := do
   match tokens with
   | ⟨.word "fn", _⟩ :: rest =>
     let (fn, rest) ← parseArrayFn rest
-    parseArrayFns rest (fn :: reversed)
+    parseDeclarations rest types owners (fn :: functions)
   | ⟨.word "contract", _⟩ :: rest =>
     let (fn, rest) ← parseStreamContract rest
-    parseArrayFns rest (fn :: reversed)
-  | _ => return (reversed.reverse, tokens)
+    parseDeclarations rest types owners (fn :: functions)
+  | ⟨.word "own", _⟩ :: rest =>
+    let (fn, rest) ← parseOwnFn rest
+    parseDeclarations rest types (fn :: owners) functions
+  | ⟨.word "linear", _⟩ :: rest =>
+    let (decl, rest) ← parseLinearType rest
+    parseDeclarations rest (decl :: types) owners functions
+  | ⟨.word "exits", _⟩ :: rest =>
+    let (decl, rest) ← parseLinearType rest
+    parseDeclarations rest ({ decl with publicCases := true } :: types) owners functions
+  | _ => return (types.reverse, owners.reverse, functions.reverse, tokens)
 
 private partial def parseImports (tokens : List Token) (reversed : List String) :
     Except String (List String × List Token) := do
@@ -1265,8 +1277,7 @@ private def parsePoolDecl (tokens : List Token) : Except String (Pool × List To
   let (frames, rest) ← parseCapacity "frames" rest
   let rest ← expect (.symbol '{') rest
   let (imports, rest) ← parseImports rest []
-  let (types, owners, rest) ← parseOwnDecls rest [] []
-  let (functions, rest) ← parseArrayFns rest []
+  let (types, owners, functions, rest) ← parseDeclarations rest [] [] []
   let (body, rest) ← parsePoolBody rest []
   return ({ steps, cells, slots, frames, body, functions, imports, types, owners }, rest)
 
@@ -1435,8 +1446,7 @@ def parseModule (src : String) :
     Except String (List String × List LinearType × List OwnFn × List ArrayFn) := do
   let tokens ← tokenize src.toList 1 []
   let (imports, rest) ← parseImports tokens []
-  let (types, owners, rest) ← parseOwnDecls rest [] []
-  let (functions, rest) ← parseArrayFns rest []
+  let (types, owners, functions, rest) ← parseDeclarations rest [] [] []
   let _ ← expect .eof rest
   return (imports, types, owners, functions)
 

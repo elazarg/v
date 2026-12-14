@@ -4,8 +4,7 @@ import V.DescentPath
 namespace V.Borrow
 
 private def checkCursor (f : ArrayFn) (cursor : String) : Except String Unit := do
-  if cursor == f.array || f.params.contains cursor then
-    throw s!"index cursor '{cursor}' shadows a parameter"
+  checkBinder f "index cursor" cursor
 
 /-- All indexed blocks use identical word operations. Only the evidence
     required to bind an address depends on the kind of traversal. -/

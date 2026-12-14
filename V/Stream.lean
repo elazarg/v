@@ -526,16 +526,18 @@ structure StreamFn where
   admission : Option (Stream.Admission decl plan limit markers emits depth run) := none
   commit : Option (Stream.Commit decl plan limit markers emits depth run) := none
 
-def StreamFn.make (decl : ArrayFn) (initial : Nat)
+/-- The materialization pass starts from the original frame. A leading
+    guard may have already paid to initialize the planning pass. -/
+def StreamFn.make (decl : ArrayFn) (planInit writeInit : Nat)
     (init : Vector Word decl.params.length → Vector Word k)
     (body : Stream.Script k) (ret : Exit (Vector Word k) decl.returnsWord) :
     Except String StreamFn := do
   -- One initial potential allowance suffices for the entire sequence of
   -- reallocations. The capacity test costs one, refusal another.
-  let estimate := Cost.add body.bound (.lit (2*initial + 1 + max 1 ret.cost))
+  let estimate := Cost.add body.bound (.lit (planInit + writeInit + 1 + max 1 ret.cost))
   let bound := decl.budget.getD estimate.normalize
   let some proof := estimate.proveBound bound | throw (estimate.boundFailure bound)
-  let base := body.fixed + (2*initial + 1 + max 1 ret.cost)
+  let base := body.fixed + (planInit + writeInit + 1 + max 1 ret.cost)
   let shape := Stream.Plan.scan base body.rates
   let plan := if decl.budget.isSome then Stream.Plan.uniform bound else shape
   have covers (b : Buffer) (inputs : List Buffer) :
@@ -557,7 +559,7 @@ def StreamFn.make (decl : ArrayFn) (initial : Nat)
       · exact Nat.le_refl _
       · exact covers b inputs
     run b inputs args space :=
-      let start : Stream.State k := ⟨init args, b, b.capacity, initial, initial⟩
+      let start : Stream.State k := ⟨init args, b, b.capacity, planInit, writeInit⟩
       let forecast := body.preview inputs start.view
       let peak := max forecast.peak forecast.cap
       let materialize := fun (_ : Unit) => body.run inputs start
@@ -568,9 +570,9 @@ def StreamFn.make (decl : ArrayFn) (initial : Nat)
         split
         · exact covers b inputs
         · exact Nat.le_refl _
-      have credit : body.fixed + (2*initial + 1 + max 1 ret.cost) + Stream.bill body.rates inputs + b.potential ≤ plan.eval b inputs args.toList := credit
+      have credit : body.fixed + (planInit + writeInit + 1 + max 1 ret.cost) + Stream.bill body.rates inputs + b.potential ≤ plan.eval b inputs args.toList := credit
       have score : forecast.plan + (materialize ()).write + (materialize ()).dst.potential ≤
-          initial + initial + b.potential + body.fixed + Stream.bill body.rates inputs := by
+          planInit + writeInit + b.potential + body.fixed + Stream.bill body.rates inputs := by
         rw [← same]
         exact safe
       if fits : peak ≤ b.capacity + space then

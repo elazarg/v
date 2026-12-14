@@ -16,6 +16,13 @@ def checkArray (f : ArrayFn) (array : String) : Except String Unit :=
   unless array == f.array do
     throw s!"'{array}' is not the borrowed array '{f.array}'"
 
+/-- Grouping private words under a state name does not make that name
+    available for an item, search variable or checked address. -/
+def checkBinder (f : ArrayFn) (kind name : String) : Except String Unit := do
+  if name == f.array || f.inputs.contains name ||
+      f.params.any (fun slot => slot == name || slot.startsWith (name ++ ".")) then
+    throw s!"{kind} '{name}' shadows a parameter or local"
+
 def loopWord (f : ArrayFn) (item name : String) :
     Except String (Digit f.params.length → Word) := do
   if name == item then

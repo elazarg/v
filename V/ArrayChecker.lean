@@ -146,15 +146,13 @@ private def compileTail (rule : LoopRule) (fs : Table) (f : ArrayFn) (room r : B
     else throw "index loop divisor must be positive"
   | .partition item array test dest :: rest => do
     checkArray f array
-    if item == f.array || f.params.contains item then
-      throw s!"search item '{item}' shadows a parameter"
+    checkBinder f "search item" item
     let index ← wordIndex f dest
     let predicate ← formula (loopWord f item) test
     return .partition index predicate.read predicate.cost (← compileTail rule fs f room r rest)
   | .each item array body reverse limit :: rest => do
     checkArray f array
-    if item == f.array || f.params.contains item then
-      throw s!"loop item '{item}' shadows a parameter"
+    checkBinder f "loop item" item
     let body ← compileBody f item r body
     let tail ← compileTail rule fs f room r rest
     match limit with
@@ -284,7 +282,7 @@ private def compileStep (f : ArrayFn) (item : String) (stmt : ArrayStmt) :
 
 private def checkScan (f : ArrayFn) (item array : String) : Except String Unit := do
   unless f.inputs.contains array do throw s!"expected a read-only input, found '{array}'"
-  if (f.array :: f.inputs ++ f.params).contains item then throw s!"loop item '{item}' shadows a parameter"
+  checkBinder f "loop item" item
 
 private def compileSteps (f : ArrayFn) (item : String) (body : List ArrayStmt) :
     Except String (Stream.Step f.params.length) := do
@@ -348,9 +346,15 @@ private def withBatchFinish (fs : Table) (f : ArrayFn) (rest : List ArrayStmt)
     core.finishBatch callee fs.dispatch f.budget
   | _ => throw "a batch can only be followed by a single fixed-length call on its destination"
 
+/-- The public words can parameterize growth. Private slots, even when
+    initialized ahead of a guard, are never public growth parameters. -/
+private structure StreamEntry where
+  params : List String
+  prepared : Nat := 0
+
 /-- A loop consisting of one destination call can reserve all the space
     in advance. The argument expressions only read the frame and current item. -/
-private def compileStreamCore (fs : Table) (f : ArrayFn) : Except String StreamFn := do
+private def compileStreamCore (fs : Table) (entry : StreamEntry) (f : ArrayFn) : Except String StreamFn := do
   let init ← prepareLocals f
   let scope := { f with params := init.names }
   match f.body with
@@ -379,6 +383,7 @@ private def compileStreamCore (fs : Table) (f : ArrayFn) : Except String StreamF
     checkScan scope item src
     checkArray f dst
     unless f.inputs == [src] do throw "a bounded batch requires a single read-only input"
+    unless entry.params.contains limit do throw s!"expected a word parameter for the growth limit, found '{limit}'"
     let index ← wordIndex f limit
     let below ← batchArm fs scope item left
     let .fixed full ← batchArm fs scope item right
@@ -412,7 +417,8 @@ private def compileStreamCore (fs : Table) (f : ArrayFn) : Except String StreamF
         -- Only a bare incoming word names a stable public growth limit.
         if let some v := g.visit then
           if let some (.var limit) := args[v.index.val]? then
-            if let .ok i := wordIndex f limit then
+            if entry.params.contains limit then
+              let i ← wordIndex f limit
               let policy ← v.policy i fs.dispatch cost prepare g.decl.budget
               return ← withBatchFinish fs f rest fun budget =>
                 Batch.makeCapped { f with budget } void policy init.frame.cost
@@ -424,23 +430,38 @@ private def compileStreamCore (fs : Table) (f : ArrayFn) : Except String StreamF
     else throw "a batch loop cannot return a word"
   | _ =>
     let (body, ret) ← compileScans scope f.body
-    StreamFn.make f init.frame.cost init.frame.run body ret
+    StreamFn.make f init.frame.cost (entry.prepared + init.frame.cost) init.frame.run body ret
 
 /-- A parameter guard can be priced before borrowing any elements. The
     selected path pays for local initialization exactly once. -/
-private def compileStream (fs : Table) (f : ArrayFn) : Except String StreamFn := do
+private def compileStreamGuards (fs : Table) (entry : StreamEntry) (f : ArrayFn) : Except String StreamFn := do
   match _h : f.body with
   | (stmt@(.guardEq name literal result)) :: rest =>
-    let tail ← compileStream fs { f with budget := none, body := rest }
+    let tail ← compileStreamGuards fs entry { f with budget := none, body := rest }
     let index ← wordIndex tail.decl name
     let init ← prepareLocals tail.decl
     let scope := { tail.decl with params := init.names }
     let ret ← compileExit (param scope) tail.decl.returnsWord result
     tail.guard stmt f.budget index (← wordLiteral literal)
       ⟨init.frame.cost + ret.cost, fun args => ret.read (init.frame.run args)⟩
-  | _ => compileStreamCore fs f
+  | _ => compileStreamCore fs entry f
 termination_by f.body.length
 decreasing_by simp [_h]
+
+/-- Parameter tests can run directly at entry. If a test reads a local,
+    the entire guard chain runs inside the initialized frame. Keep the
+    public parameter list separate for checking growth contracts. -/
+private def compileStream (fs : Table) (f : ArrayFn) : Except String StreamFn := do
+  let rec needsFrame : List ArrayStmt → Bool
+    | .guardEq name _ _ :: rest => !f.params.contains name || needsFrame rest
+    | _ => false
+  if !needsFrame f.body then return ← compileStreamGuards fs ⟨f.params, 0⟩ f
+  let init ← prepareLocals f
+  let inner ← compileStreamGuards fs ⟨f.params, init.frame.cost⟩
+    { f with params := init.names, locals := [], budget := none }
+  if h : init.names.length = inner.decl.params.length then
+    inner.withFrame f init.frame.cost (fun args => (init.frame.run args).cast h)
+  else throw "stream frame changed arity"
 
 def wordArgs (f : ArrayFn) (args : List Nat) :
     Except String (Vector Word f.params.length) := do
@@ -479,8 +500,7 @@ private def validate (fs : Table) (op : Op) : Except String Unit := do
   match op with
   | .bindOwner dest fn source args =>
     let ⟨f, _⟩ ← Linear.resolve fs.owners fn (args.map PoolArg.literalOrZero)
-    let _ ← Linear.Pattern.check f.input source
-    let _ ← Linear.Pattern.check f.output dest
+    Linear.Pattern.checkCall f.input f.output source dest
   | .stream fn array inputs args _ pushTo =>
     validateCall fs fn array inputs args pushTo.isSome
   | .invoke fn array args _ pushTo =>

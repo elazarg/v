@@ -153,10 +153,10 @@ def check_sibling(cli, path):
 
 def check_disjoint_owners(cli, path):
     for body, error in (
-        ('let result = call relaySamples(dst, dst, 2);', "no live handle 'dst'"),
+        ('let result = call relaySamples(dst, dst, 2);', "duplicate input owner 'dst'"),
         ('let result = call relaySamples(dst, src, 2); read src 0;', "no live handle 'src'"),
         ('let result = call relaySamples(dst, src, 2); let (x, x) = call collectRelay(result);',
-         "handle 'x' is already live"),
+         "duplicate output owner 'x'"),
     ):
         fixture(path, PREPARE + body)
         reject(cli, path, error)
