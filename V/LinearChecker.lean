@@ -368,7 +368,7 @@ def compile (types : List LinearType) (owners : List OwnFn) (arrays : Borrow.Tab
   unless (owners.map OwnFn.name).Nodup do throw "duplicate ownership function"
   let mut fs := []
   for f in owners do
-    let impl ← (elaborate arrays ts fs f).mapError fun msg => s!"in {f.name}: {msg}"
+    let impl ← (elaborate arrays ts fs f).mapError fun msg => f.source.addContext s!"in {f.name}: {msg}"
     fs := impl :: fs
   return fs.reverse
 

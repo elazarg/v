@@ -496,7 +496,7 @@ private def validateCall (fs : Table) (fn array : String) (inputs : List String)
     pure f.decl.returnsWord
   if deliver && !returnsWord then throw s!"'{fn}' does not return a word"
 
-private def validate (fs : Table) (op : Op) : Except String Unit := do
+private def validateOp (fs : Table) (op : Op) : Except String Unit := do
   match op with
   | .bindOwner dest fn source args =>
     let ⟨f, _⟩ ← Linear.resolve fs.owners fn (args.map PoolArg.literalOrZero)
@@ -509,7 +509,11 @@ private def validate (fs : Table) (op : Op) : Except String Unit := do
     let literals := args.map PoolArg.literalOrZero
     validateCall fs fn array inputs literals (match delivery with | .discard => false | _ => true)
   | _ => pure ()
-  for child in op.children.attach do validate fs child.val
+
+private def validate (fs : Table) (op : Op) : Except (OpSite → String) Unit := do
+  (validateOp fs op).mapError fun msg site => site.addContext op msg
+  for (child, i) in op.children.attach.zipIdx do
+    (validate fs child.val).mapError fun render site => render (site.children[i]?.getD default)
 termination_by sizeOf op
 decreasing_by exact Op.child_smaller child.property
 
@@ -518,11 +522,12 @@ private def linkUsing (inlineCalls : Bool) (p : Pool) (rule : Option LoopRule)
   unless (p.functions.map ArrayFn.name).Nodup do throw "duplicate array function"
   unless p.imports.isEmpty do throw "unresolved library imports, load the source file first"
   for f in p.owners do
-    if p.functions.any (·.name == f.name) then throw s!"duplicate function '{f.name}'"
+    if p.functions.any (·.name == f.name) then
+      throw (f.source.addContext s!"duplicate function '{f.name}'")
   let mut previous : Table := { types := p.types, dispatch := if inlineCalls then 0 else 1 }
   for f in p.functions do
     let body := if inlineCalls then { f with budget := none } else f
-    let context := fun (msg : String) => s!"in {f.name}: {msg}"
+    let context := fun (msg : String) => f.source.addContext s!"in {f.name}: {msg}"
     if body.inputs.isEmpty && f.contract.isNone then
       let checked := if body.budget.isSome then
         source.functions.find? (·.decl.name == body.name) else none
@@ -546,7 +551,8 @@ private def linkUsing (inlineCalls : Bool) (p : Pool) (rule : Option LoopRule)
   -- Alternative array prices do not silently reprice already checked ownership contracts.
   let owners ← Linear.compile p.types p.owners (if inlineCalls || rule.isSome then source else arrays)
   let table := { arrays with owners }
-  for op in p.body do validate table op
+  for op in p.body, i in [:p.body.length] do
+    (validate table op).mapError fun render => render (p.sites[i]?.getD default)
   return table
 
 def link (p : Pool) : Except String Table :=

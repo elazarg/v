@@ -2,6 +2,9 @@
 # Run after lake build. Each command regenerates the development report
 # from V source and fixed input data without modifying the recorded files.
 set -euo pipefail
+# Frozen reports compare the original one-line diagnostics. Source
+# locations for generated fixtures are checked separately by the CLI suite.
+export V_DIAGNOSTICS=short
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT

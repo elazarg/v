@@ -4,6 +4,7 @@
 
 Run the commands below from the repository root.
 
+- [Compare pool runs](#compare-pool-runs) to find out when an allocation succeeds and what a retry costs.
 - [Array libraries](#reuse-an-array-library) cover imports, provider contracts, fallible growth, search and call estimates.
 - [Games and algorithms](#play-a-game-or-try-an-algorithm) include interactive terminals and recorded sessions.
 - [Checking and running](#check-a-program-and-run-it) covers fuel and frame limits. [Pricing a lowering](#price-a-lowering) compares implementation costs.
@@ -23,6 +24,30 @@ lake test
 The tests discover the programs under [examples](../examples), compare direct and inline execution of register and array functions, compare command sessions and pool traces with saved output, and check that the examples cover the language's syntax. See [how to add a workload](workloads.md#adding-an-example).
 
 For the longer checks, `bash tests/replay.sh` reproduces the development reports and compares them byte for byte. On Linux with GNU time, `python3 tests/pool_memory.py .lake/build/bin/v --check` runs the [pool memory regression](Resources.md#checker-memory).
+
+## Compare pool runs
+
+Try the [ingestion walkthrough](../examples/README.md). Start with a comparison, then look at a single run in detail.
+
+```sh
+lake exe v explore examples/library/ingest.v --cells 8,9,11
+lake exe v trace examples/library/ingest.v --cells 11
+lake exe v funding examples/library/ingest.v --cells 11
+```
+
+`explore` starts each run from the same source and changes only the settings you supply. One option can take a comma-separated list. The other options can each take one natural number. Use single values with `check`, `trace`, `trace-index` and `funding` on pool programs.
+
+| Option | What changes |
+| --- | --- |
+| `--cells`, `--slots`, `--frames` | The pool's storage, task slot or stack frame limit |
+| `--steps` | The host's initial credit balance. All transfers stay as written. |
+| `--draw` | The opening transfer from the host to the pool. The first operation must be a `draw`. |
+
+For example, `--steps 60 --draw 55` leaves five credits with the host. Reducing only the host balance to 60 would make the original draw of 128 impossible.
+
+Read `need`, `spent` and `returned` at the pool call boundary. They include the cost of dispatch and reading arguments. A refused allocation can spend credits and return the rest. A wrapper may handle `full` internally, so inspect the returned data as well. Every owned array must eventually be consumed. The `drop` lines show the words just before releasing the array.
+
+If preflight rejects a configuration, `explore` prints the reason, continues with the other configurations and exits with status 1. A handled refusal counts as an ordinary run. For scripts comparing archived errors, `V_DIAGNOSTICS=short` keeps just the first line of a fatal diagnostic on stderr.
 
 ## Reuse an array library
 
@@ -417,7 +442,7 @@ pool steps 25 cells 3 slots 0 frames 0 {
 | `word k = min(8, len(a) / 2);` | Evaluate an exact natural count, check that it fits in 32 bits, and allocate one word cell. |
 | `set k = 0;` | Overwrite a live word. Both binding and assignment cost the expression plus one step. |
 | `drop k;` | Spend one step and release the word cell. |
-| `if k == 0 { ... } else { ... };` | Pay for the expression and one comparison, then execute the selected block. |
+| `if k == 0 { ... } else { ... };` | Pay for the expression and one comparison, then execute the selected block. Pool conditions test equality. Use the `else` arm for the nonzero case. |
 | `call f(a, word k) then word x { ... } else { ... };` | Read each named argument for one step. On success bind the result for one step and one cell, then run the block. On refusal run only the fallback. |
 | `call f(a, V) else { ... };` | Pay 1, reserve the callee's frame depth and full step budget, and lend it the array. Return the array and unused fuel before running any fallback. |
 | `call f(a, V) then push q;` | After the ordinary call charge and refund, push the returned word into a queue or array at the usual cost. The destination can be `a` itself. An optional following `else` handles a refused reservation in `f`. |

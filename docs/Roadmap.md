@@ -6,19 +6,19 @@
 
 **Precision is best effort.** An upper bound must be sound. It can be loose. Improve inference when a practical client exposes an obstruction. A tighter estimate by itself is insufficient reason for a new construct or a special case.
 
-## Proposed 0.1 release
+## 0.1 · A language you can show and change
 
-An author can publish a checked array library. A second author can use it in a finite pool, handle refusal, and replace the provider without losing the promised resource bounds. The release would target the checker and interpreter on V's abstract machine. The version in [Lake](../lakefile.toml) is package metadata.
+A visitor should be able to run a real program, predict the effect of an edit, explain a surprising result and repair a rejected contract using the examples and diagnostics. Syntax, costs and interfaces can still change. The version in [Lake](../lakefile.toml) is package metadata.
 
-| Work | Evidence for release |
+Start with [one sample, three budgets](../examples/README.md). The same program leaves a packet pending, delivers its sample on retry or delivers it immediately. Two outcomes cost exactly the same. The [CLI tests](../tests/explore.py) compare the runs with actual edits, check the data and receipts, and exercise a repair in an imported library.
+
+| Next question | How to find out |
 | --- | --- |
-| Define the supported language | One reference covers words, array functions, owning functions, loans, exits, imports, pool calls and resource clauses. Mark which combinations are supported, which are rejected and which checks depend on the selected pool path. |
-| Check provider replacement | Finish milestone 21 for the same typed ports. Check both providers against a fixed public declaration. Reject a removed or weakened progress promise even if today's client has enough space. |
-| Make failures actionable | The [ingestion walkthrough](../examples/README.md) distinguishes a charged refusal, an insufficient pool draw and an unproved library bound. Diagnostics should identify the source location, operation and relevant budget for each failure. |
-| Test the public workflow | Give an independent author the release docs and a fixed interface. Require a working client with success, refusal, retry and cleanup under both providers. Check outputs as well as receipts. Record every time the author needs to inspect compiler or provider source. |
-| Ship a reproducible build | Verify the documented build on a clean checkout, run the suite and trial replays in CI, expose the checker version and publish release notes with known limitations. Choose and document a project license. |
+| Can a new author make a useful change? | Give someone the walkthrough and [guide](Guide.md). Ask them to change the retry policy, exercise both outcomes and repair an underfunded call. Record where they guess, read compiler code or need help. Fix the repeated obstacles first. |
+| Can they predict which rules apply? | Follow one request through an array function, a loan, an owning wrapper and the pool. Keep the [interaction guide](Interactions.md) and executable examples in agreement about what moves, when the checks happen and what each caller can observe. |
+| Can they replace a library on purpose? | Try two providers under one public contract and a third that weakens a promise. Use milestone 21 to test whether V can explain the difference before checking a client. Check data as well as costs. |
 
-The register machine, terminal programs, scheduler and optimizer studies can keep their tests and examples outside the first compatibility promise. General recursion, higher-order contracts, arbitrary stack suspension, physical deadlines and whole-program functional correctness can wait. The [proof boundaries](Review.md#open-proof-obligation) still matter when selecting which optimizations to enable.
+Keep the first tour small. Link to games, scheduling, resumable work and optimizer experiments when they answer a question the example raises. Grow automation where it makes a result easier to reproduce or protects a useful interaction. The [proof boundaries](Review.md#open-proof-obligation) still matter when selecting which optimizations to enable.
 
 ## Delivery order
 

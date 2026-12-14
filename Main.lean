@@ -1,4 +1,5 @@
 import V
+import V.Experiment
 
 open V
 
@@ -14,13 +15,18 @@ private def checkDriver (entries : List Entry) : Driver → Except String (List 
   | .pool pool => (Pool.check entries pool).map (fun summary => [summary])
   | .terminal terminal => (Terminal.compile entries terminal).map Terminal.describe
 
-private def readChecked (path : String) : IO (List Entry × List String) :=
-  readSource path fun (decls, driver) => do
-    let entries ← check decls
-    if (System.FilePath.mk path).extension == some "vlib" then
-      let .pool pool := driver | throw "expected library functions"
-      return (entries, (← Borrow.link pool).summaries)
-    return (entries, ← checkDriver entries driver)
+private def checked (path : String) (source : List Decl × Driver)
+    (settings : Experiment.Settings := []) : Except String (List Entry × List String) := do
+  let (decls, driver) := source
+  let entries ← check decls
+  if (System.FilePath.mk path).extension == some "vlib" then
+    unless settings.isEmpty do throw "pool options require a .v client"
+    let .pool pool := driver | throw "expected library functions"
+    return (entries, (← Borrow.link pool).summaries)
+  let driver ← if settings.isEmpty then pure driver else do
+    let .pool pool := driver | throw "pool options require a pool declaration"
+    pure (Driver.pool (← Experiment.configure pool settings))
+  return (entries, ← checkDriver entries driver)
 
 private def readNat (label value : String) : IO Nat :=
   match value.toNat? with
@@ -28,9 +34,13 @@ private def readNat (label value : String) : IO Nat :=
   | none => throw (IO.userError s!"{label} must be a natural number: {value}")
 
 private def run (path name n register fuel : String) (maxFrames : Option String) : IO Unit := do
-  let (entries, _) ← readChecked path
-  let some entry := lookup entries name
-    | throw (IO.userError s!"unknown function: {name}")
+  let source ← Library.load path
+  let (entries, _) ← sourceResult path (checked path source)
+  let some entry := lookup entries name | do
+    if let .pool p := source.2 then
+      if p.functions.any (·.name == name) || p.owners.any (·.name == name) then
+        throw (IO.userError s!"'run' executes register functions. Call '{name}' inside a pool and use 'v trace FILE.v'.")
+    throw (IO.userError s!"unknown function: {name}")
   let n ← readNat "N" n
   let register ← readNat "REGISTER" register
   let fuel ← readNat "FUEL" fuel
@@ -196,28 +206,69 @@ private def describeSign : Sign → String
   | .pos => "positive"
   | .unknown => "unknown"
 
-private def readPool (command path : String)
-    (process : List Entry → Pool → Except String α) : IO α := do
+private def readPool (command path : String) : IO (List Entry × Pool) := do
   if (System.FilePath.mk path).extension == some "vlib" then
     throw (IO.userError s!"{command} requires a pool client, use check for a library")
   readSource path fun source => do
     let (decls, .pool pool) := source | throw "expected a pool declaration"
-    process (← check decls) pool
+    return (← check decls, pool)
 
-private def tracePool (path : String) (indices : Bool) : IO Unit := do
-  let events ← readPool (if indices then "trace-index" else "trace") path fun entries pool =>
-    let p := if indices then
+private def runPool (command path : String) (args : List String) : IO Unit := do
+  let settings ← sourceResult path (Experiment.single args)
+  let (entries, pool) ← readPool command path
+  let pool ← sourceResult path (Experiment.configure pool settings)
+  if command == "funding" then
+    IO.println (← sourceResult path (Pool.funding entries pool))
+  else
+    let p := if command == "trace-index" then
       { pool with
         functions := pool.functions.map fun f => { f with traceIndex := true }
         owners := pool.owners.map fun f => { f with traceIndex := true } }
       else pool
-    Pool.trace entries p
-  for event in events do
-    IO.println event
+    for event in ← sourceResult path (Pool.trace entries p) do
+      IO.println event
+
+private def explore (path : String) (args : List String) : IO Unit := do
+  let settings ← sourceResult path (Experiment.parse args true)
+  let (entries, pool) ← readPool "explore" path
+  let mut failures := 0
+  for config in settings do
+    let p ← sourceResult path (Experiment.configure pool config)
+    let label := Experiment.label config
+    match Experiment.report entries p with
+    | .ok lines => IO.println (label ++ "  " ++ String.intercalate "\n" lines)
+    | .error msg =>
+      IO.println s!"{label}  rejected  {msg}"
+      failures := failures + 1
+  if failures > 0 then
+    (← IO.getStdout).flush
+    throw (IO.userError s!"{path}: {failures} of {settings.length} pool configurations rejected")
+
+private def usage := String.intercalate "\n" [
+  "V checks resource budgets and runs programs on an abstract machine.",
+  "",
+  "  v check FILE                     Check a program or .vlib library",
+  "  v trace FILE                     Run a pool with the full resource ledger",
+  "  v trace-index FILE               Also log indexed array accesses to stderr",
+  "  v funding FILE                   Show the minimum opening draw for an admitted pool",
+  "  v explore FILE                   Compare work, peak resources and observable results",
+  "",
+  "Pool options for the commands above: --cells N --draw N --steps N --slots N --frames N",
+  "--draw replaces a leading draw. --steps changes the total host budget.",
+  "With explore, give one option a comma-separated list to compare runs.",
+  "  v explore examples/library/ingest.v --cells 8,9,11",
+  "",
+  "  v play FILE [--meter]            Run a terminal session",
+  "  v run FILE NAME N REGISTER FUEL [FRAMES]   Run a register function",
+  "  v quote FILE NAME MODE LENGTH CAPACITY [INPUT_LENGTH ...] [--words WORD ...]",
+  "  v price FILE NAME MODE [MAX_STEPS_EXPR [MAX_FRAMES]]",
+  "Modes: direct, inline, direct-all, inline-all. Price also accepts auto."]
 
 private def dispatch : List String → IO Unit
-  | ["check", path] => do
-    let (entries, driverLines) ← readChecked path
+  | ["--help"] | ["-h"] | ["help"] => IO.println usage
+  | "check" :: path :: args => do
+    let settings ← sourceResult path (Experiment.single args)
+    let (entries, driverLines) ← readSource path fun source => checked path source settings
     for entry in entries do
       let contract := if entry.precise then "exact" else "at_most"
       let spent := match entry.receipt with
@@ -231,10 +282,10 @@ private def dispatch : List String → IO Unit
       IO.println s!"{entry.name}(n) steps {contract} {entry.bound.pretty} frames {entry.frames}{spent} {post}"
     for line in driverLines do
       IO.println line
-  | ["funding", path] => do
-    IO.println (← readPool "funding" path Pool.funding)
-  | ["trace", path] => tracePool path false
-  | ["trace-index", path] => tracePool path true
+  | "explore" :: path :: args => explore path args
+  | "funding" :: path :: args => runPool "funding" path args
+  | "trace" :: path :: args => runPool "trace" path args
+  | "trace-index" :: path :: args => runPool "trace-index" path args
   | ["play", path] => play path false
   | ["play", path, "--meter"] => play path true
   | ["run", path, name, n, register, fuel] => run path name n register fuel none
@@ -246,13 +297,15 @@ private def dispatch : List String → IO Unit
   | ["price", path, name, mode, maxSteps] => price path name mode (some maxSteps) none
   | ["price", path, name, mode, maxSteps, maxFrames] =>
     price path name mode (some maxSteps) (some maxFrames)
-  | _ => throw (IO.userError
-      "Usage: v check FILE\n       v trace FILE\n       v trace-index FILE\n       v funding FILE\n       v play FILE [--meter]\n       v run FILE NAME N REGISTER FUEL [FRAMES]\n       v quote FILE NAME direct|inline|direct-all|inline-all LENGTH CAPACITY [INPUT_LENGTH ...] [--words WORD ...]\n       v price FILE NAME direct|inline|direct-all|inline-all|auto [MAX_STEPS_EXPR [MAX_FRAMES]]")
+  | _ => throw (IO.userError usage)
 
 def main (args : List String) : IO UInt32 := do
   try
     dispatch args
     return 0
   catch error =>
-    IO.eprintln error.toString
+    -- One-line diagnostics let scripts compare results across source layouts.
+    let text := error.toString
+    let short := (← IO.getEnv "V_DIAGNOSTICS") == some "short"
+    IO.eprintln (if short then (text.takeWhile (· != '\n')).toString else text)
     return 1

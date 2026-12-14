@@ -38,21 +38,24 @@ private def importPath (importer : FilePath) (name : String) : IO FilePath := do
   try IO.FS.realPath path
   catch err => throw (IO.userError s!"{importer}: cannot resolve import '{name}' ({path}): {err}")
 
-private def checkType (path : FilePath) (decl : String) (visible : Visible)
+private def checkType (source : SourceLocation) (decl : String) (visible : Visible)
     (shape : OwnShape) : IO Unit := do
   for name in shape.names do
     unless Linear.primitives.any (·.name == name) || visible.types.contains name do
-      throw (IO.userError s!"{path}: in {decl}: linear type '{name}' is not visible in this library")
+      let msg := s!"in {decl}: linear type '{name}' is not visible in this library"
+      throw (IO.userError (source.addContext msg))
 
-private def checkReference (path : FilePath) (owner : String) (visible : Visible) :
+private def checkReference (source : SourceLocation) (owner : String) (visible : Visible) :
     OwnReference → IO Unit
   | .owner _ fn => do
     unless visible.owners.contains fn do
-      throw (IO.userError s!"{path}: in {owner}: ownership function '{fn}' is not visible in this library")
+      let msg := s!"in {owner}: ownership function '{fn}' is not visible in this library"
+      throw (IO.userError (source.addContext msg))
   | .array fn => do
     unless visible.arrays.contains fn do
-      throw (IO.userError s!"{path}: in {owner}: array function '{fn}' is not visible in this library")
-  | .typeName typeName => checkType path owner visible typeName
+      let msg := s!"in {owner}: array function '{fn}' is not visible in this library"
+      throw (IO.userError (source.addContext msg))
+  | .typeName typeName => checkType source owner visible typeName
 
 private partial def loadLibrary (path : FilePath) (active : List FilePath)
     (loaded : Loaded) : IO (Loaded × Visible) := do
@@ -62,6 +65,9 @@ private partial def loadLibrary (path : FilePath) (active : List FilePath)
   if let some visible := loaded.visible[path]? then
     return (loaded, visible)
   let (imports, types, owners, functions) ← readParsed path parseModule
+  let owners := owners.map fun fn =>
+    { fn with origin := path.toString, source.path := path.toString }
+  let functions := functions.map fun fn => { fn with source.path := path.toString }
   let mut loaded := loaded
   let mut visible : Visible := {
     types := Std.HashSet.ofList (types.map (·.name))
@@ -74,20 +80,20 @@ private partial def loadLibrary (path : FilePath) (active : List FilePath)
     visible := visible.includeImports names
   for type in types do
     for (_, payload) in type.cases do
-      checkType path type.name visible payload
+      checkType { path := path.toString } type.name visible payload
   for fn in owners do
-    checkType path fn.name visible fn.input
-    checkType path fn.name visible fn.output
+    checkType fn.source fn.name visible fn.input
+    checkType fn.source fn.name visible fn.output
     for ref in fn.body.flatMap OwnStmt.references do
-      checkReference path fn.name visible ref
+      checkReference fn.source fn.name visible ref
   for fn in functions do
     for callee in fn.calls do
-      checkReference path fn.name visible (.array callee)
+      checkReference fn.source fn.name visible (.array callee)
   return ({
     visible := loaded.visible.insert path visible
     functions := functions.reverse.map (path, ·) ++ loaded.functions
     types := types.reverse.map (fun type => { type with origin := path.toString }) ++ loaded.types
-    owners := owners.reverse.map (fun fn => (path, { fn with origin := path.toString })) ++ loaded.owners
+    owners := owners.reverse.map (path, ·) ++ loaded.owners
   }, visible)
 
 private def Loaded.origins (loaded : Loaded) : List (FilePath × String) :=
@@ -110,7 +116,10 @@ def loadWithOrigins (path : FilePath) : IO (List Decl × Driver × List (FilePat
     return ([], .pool pool, loaded.origins)
   let (decls, driver) ← readParsed path parseFile
   let .pool pool := driver | return (decls, driver, [])
-  if pool.imports.isEmpty then return (decls, driver, [])
+  let pool := { pool with
+    owners := pool.owners.map fun fn => { fn with source.path := path.toString }
+    functions := pool.functions.map fun fn => { fn with source.path := path.toString } }
+  if pool.imports.isEmpty then return (decls, .pool pool, [])
   let canonical ← IO.FS.realPath path
   let mut loaded : Loaded := {}
   for name in pool.imports do

@@ -2,6 +2,21 @@ import V.Syntax
 
 namespace V
 
+def atLine (line : Nat) (label msg : String) : String :=
+  if line == 0 then msg else s!"{msg}\n  at line {line}: {label}"
+
+/-- Declaration location. A zero line indicates that only the file may be known. -/
+structure SourceLocation where
+  line : Nat := 0
+  path : String := ""
+  deriving Repr, Inhabited
+
+def SourceLocation.addContext (loc : SourceLocation) (msg : String) : String :=
+  if loc.line == 0 then
+    if loc.path.isEmpty then msg else s!"{loc.path}: {msg}"
+  else if loc.path.isEmpty then s!"{msg}\n  at line {loc.line}"
+  else s!"{msg}\n  at {loc.path}:{loc.line}"
+
 inductive Bin where
   | add | sub | mul | div | mod
   deriving Repr, Inhabited
@@ -98,6 +113,7 @@ structure ArrayFn where
   contract : Option StreamContract := none
   /-- Diagnostic flag set after loading, never by source syntax. -/
   traceIndex : Bool := false
+  source : SourceLocation := {}
   deriving Repr, Inhabited
 
 /-- All array functions referenced by a statement, in source order. -/
@@ -254,6 +270,7 @@ structure OwnFn where
   progress : Option Expr := none
   /-- Diagnostic flag set after loading, never by source syntax. -/
   traceIndex : Bool := false
+  source : SourceLocation := {}
   deriving Repr, Inhabited
 
 inductive PoolArg where
@@ -298,6 +315,41 @@ inductive Op where
   | bindOwner (dest : OwnShape) (fn : String) (source : OwnShape) (args : List PoolArg)
   deriving Repr, Inhabited
 
+/-- A short source description, independent of the execution trace. -/
+def Op.label : Op → String
+  | .word name _ => s!"word {name}"
+  | .assign name _ => s!"set {name}"
+  | .branch .. => "if"
+  | .invoke fn .. | .stream fn .. | .apply fn .. | .bindOwner _ fn .. => s!"call {fn}"
+  | .draw n => s!"draw {n}"
+  | .release n => s!"release {n}"
+  | .burn n => s!"burn {n}"
+  | .queue name => s!"queue {name}"
+  | .array name => s!"array {name}"
+  | .push name n => s!"push {name} {n}"
+  | .pop name => s!"pop {name}"
+  | .read name i => s!"read {name} {i}"
+  | .write name i n => s!"write {name} {i} {n}"
+  | .muladd name a b => s!"muladd {name} {a} {b}"
+  | .move name dest => s!"move {name} {dest}"
+  | .drop name => s!"drop {name}"
+  | .spawn name fn .. | .spawnFrom name fn .. => s!"spawn {name} {fn}"
+  | .grant name n => s!"grant {name} {n}"
+  | .dispatch name => s!"dispatch {name}"
+  | .cancel name => s!"cancel {name}"
+
+/-- Diagnostic metadata only. Children follow Op.children in source order. -/
+inductive OpSite where
+  | node (line : Nat) (children : List OpSite)
+  deriving Repr, Inhabited
+
+def OpSite.children : OpSite → List OpSite
+  | .node _ children => children
+
+def OpSite.addContext (site : OpSite) (op : Op) (msg : String) : String :=
+  match site with
+  | .node line _ => atLine line op.label msg
+
 structure Pool where
   steps : Nat
   cells : Nat
@@ -308,6 +360,7 @@ structure Pool where
   imports : List String := []
   types : List LinearType := []
   owners : List OwnFn := []
+  sites : List OpSite := []
   deriving Repr, Inhabited
 
 end V

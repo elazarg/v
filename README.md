@@ -25,9 +25,11 @@ With [Lean 4.36.0](lean-toolchain) and Lake installed, run these from the reposi
 
 ```sh
 lake build
+lake exe v explore examples/library/ingest.v --cells 8,9,11
 lake exe v check examples/library/codec.vlib
-lake exe v trace examples/library/counter.v
 ```
+
+[Follow one request from refusal to retry](examples/README.md). With eight cells and eleven cells the program spends exactly 46 steps. Only the larger pool delivers the sample. With nine cells, retrying works and costs nine extra steps.
 
 ## Reuse an array library
 
@@ -44,6 +46,8 @@ pool steps 27 cells 4 slots 0 frames 1 {
   drop samples;
 }
 ```
+
+`use` resolves paths relative to the file containing it. Put array functions in a `.vlib` file or inside a pool. Here `drop` releases the array and the trace shows its final contents.
 
 The trace accounts for all 27 steps. The encoder spends 19, dispatch costs one, and the array operations cost seven. The two samples and the array header occupy three cells. Resizing briefly needs a fourth.
 
@@ -70,8 +74,6 @@ prove {
 Why cancel? The array keeps the extra capacity. On `Reserved`, the caller can append `width` more words even if the pool has no free cells left. V proves this from the [ticket library's public contracts](examples/library/booking.vlib). A refused request still costs steps.
 
 ## Explore
-
-[Follow one request from refusal to retry](examples/README.md). Change the pool size and see why two runs can spend exactly the same number of steps and return different data.
 
 Lean proofs connect the checker to V's abstract machine. Steps measure work on that machine. Bounds can be conservative, and resource proofs alone don't establish that an algorithm computes the right answer.
 

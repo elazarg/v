@@ -10,6 +10,11 @@ private partial def parseTopLevel (tokens : List Token) (reversed : List Decl) :
   match tokens with
   | ⟨.word "use", line⟩ :: _ =>
     throw s!"line {line}: put 'use' inside the pool before declarations, or at the top of a .vlib file"
+  | ⟨.word "fn", line⟩ :: _ :: ⟨.symbol '(', _⟩ :: ⟨.word "mut", _⟩ :: _
+  | ⟨.word "own", line⟩ :: ⟨.word "fn", _⟩ :: _
+  | ⟨.word "contract", line⟩ :: ⟨.word "fn", _⟩ :: _
+  | ⟨.word "linear", line⟩ :: _ | ⟨.word "exits", line⟩ :: _ =>
+    throw s!"line {line}: put library declarations inside a pool or save them in a .vlib file"
   | ⟨.word "fn", _⟩ :: _ =>
     let (decl, rest) ← parseDecl tokens
     parseTopLevel rest (decl :: reversed)

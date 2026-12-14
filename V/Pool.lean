@@ -161,12 +161,24 @@ theorem State.invoke_balance (s : State p) {env : List Entry} {fn name : String}
   obtain ⟨_, _, funded, returned, _⟩ := next.property
   exact ⟨funded, by omega⟩
 
+/-- Keep the operation and its ledger separate so a comparison can
+    display selected observations without parsing a rendered trace. -/
+structure AuditEvent where
+  message : String
+  ledger : String
+  /-- A separate result delivery has no source operation of its own. -/
+  op : Option Op
+  need : Nat
+  spent : Nat
+  returned : Nat
+  full : Bool
+
 /-- The only difference between an admitted balance and an execution is a
     transfer from the work bound back to liquid credits. -/
 structure Audit (s : State p) where
   spent : Nat
   extra : Nat
-  events : List String
+  events : List AuditEvent
   exactSum : spent + extra = s.work
 
 theorem Audit.conservation {s : State p} (a : Audit s) :
@@ -189,7 +201,8 @@ def start (p : Pool) (functions : Borrow.Table := {}) : Plan p :=
 private def Plan.withoutTrace (plan : Plan p) : Plan p :=
   ⟨plan.state, noTrace plan.state.work rfl, plan.functions⟩
 
-private def Plan.commit (record : Bool) (plan : Plan p) (t : Transfer plan.state.store) :
+private def Plan.commit (record : Bool) (plan : Plan p) (t : Transfer plan.state.store)
+    (op : Option Op := none) :
     Except String (Plan p) := do
   let next ← plan.state.admit t
   if record then
@@ -199,8 +212,9 @@ private def Plan.commit (record : Bool) (plan : Plan p) (t : Transfer plan.state
       let s := next.val
       let extra := prior.extra + event.extra
       let overlap := if t.scratch == 0 then "" else s!" during={t.after.cells + t.scratch}"
-      let line := s!"{event.message} | work={event.spent} host={s.host} free={s.free + extra} held={s.store.held} cells={s.store.cells}{overlap} slots={s.store.slots} burned={s.burned}"
-      ⟨prior.spent + event.spent, extra, line :: prior.events, by
+      let ledger := s!"work={event.spent} host={s.host} free={s.free + extra} held={s.store.held} cells={s.store.cells}{overlap} slots={s.store.slots} burned={s.burned}"
+      let row : AuditEvent := ⟨event.message, ledger, op, t.need, event.spent, t.give + event.extra, t.full⟩
+      ⟨prior.spent + event.spent, extra, row :: prior.events, by
         have h := next.property.1
         have ha := prior.exactSum
         have hb := event.accounted
@@ -255,7 +269,7 @@ private def Plan.advance (record : Bool) (plan : Plan p) (env : List Entry) (op 
     Except String (Plan p × Bool) := do
   let space := p.cells - plan.state.store.cells
   let t ← quote env plan.state.store op plan.functions space plan.state.preflightCall
-  let next ← plan.commit record t
+  let next ← plan.commit record t (some op)
   next.continueWith record env op t.full t.result
 
 @[simp] private theorem Plan.withoutTrace_state (plan : Plan p) :
@@ -264,8 +278,8 @@ private def Plan.advance (record : Bool) (plan : Plan p) (env : List Entry) (op 
 @[simp] private theorem Plan.withoutTrace_functions (plan : Plan p) :
     plan.withoutTrace.functions = plan.functions := rfl
 
-private theorem Plan.commit_withoutTrace (plan : Plan p) (t : Transfer plan.state.store) :
-    plan.withoutTrace.commit false t = (plan.commit true t).map Plan.withoutTrace := by
+private theorem Plan.commit_withoutTrace (plan : Plan p) (t : Transfer plan.state.store) (obs : Option Op) :
+    plan.withoutTrace.commit false t obs = (plan.commit true t obs).map Plan.withoutTrace := by
   unfold Plan.commit
   simp only [Plan.withoutTrace_state]
   cases plan.state.admit t <;> rfl
@@ -299,19 +313,28 @@ private theorem Plan.advance_withoutTrace (plan : Plan p) (env : List Entry) (op
       plan.state.preflightCall with
   | error => rfl
   | ok t =>
-    change (plan.withoutTrace.commit false t >>= _) = (plan.commit true t >>= _).map forgetStep
+    change (plan.withoutTrace.commit false t (some op) >>= _) =
+      (plan.commit true t (some op) >>= _).map forgetStep
     rw [Plan.commit_withoutTrace]
-    cases plan.commit true t with
+    cases plan.commit true t (some op) with
     | error => rfl
     | ok next => exact next.continueWith_withoutTrace env op t.full t.result
 
+/-- Look up source lines only on failure. A nested operation is indexed
+    within the combined children of both continuations. -/
+private def childError (op : Op) (alternate : Bool) (i : Nat)
+    (render : OpSite → String) (site : OpSite) : String :=
+  let offset := if alternate then (op.continuation false).length else 0
+  render (site.children[offset + i]?.getD default)
+
 private def Plan.finish (record : Bool) (plan : Plan p) (env : List Entry) (op : Op) :
-    Except String (Plan p) := do
-  let (next, alternate) ← plan.advance record env op
-  (op.continuation alternate).attach.foldlM
-    (fun current sub => current.finish record env sub.val) next
+    Except (OpSite → String) (Plan p) := do
+  let (next, alternate) ← (plan.advance record env op).mapError fun msg site => site.addContext op msg
+  (op.continuation alternate).attach.zipIdx.foldlM
+    (fun current sub => (current.finish record env sub.1.val).mapError
+      (childError op alternate sub.2)) next
 termination_by sizeOf op
-decreasing_by exact Op.continuation_smaller sub.property
+decreasing_by exact Op.continuation_smaller sub.1.property
 
 private theorem Plan.finish_withoutTrace (plan : Plan p) (env : List Entry) (op : Op) :
     plan.withoutTrace.finish false env op = (plan.finish true env op).map Plan.withoutTrace := by
@@ -320,10 +343,12 @@ private theorem Plan.finish_withoutTrace (plan : Plan p) (env : List Entry) (op 
   | error => rfl
   | ok r =>
     obtain ⟨next, alternate⟩ := r
-    exact foldlM_map _ _ Plan.withoutTrace (op.continuation alternate).attach
-      (fun sub _ current => current.finish_withoutTrace env sub.val) next
+    apply foldlM_map _ _ Plan.withoutTrace (op.continuation alternate).attach.zipIdx _ next
+    intro sub _ current
+    rw [current.finish_withoutTrace env sub.1.val]
+    cases current.finish true env sub.1.val <;> rfl
 termination_by sizeOf op
-decreasing_by exact Op.continuation_smaller sub.property
+decreasing_by exact Op.continuation_smaller sub.1.property
 
 /-- Resolve worker names on all paths without admitting their transfers. -/
 private def validateWorkerName (env : List Entry) (op : Op) : Except String Unit := do
@@ -332,27 +357,27 @@ private def validateWorkerName (env : List Entry) (op : Op) : Except String Unit
     unless (lookup env fn).isSome do throw s!"unknown function '{fn}'"
   | _ => pure ()
 
-private def validateWorkers (env : List Entry) (op : Op) : Except String Unit := do
-  validateWorkerName env op
-  for sub in op.children.attach do
-    validateWorkers env sub.val
+private def validateWorkers (env : List Entry) (op : Op) : Except (OpSite → String) Unit := do
+  (validateWorkerName env op).mapError fun msg site => site.addContext op msg
+  for sub in op.children.attach.zipIdx do
+    (validateWorkers env sub.1.val).mapError (childError op false sub.2)
 termination_by sizeOf op
-decreasing_by
-  exact Op.child_smaller sub.property
+decreasing_by exact Op.child_smaller sub.1.property
+
+private def validateChildren (env : List Entry) (op : Op) : Except (OpSite → String) Unit := do
+  for sub in op.children.zipIdx do
+    (validateWorkers env sub.1).mapError (childError op false sub.2)
 
 private def Plan.appendWith (record : Bool) (plan : Plan p) (env : List Entry) (op : Op) :
-    Except String (Plan p) := do
-  for sub in op.children do
-    validateWorkers env sub
+    Except (OpSite → String) (Plan p) := do
+  validateChildren env op
   plan.finish record env op
 
 private theorem Plan.appendWith_withoutTrace (plan : Plan p) (env : List Entry) (op : Op) :
     plan.withoutTrace.appendWith false env op =
       (plan.appendWith true env op).map Plan.withoutTrace := by
   unfold Plan.appendWith
-  cases (forIn op.children () fun sub _ => do
-    validateWorkers env sub
-    pure (.yield ())) with
+  cases validateChildren env op with
   | error => rfl
   | ok u => exact plan.finish_withoutTrace env op
 
@@ -360,7 +385,7 @@ private theorem Plan.appendWith_withoutTrace (plan : Plan p) (env : List Entry) 
     settled. A result push is an ordinary second transfer, so even the
     returned array can be its destination. Only refusal selects recovery. -/
 def Plan.append (plan : Plan p) (env : List Entry) (op : Op) : Except String (Plan p) :=
-  plan.appendWith true env op
+  (plan.appendWith true env op).mapError (· default)
 
 /-- Every source operation is admitted, in order, including the operations
     between allocation and disposal. Each intermediate plan has a valid State. -/
@@ -375,12 +400,12 @@ private def walk (record : Bool) (env : List Entry) (plan : Plan p) (index : Nat
   | [] => .ok ⟨plan, fun _ => .done⟩
   | op :: rest =>
     match h : plan.appendWith record env op with
-    | .error msg => .error s!"pool operation {index}: {msg}"
+    | .error render => .error s!"pool operation {index}: {render (p.sites[index - 1]?.getD default)}"
     | .ok next => do
       let last ← walk record env next (index + 1) rest
       return ⟨last.val, fun hr => by
         subst record
-        exact .step h (last.property rfl)⟩
+        exact .step (by unfold Plan.append; rw [h]; rfl) (last.property rfl)⟩
 
 private theorem walk_withoutTrace (env : List Entry) (plan : Plan p) (index : Nat) (ops : List Op) :
     (walk false env plan.withoutTrace index ops).map Subtype.val =
@@ -393,8 +418,8 @@ private theorem walk_withoutTrace (env : List Entry) (plan : Plan p) (index : Na
     all_goals
       rename_i h1 _ h2
       rw [Plan.appendWith_withoutTrace, h2] at h1
-    · exact congrArg (Except.map Subtype.val) (congrArg
-        (fun msg => Except.error s!"pool operation {index}: {msg}") (Except.error.inj h1.symm))
+    · rw [Except.error.inj h1.symm]
+      rfl
     · contradiction
     · contradiction
     · have heq := Except.ok.inj h1
@@ -487,7 +512,7 @@ def Plan.lines (plan : Plan p) : List String :=
   let s := plan.state
   let a := plan.execute ()
   let last := s!"total host={s.host} free={s.free + a.extra} work={a.spent} burned={s.burned}"
-  (last :: a.events).reverse
+  a.events.foldl (fun lines e => (e.message ++ " | " ++ e.ledger) :: lines) [last]
 
 def check (env : List Entry) (p : Pool) : Except String String :=
   (prepare env p).map fun r => r.val.summary
