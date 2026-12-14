@@ -1,6 +1,6 @@
 # Can the caller rely on the same reservation tomorrow?
 
-An isolated experiment with the existing [ticket library](../../examples/library/tickets.vlib). No language change, compiler import, build target or test dependency. Run from the V root after `lake build`.
+The original experiment uses the [ticket library](../../examples/library/tickets.vlib). These exploratory files remain independent of normal builds and tests. Run from the V root after `lake build`.
 
 ```sh
 lake env lean experimental/continuations/Room.lean
@@ -20,11 +20,13 @@ Start with A = [9] and B = [2] in a nine-cell pool. Reserve one additional word 
 
 Each column starts from a fresh copy of the prepared state. An empty scratch array consumes one header, leaving three free cells. Ask A for two more words. Neither layout can fit them in place. The [allocator](../../V/Owned.lean) needs a replacement of size `max(length + count, 2 * capacity)` while the old storage stays live. A with capacity one needs three cells and succeeds. A with capacity two needs four and is refused. Dropping scratch before the request restores success in both runs, even though allocation and release spent credits.
 
-[The replay](replay.py) checks and traces 30 V programs, covering requests zero through four in all six settings. Success commits copies of 8 to A. Refusal leaves A unchanged. [The Lean file](Room.lean) checks initial agreement for **all** natural counts and the separating request after one cell is taken. It also proves the general fact below for an unchanged owner and a funded primitive.
+[The replay](replay.py) checks and traces 30 V programs, covering requests zero through four in all six settings. Success commits copies of 8 to A. Refusal leaves A unchanged. [The Lean file](Room.lean) checks initial agreement for **all** natural counts and the separating request after one cell is taken. The general result for an unchanged owner and a funded primitive now lives in [`Owned.reserve_at_any_space_iff`](../../V/OwnerObservations.lean).
 
 > A request succeeds with every possible free-space allowance exactly when it fits in the owner's spare capacity.
 
-**Decision for V.** Keep the existing distinction. [Linear.available](../../V/LinearPath.lean) already takes the storage allowance as an argument. A proof of readiness at one allowance cannot be reused blindly after the allowance shrinks. An in-place spare guarantee can survive unrelated allocation. This supports the [planned per-owner postcondition](../../docs/Roadmap.md) with its limited meaning. A larger lower bound on spare alone cannot rank implementations for all larger requests. This experiment found no checker defect.
+**Decision for V.** Keep the existing distinction. [Linear.available](../../V/LinearPath.lean) already takes the storage allowance as an argument. A proof of readiness at one allowance cannot be reused blindly after the allowance shrinks. An in-place spare guarantee can survive unrelated allocation. V now checks [per-owner spare capacity](../../docs/Ownership.md#spare-capacity-on-a-public-exit) and [uses it for retries](../../V/LinearSpare.lean). A larger lower bound on spare alone cannot rank implementations for all larger requests. This experiment found no checker defect.
+
+The [main regression](../../tests/readiness.py) makes the two preparations replaceable providers with the same declared budgets. It checks the later retry under live and released scratch and the minimum initial credit needed for the whole pool. [The results](../../docs/Modularity.md#why-the-rest-of-the-pool-needs-checking) show how a layout difference changes both the data and the price of the remaining work.
 
 ## A second use of the same test
 

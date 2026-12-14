@@ -15,6 +15,18 @@ theorem reserve_ready_iff (b : Buffer) (count space : Nat) :
     · simp [Linear.available, reserve, spare, fit, cells]; split <;> omega
     · simp [Linear.available, reserve, spare, fit, cells]; split <;> omega
 
+/-- The owner remains unchanged. Quantify over free space, not over credits.
+    The caller still has to fund the primitive and any wrapper. -/
+theorem reserve_at_any_space_iff (b : Buffer) (count : Nat) :
+    (∀ free, ∃ p, ((reserve count).run b free).out = .inl p) ↔ count ≤ b.capacity - b.data.size := by
+  constructor
+  · intro ready
+    have h := (reserve_ready_iff b count 0).mp (ready 0)
+    simpa [Linear.available, cells] using h
+  · intro spare free
+    apply (reserve_ready_iff b count free).mpr
+    exact Nat.le_trans spare (Nat.le_max_left _ _)
+
 /-- Once an acquisition succeeds, cancellation retains enough space for
     any equal or smaller request on that owner, even with no free pool cells. -/
 theorem retry_after_cancel (b : Buffer) (count space : Nat) (p : Pending)

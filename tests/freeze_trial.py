@@ -44,6 +44,7 @@ REQUIRED = {
     "tests/variable_spare.py",
     "tests/trim.py",
     "tests/modular.py",
+    "tests/readiness.py",
     "tests/residuals.py",
     "tests/limited.py",
     "tests/word_scope.py",
