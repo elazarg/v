@@ -77,7 +77,9 @@ The public flag makes this factoring possible. A guard that depends on private s
 
 ## Who chooses the next position?
 
-A standalone `if index` and a probe inside `repeat` share the [word address check](../V/IndexGuard.lean). The standalone arms are straight-line blocks. A visit can nest more tests while retaining earlier addresses from the current path. All addresses expire on `next;` or `break;`. The edit survives even when the last visit uses `next;`.
+A standalone `if index` and a probe inside `repeat` share the [word address check](../V/IndexGuard.lean). Both use the same block checker. In [sample drops](../examples/library/sample-drops.vlib), a nested test chooses a reference reading or a baseline. The following store can still use `current`. It cannot use `following`, which exists only inside the successful arm. A saturated sample takes `next;` and skips the store. All addresses expire on `next;` or `break;`. Earlier edits survive either decision.
+
+Standalone blocks end for free. A visit must eventually choose a direction or stop, and that decision costs one step. The [regressions](../tests/join.py) compare the factored and fully expanded versions under `repeat`, `descend` and `ascend`. They check access order, results, grants, charges and refunds.
 
 [PathRules](../V/IndexChecker.lean) separates address and advancement evidence from the common [branch and cost rules](../V/IndexPath.lean). A tree walk requires a natural successor that shrinks the remaining search space. This proves completion. A bounded visit may follow an arbitrary word, even one that points back to itself. The count bounds the work. [Path compression](../examples/library/links.vlib) handles a cycle by exhausting its read pass and skipping the write pass.
 

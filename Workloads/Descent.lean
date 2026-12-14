@@ -71,6 +71,8 @@ private def trial (body : String) : String :=
 
 private def reject : IO Unit := do
   for body in [
+    -- A nested arm may rejoin. Only the complete visit needs a decision.
+    "", "if x { break; }", "if x { next missing; } break;",
     "next i;",
     "if index j = 2*i { next j; } else { break; }",
     "if index j = i+1 { next j; } else { break; }",
@@ -85,7 +87,7 @@ private def reject : IO Unit := do
     let (_, pool) ← checked (parsePool (trial body))
     for mode in [false, true] do
       ensure (!(Borrow.linkWith mode pool).isOk) s!"accepted {body}"
-  for body in ["", "if x { break; }", "break; next i;", "push a x; break;"] do
+  for body in ["break; next i;", "push a x; break;"] do
     ensure (!(parsePool (trial body)).isOk) s!"parsed malformed descent {body}"
 
 def run : IO Unit := do

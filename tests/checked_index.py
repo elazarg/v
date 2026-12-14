@@ -1,7 +1,8 @@
 #!/usr/bin/env -S python3 -B
-"""Check single-index edits, resumable calibration, and their resource prices."""
+"""Check scoped index edits, resumable calibration and their resource prices."""
 
 import argparse
+from itertools import product
 from pathlib import Path
 import shutil
 import subprocess
@@ -47,7 +48,7 @@ def scalar_call(lines, signature, *, result, reserved, spent, words, capacity):
 
 
 def check_examples(cli):
-    for name, frames, cells in [('channel-quota', 1, 10), ('resumable-calibration', 2, 12)]:
+    for name, frames, cells in [('network', 2, 7), ('channel-quota', 1, 10), ('resumable-calibration', 2, 12)]:
         path = LIBRARY / f'{name}.v'
         checked = invoke(cli, 'check', path)
         require(f'peak cells={cells} slots=0 frames={frames}' in checked, checked)
@@ -204,22 +205,82 @@ def check_calibration(cli, path):
     reject(cli, path, 'grant: cannot prove')
 
 
+def check_network(cli, path):
+    # Each comparator requires both positions before accessing either.
+    shutil.copy(LIBRARY / 'network.vlib', path.parent)
+    source = 'use "network.vlib";'
+    for n in range(4):
+        for data in product([0, 1, WORD_MAX], repeat=n):
+            words = [*data, 13] if n == 3 else list(data)
+            body = ['array data;', *(f'push data {x};' for x in words),
+                    'call sortPrefix3(data);', 'drop data;']
+            fixture(path, source, '\n'.join(body), steps=128, frames=2)
+            lines = invoke(cli, 'trace', path).splitlines()
+            event, _ = trace_event(lines, 'call sortPrefix3(data) -> ok ')
+            require(array_words(event) == sorted(data) + words[3:], event)
+            # No comparisons for n < 2. A swap costs six per inversion.
+            swaps = sum(x > y for i, x in enumerate(data) for y in data[i+1:])
+            spent = [27, 31, 49, 57][n] + 6 * swaps
+            detail = fields(event)
+            require(detail['reserved'] == 75 and detail['spent'] == spent
+                    and detail['returned'] == 75 - spent, event)
+
+
+def check_rejoin(cli, path):
+    # A miss has no address of its own. It can check a fallback, and
+    # the next statement can read the result while retaining the outer i.
+    decl = """
+      fn copyOrZero(mut array data, word x) steps infer {
+        let value = 0;
+        if index i = 0 in data {
+          if index j = x in data { load data[j] into value; }
+          else { if index j = 1 in data { load data[j] into value; } }
+          store data[i] value;
+        }
+      }
+    """
+    for words, x, result in [([], 1, []), ([5], 1, [0]), ([5, 3], 2, [3, 3]),
+                              ([5, 3], 0, [5, 3]), ([5, 3, 7], 2, [7, 3, 7])]:
+        body = ['array data;', *(f'push data {v};' for v in words),
+                f'call copyOrZero(data, {x});', 'drop data;']
+        fixture(path, decl, '\n'.join(body))
+        lines = invoke(cli, 'trace', path).splitlines()
+        event, _ = trace_event(lines, 'call copyOrZero(')
+        require(array_words(event) == result, event)
+
+    # A linear source with many joins must not expand into 2^40 paths.
+    tests = 'if x { set x = x + 1; } ' * 40
+    chain = f"""
+      fn chain(mut array data, word x) steps infer {{
+        if index i = 0 in data {{ {tests} store data[i] x; }}
+      }}
+    """
+    fixture(path, chain, 'array data; push data 0; call chain(data, 1); drop data;', steps=300)
+    lines = invoke(cli, 'trace', path).splitlines()
+    event, _ = trace_event(lines, 'call chain(')
+    require(array_words(event) == [41] and fields(event)['spent'] == 245, event)
+
+
 def check_rejections(cli, path):
     for old, new, error in (
         ('offset + 1', 'missing', "unknown word 'missing'"),
         ('offset + 1', '4294967296', 'word literal 4294967296 exceeds 4294967295'),
         ('in data {', 'in other {', "'other' is not the borrowed array 'data'"),
         ('index i =', 'index out =', "index cursor 'out' shadows a parameter"),
-        ('data[i] into out;', 'data[offset] into out;', "checked address must be 'i'"),
-        ('data[i] into out;', 'data[i + 0] into out;', "checked address must be 'i'"),
+        ('data[i] into out;', 'data[offset] into out;', "'offset' is not an index checked"),
+        ('data[i] into out;', 'data[i + 0] into out;', "name bound by 'if index'"),
         ('data[i] into out;', 'data[i] into i;', "unknown word 'i'"),
         ('data[i] into out;', 'other[i] into out;', "'other' is not the borrowed array 'data'"),
-        ('data[i] data[i];', 'data[i] data[0];', "checked address must be 'i'"),
-        ('set out = 7;', 'load data[i] into out;', 'no checked address in the else arm'),
-        ('set out = 7;', 'store data[0] out;', 'no checked address in the else arm'),
+        ('data[i] data[i];', 'data[i] data[0];', "name bound by 'if index'"),
+        ('set out = 7;', 'load data[i] into out;', "'i' is not an index checked"),
+        ('set out = 7;', 'store data[0] out;', "name bound by 'if index'"),
         ('return out;', 'return i;', "unknown word 'i'"),
-        ('swap data[i] data[i];', 'push data out;', 'an indexed loop statement'),
-        ('} else {\n      set out = 7;\n    }', '}', "'else'"),
+        ('swap data[i] data[i];', 'push data out;', 'an indexed operation'),
+        ('set out = 7;', 'next;', "'next' requires an enclosing traversal"),
+        ('set out = 7;', 'break;', "'break' requires an enclosing traversal"),
+        ('set out = 7;', 'if index j = offset in data {} load data[j] into out;',
+         "'j' is not an index checked"),
+        ('swap data[i] data[i];', 'if index i = offset in data {}', 'shadows an existing index'),
     ):
         fixture(path, PROBE.replace(old, new))
         reject(cli, path, error)
@@ -243,6 +304,8 @@ def main():
         check_captured_address(cli, path)
         check_quota(cli, path)
         check_calibration(cli, path)
+        check_network(cli, path)
+        check_rejoin(cli, path)
         check_rejections(cli, path)
     print('Checked index checks passed.')
 

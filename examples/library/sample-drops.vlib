@@ -1,0 +1,30 @@
+// Encode each sample as the size of its drop to the next word.
+// A zero word terminates the packet. A saturated sample is left unchanged.
+// Use the supplied baseline when there is no next word.
+fn encodeSampleDrops(mut array samples, word baseline) steps infer {
+  let position = 0;
+  let sample = 0;
+  let reference = 0;
+  let dropSize = 0;
+  repeat len(samples) {
+    if index current = position in samples {
+      load samples[current] into sample;
+      if sample == 0 { break; } else {}
+      set position = position + 1;
+      if sample == 4294967295 { next; } else {}
+
+      if index following = position in samples {
+        load samples[following] into reference;
+      } else {
+        set reference = baseline;
+      }
+      if sample > reference {
+        set dropSize = sample - reference;
+      } else {
+        set dropSize = 0;
+      }
+      store samples[current] dropSize;
+      next;
+    } else { break; }
+  }
+}

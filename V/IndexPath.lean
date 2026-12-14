@@ -38,7 +38,7 @@ namespace Path
 
 variable {r : Rule} {k m n : Nat}
 
-private def charge {R : Type} {price ceiling : Nat} (amount : Nat)
+def charge {R : Type} {price ceiling : Nat} (amount : Nat)
     (out : {out : Decision k n R // out.work ≤ price}) (h : amount + price ≤ ceiling) :
     {out : Decision k n R // out.work ≤ ceiling} :=
   ⟨{ out.val with work := amount + out.val.work },
@@ -61,6 +61,16 @@ def branch (test : Vector Word k → Word) (cost : Nat) (yes no : Path r k m) : 
     else
       charge (cost + 1) (no.run ctx s) (Nat.add_le_add_left (Nat.le_max_right ..) _)⟩
 
+/-- Enter an outer continuation from a successful probe. The path keeps
+    its original price and sees precisely the addresses it was checked with. -/
+def weaken (tail : Path r k m) : Path r k (m+1) :=
+  ⟨tail.cost, fun ctx => tail.run ⟨ctx.base, fun i => ctx.bindings i.succ⟩⟩
+
+theorem weaken_run (tail : Path r k m) (ctx : Scope r m n) (j : r.Binding ctx.base)
+    (s : State k n) :
+    tail.weaken.run ⟨ctx.base, Fin.cases j ctx.bindings⟩ s = tail.run ctx s := by
+  simp [weaken, Fin.cases_succ]
+
 def probe (candidate : Probe r k) (yes : Path r k (m+1)) (no : Path r k m) : Path r k m :=
   ⟨candidate.cost + 1 + max yes.cost no.cost, fun ctx s =>
     match candidate.check ctx.base s.vars with
@@ -71,15 +81,27 @@ def probe (candidate : Probe r k) (yes : Path r k (m+1)) (no : Path r k m) : Pat
       charge (candidate.cost + 1) (yes.run extended s)
         (Nat.add_le_add_left (Nat.le_max_left ..) _)⟩
 
+/-- After either arm edits the state, a shared tail runs once in the
+    original scope. The bound includes the more expensive arm plus a
+    single copy of the tail price. Only the chosen arm pays at runtime. -/
+theorem probe_rejoin (p : Probe r k)
+    (hit : Action k (Scope r (m+1))) (miss : Action k (Scope r m))
+    (tail : Path r k m) (ctx : Scope r m n) (s : State k n) :
+    let path := probe p (step hit tail.weaken) (step miss tail)
+    let arm := match p.check ctx.base s.vars with
+      | some j => (hit.run ⟨ctx.base, Fin.cases j ctx.bindings⟩ s, hit.cost)
+      | none => (miss.run ctx s, miss.cost)
+    let out := (tail.run ctx arm.1).val
+    path.cost = p.cost + 1 + (max hit.cost miss.cost + tail.cost) ∧
+    (path.run ctx s).val = { out with work := p.cost + 1 + (arm.2 + out.work) } := by
+  constructor
+  · simp [probe, step, weaken]
+  · cases h : p.check ctx.base s.vars <;> simp [probe, step, h, charge, weaken_run]
+
 def close {dir : Direction} (path : Path (tree dir) k 0) : Walk dir k :=
   ⟨path.cost, fun i s => path.run ⟨i, Fin.elim0⟩ s⟩
 
-end Path
-end V.Borrow.Indexed
-
-namespace V.Borrow.Indexed.Path
-
-variable {k n : Nat} (body : Path bounded k 0)
+variable (body : Path bounded k 0)
 
 /-- The boolean says whether another visit was requested. In particular
     a break commits all edits and pays for the visit that took it. -/
@@ -106,7 +128,8 @@ theorem scan_paid (limit : Cost) (s : State k n) :
     (body.scan limit s).2 ≤ 2 + body.cost * limit.eval n :=
   Traversal.paid body.visit_paid (true, s) 2 (limit.eval n)
 
-end V.Borrow.Indexed.Path
+end Path
+end V.Borrow.Indexed
 
 namespace V.Borrow
 

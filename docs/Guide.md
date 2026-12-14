@@ -491,7 +491,7 @@ Declare array functions in a library or inside the pool before its operations. A
 | Array function statement | Effect and step charge |
 | --- | --- |
 | `let x = expr;` or `state s { x = expr; }` | Initialize private words in declaration order at the start of the function. Each costs the expression plus one assignment per pass. Use `s.x` to read or update a field. |
-| `if index i = offset in buf { ... } else { ... }` | Check a word against initialized length. Pay for the expression, one test and the selected arm. [Single-position access](Resources.md#checking-one-position) |
+| `if index i = offset in buf { ... } else { ... }` | Check a word against initialized length. Both arms can nest tests. Omit an empty `else`. Pay for the expression, one test and the selected arm. [Single-position access](Resources.md#checking-one-position) |
 | `partition x in buf while x < key into pos;` | Binary search over a true prefix. Pay 2 plus the probe count times one plus the predicate cost. |
 | `try call f(buf, expr) into w else return;` | Propagate refusal for one exit step, or bind the result and continue at the new length. Omit `into` for a void child. |
 | `emit dst expr;` | Append in a function with read-only inputs. A scan can guard the emit with `if x == 0 { ... }`. [Planning and charges](Resources.md#variable-length-output) |
@@ -616,7 +616,7 @@ emit        ::= "emit" name wordexpr ";"
 arraystmt   ::= "try" "reserve" name "else" "return" ";"
               | "repeat" visitlimit visitblock
               | "partition" name "in" name "while" wordexpr "into" wordref ";"
-              | "if" "index" name "=" wordexpr "in" name "{" slotstmt* "}" "else" "{" assign* "}"
+              | "if" wordprobe editblock ("else" editblock)?
               | "try" child ("into" wordref)? "else" "return" ";"
               | "for" name "in" name "," name "in" name "prefer" wordexpr "as" name "{" arraystmt* "}"
               | "commit" name "(" wordexpr ("," wordexpr)* ")" ";"
@@ -627,8 +627,10 @@ arraystmt   ::= "try" "reserve" name "else" "return" ";"
               | child ("into" wordref)? ";" | "return" child ";"
               | "push" name wordref ";" | "return" wordexpr? ";"
 visitlimit  ::= natural | "len" "(" name ")" | "bits" "(" "len" "(" name ")" ")"
-visitblock  ::= "{" slotstmt* ("break" ";" | "next" ";"
-              | "if" (wordexpr | "index" name "=" wordexpr "in" name) visitblock "else" visitblock) "}"
+wordprobe   ::= "index" name "=" wordexpr "in" name
+editblock   ::= "{" (slotstmt | "if" (wordexpr | wordprobe) editblock ("else" editblock)?)* "}"
+visitblock  ::= "{" (slotstmt | "if" (wordexpr | wordprobe) visitblock ("else" visitblock)?)*
+                ("break" ";" | "next" ";")? "}"
 assign      ::= "set" wordref "=" wordexpr ";"
 slot        ::= name "[" name "]"
 slotstmt    ::= assign | "load" slot "into" wordref ";" | "store" slot wordexpr ";"

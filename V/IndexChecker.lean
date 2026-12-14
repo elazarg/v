@@ -1,5 +1,5 @@
 import V.IndexGuard
-import V.IndexPath
+import V.ArrayExpr
 
 namespace V.Borrow
 
@@ -45,41 +45,60 @@ def compileIndexed (f : ArrayFn) (cursor : String) (d : Nat) (pos : 0 < d)
   checkCursor f cursor
   compileBlock f (Indexed.compileAddress cursor f.array d pos) body
 
-def compileGuard (f : ArrayFn) (cursor : String) (offset : Expr) (hit miss : List IndexStmt) :
-    Except String (Indexed.Guard f.params.length) := do
-  checkCursor f cursor
-  let address : IndexExpr → Except String (Indexed.Location Fin) := fun expr => do
-    if let .var name := expr then
-      if name == cursor then return ⟨1, fun i => i⟩
-    throw s!"checked address must be '{cursor}'"
-  let noAddress := fun _ => Except.error "no checked address in the else arm"
-  return ⟨← formula (param f) offset, ← compileBlock f address hit, ← compileBlock f noAddress miss⟩
-
 /-- The compiler for a path is independent of the traversal driver.
     A driver supplies the available addresses, probes and resume evidence. -/
 private structure PathRules (r : Indexed.Rule) (k : Nat) (P N : Type) where
   cursor : Option String
+  allowBreak : Bool := true
   address : (names : List String) → IndexExpr →
     Except String (Indexed.Location (Indexed.Scope r names.length))
   probe : P → Except String (Indexed.Probe r k)
   advance : (names : List String) → N → Except String (Indexed.Path r k names.length)
 
-private def compilePath (f : ArrayFn) (rules : PathRules r f.params.length P N) (names : List String) :
+/-- Is the enclosing continuation reachable? Check this before lowering so
+    two terminating arms cannot hide an invalid or unpriced suffix. -/
+private def fallsThrough : PathStmt P N → Except String Bool
+  | .done => return true
+  | .stop | .next _ => return false
+  | .step _ rest => fallsThrough rest
+  | .branch _ yes no rest | .probe _ _ yes no rest => do
+    let left ← fallsThrough yes
+    let right ← fallsThrough no
+    if left || right then fallsThrough rest
+    else
+      let .done := rest | throw "unreachable statement after both arms leave the visit"
+      return false
+
+/-- Compile the shared tail once in the original scope. Only fallthrough
+    uses it. A terminating arm supplies its own path and price instead.
+    The missing-decision error is relevant only if a path reaches it. -/
+private def compilePath (f : ArrayFn) (rules : PathRules r f.params.length P N) (names : List String)
+    (tail : Except String (Indexed.Path r f.params.length names.length)) :
     PathStmt P N → Except String (Indexed.Path r f.params.length names.length)
-  | .stop => .ok .stop
+  | .done => tail
+  | .stop => if rules.allowBreak then .ok .stop else .error "'break' requires an enclosing traversal"
   | .next target => rules.advance names target
   | .step op rest => do
     let act ← instruction f (rules.address names) op
-    return .step act (← compilePath f rules names rest)
-  | .branch test yes no => do
+    return .step act (← compilePath f rules names tail rest)
+  | .branch test yes no rest => do
     let v ← formula (param f) test
-    return .branch v.read v.cost (← compilePath f rules names yes) (← compilePath f rules names no)
-  | .probe name index yes no => do
+    let join := compilePath f rules names tail rest
+    return .branch v.read v.cost (← compilePath f rules names join yes)
+      (← compilePath f rules names join no)
+  | .probe name index yes no rest => do
     checkCursor f name
     if rules.cursor == some name || names.contains name then
       throw s!"index '{name}' shadows an existing index"
     let probe ← rules.probe index
-    return .probe probe (← compilePath f rules (name :: names) yes) (← compilePath f rules names no)
+    let join := compilePath f rules names tail rest
+    return .probe probe (← compilePath f rules (name :: names) (join.map Indexed.Path.weaken) yes)
+      (← compilePath f rules names join no)
+
+private def compileVisit (f : ArrayFn) (rules : PathRules r f.params.length P N)
+    (body : PathStmt P N) : Except String (Indexed.Path r f.params.length 0) := do
+  discard <| fallsThrough body
+  compilePath f rules [] (.error "each visit must end in 'next' or 'break'") body
 
 private def binding (names : List String) (name kind : String) : Except String (Fin names.length) :=
   let index := names.idxOf name
@@ -110,20 +129,26 @@ private def treeRules (dir : Indexed.Direction) (f : ArrayFn) (cursor : String) 
 def compileWalk (dir : Indexed.Direction) (f : ArrayFn) (cursor : String) (body : DescentStmt) :
     Except String (Indexed.Walk dir f.params.length) := do
   checkCursor f cursor
-  return (← compilePath f (treeRules dir f cursor) [] body).close
+  return (← compileVisit f (treeRules dir f cursor) body).close
 
-private def repeatRules (f : ArrayFn) :
-    PathRules Indexed.bounded f.params.length (Expr × String) Unit where
+private def wordRules (f : ArrayFn) (resume : N → Unit) (loop : Bool) :
+    PathRules Indexed.bounded f.params.length (Expr × String) N where
+  allowBreak := loop
   cursor := none
   address names expr := do
-    let .var name := expr | throw "a repeat address must be a name bound by 'if index'"
+    let .var name := expr | throw "a checked address must be a name bound by 'if index'"
     let index ← binding names name "an index"
     return ⟨1, fun ctx => ctx.bindings index⟩
   probe pair := do
     checkArray f pair.2
     let offset ← formula (param f) pair.1
     return ⟨offset.cost, fun {n} _ vars => Indexed.probeWord n (offset.read vars)⟩
-  advance _ _ := return .advance fun _ => ()
+  advance _ target := return .advance fun _ => resume target
+
+def compileGuard (f : ArrayFn) (cursor : String) (offset : Expr) (hit miss : CheckedBlock) :
+    Except String (Indexed.Guard f.params.length) := do
+  let body := PathStmt.probe cursor (offset, f.array) hit miss .done
+  compilePath f (wordRules f Empty.elim false) [] (.ok Indexed.Guard.finish) body
 
 def compileRepeat (f : ArrayFn) (limit : RepeatBound) (body : RepeatStmt) :
     Except String (Cost × Indexed.Path Indexed.bounded f.params.length 0) := do
@@ -131,6 +156,6 @@ def compileRepeat (f : ArrayFn) (limit : RepeatBound) (body : RepeatStmt) :
     | .fixed n => pure (Cost.lit n)
     | .length array => do checkArray f array; pure .param
     | .bits array => do checkArray f array; pure (.bits 0)
-  return (visits, ← compilePath f (repeatRules f) [] body)
+  return (visits, ← compileVisit f (wordRules f id true) body)
 
 end V.Borrow

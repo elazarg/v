@@ -67,18 +67,21 @@ inductive IndexStmt where
   | set (name : String) (value : Expr)
   deriving Repr, Inhabited
 
-/-- A traversal path ends in one explicit decision. The driver specifies
-    what evidence a probe supplies and what can start the next visit. -/
+/-- A block may fall through to its enclosing continuation. A probe
+    introduces one address in the successful arm only. The driver supplies
+    the probe syntax and the evidence required to resume a traversal. -/
 inductive PathStmt (Probe Next : Type) where
+  | done
   | step (op : IndexStmt) (rest : PathStmt Probe Next)
-  | branch (test : Expr) (yes no : PathStmt Probe Next)
-  | probe (name : String) (index : Probe) (yes no : PathStmt Probe Next)
+  | branch (test : Expr) (yes no rest : PathStmt Probe Next)
+  | probe (name : String) (index : Probe) (yes no rest : PathStmt Probe Next)
   | next (value : Next)
   | stop
   deriving Repr, Inhabited
 
 abbrev DescentStmt := PathStmt IndexExpr String
 abbrev RepeatStmt := PathStmt (Expr × String) Unit
+abbrev CheckedBlock := PathStmt (Expr × String) Empty
 
 inductive RepeatBound where
   | fixed (visits : Nat)
@@ -112,7 +115,7 @@ inductive ArrayStmt where
   | descend (cursor array : String) (body : DescentStmt)
   | ascend (cursor array : String) (body : DescentStmt)
   | prefixes (cursor array : String) (body : List IndexStmt) (fn : String)
-  | atIndex (cursor array : String) (offset : Expr) (hit miss : List IndexStmt)
+  | atIndex (cursor array : String) (offset : Expr) (hit miss : CheckedBlock)
   deriving Repr, Inhabited
 
 structure StreamContract where
