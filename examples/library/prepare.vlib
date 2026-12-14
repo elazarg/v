@@ -1,4 +1,5 @@
-use "provider.vlib";
+use "booking.vlib";
+export Room, prepare;
 
 // Keep every Ticket operation inside this call.
 exits Room { Reserved(array); Full(array); }

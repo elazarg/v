@@ -1,5 +1,5 @@
 pool steps 16 cells 5 slots 0 frames 2 {
-  use "adapter.vlib";
+  use "prepare.vlib";
   own fn recover(Attempt) returns array {
     match { Ready { call contract releaseTicket(); } Refused {} }
   }

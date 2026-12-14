@@ -36,14 +36,33 @@ private partial def parseImports (tokens : List Token) (reversed : List String) 
     parseImports rest (path :: reversed)
   | _ => return (reversed.reverse, tokens)
 
-/-- A library ends after this region. A pool continues with operations. -/
-def parsePreamble (tokens : List Token) :
-    Except String (List String × List LinearType × List OwnFn × List ArrayFn × List Token) := do
+structure Preamble where
+  imports : List String
+  exports : Option (Nat × List String)
+  types : List LinearType
+  owners : List OwnFn
+  functions : List ArrayFn
+
+/-- A library may narrow its public surface once, after all imports.
+    Pools are closed clients and cannot publish declarations. -/
+def parsePreamble (tokens : List Token) (library : Bool := false) :
+    Except String (Preamble × List Token) := do
   let (imports, rest) ← parseImports tokens []
+  let (exports, rest) ← match rest with
+    | ⟨.word "export", line⟩ :: rest => do
+      unless library do throw s!"line {line}: 'export' requires a .vlib file"
+      let entry := fun ts => parseName ts "an exported type or function name"
+      let (first, rest) ← entry rest
+      let (names, rest) ← parseCommaTail entry rest [first]
+      pure (some (line, names), ← expect (.symbol ';') rest)
+    | _ => pure (none, rest)
   let (types, owners, functions, rest) ← parseDeclarations rest [] [] []
-  if let ⟨.word "use", line⟩ :: _ := rest then
-    throw s!"line {line}: place 'use' before local declarations"
-  return (imports, types, owners, functions, rest)
+  match rest with
+  | ⟨.word "use", line⟩ :: _ =>
+    throw s!"line {line}: place 'use' before local declarations and exports"
+  | ⟨.word "export", line⟩ :: _ =>
+    throw s!"line {line}: place one 'export' after imports and before local declarations"
+  | _ => return (⟨imports, exports, types, owners, functions⟩, rest)
 
 private partial def parsePoolInputs (tokens : List Token) (reversed : List String) :
     Except String (List String × List Token) := do
@@ -188,7 +207,7 @@ def parsePoolDecl (tokens : List Token) : Except String (Pool × List Token) := 
   let (slots, rest) ← parseCapacity "slots" rest
   let (frames, rest) ← parseCapacity "frames" rest
   let rest ← expect (.symbol '{') rest
-  let (imports, types, owners, functions, rest) ← parsePreamble rest
+  let (⟨imports, _, types, owners, functions⟩, rest) ← parsePreamble rest
   let (body, sites, rest) ← parsePoolBody rest
   return ({ steps, cells, slots, frames, body, functions, imports, types, owners, sites }, rest)
 

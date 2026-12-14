@@ -638,7 +638,8 @@ private def runExample (file : FilePath) (scripts : List FilePath) :
       proofs ++ residuals ++ covered.flatMap arrayFn ++
       coveredOwners.flatMap (fun fn => ownShape fn.input ++ ownShape fn.output ++ fn.body.flatMap ownStmt) ++ p.body.flatMap poolOp,
       [file.withExtension "out"],
-      origins.filter fun (_, name) => reached.contains name)
+      origins.filterMap fun (file, name) =>
+        if reached.contains name then some (file, ModuleName.spelling name) else none)
   | .terminal t =>
     let ready ← get (Terminal.compile env t)
     ensure (!scripts.isEmpty) "terminal needs a replay"
@@ -671,7 +672,7 @@ def run : IO Unit := do
       if saves || inherited then possible := fn.decl.name :: possible
       if fn.progress.any (fun r => !r.dominated (.const 0)) then
         published := fn.decl.name :: published
-      progress := (fn.decl.origin, fn.decl.name, fn.mayRequireSpace) :: progress
+      progress := (fn.decl.origin, ModuleName.spelling fn.decl.name, fn.mayRequireSpace) :: progress
     verifyInlineArrays p direct
     if lib.toString == "examples/library/codec.vlib" then verifyCodec p
     if lib.toString == "examples/library/levels.vlib" then verifyLevels p

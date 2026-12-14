@@ -72,7 +72,7 @@ pool steps 32 cells 2 slots 0 frames 1 {
 }
 ```
 
-In a `.vlib` library, imports go at the top of the file. After imports, both pools and libraries can interleave linear types, ownership functions, array functions and stream contracts. Imports resolve relative to the importing file. V loads each canonical path once, rejects cycles and duplicate function names, and checks each library against its own dependencies. Types and functions have separate namespaces. Each name must be unique within its namespace across the linked program. A library can use earlier declarations and its transitive dependencies. Ownership functions may also borrow local array functions declared later in the same file. The linker checks the array functions first.
+In a `.vlib` library, imports go at the top of the file. After imports, both pools and libraries can interleave linear types, ownership functions, array functions and stream contracts. Imports resolve relative to the importing file. V loads each canonical path once, rejects cycles and checks each library against its own dependencies. Types and functions have separate namespaces. Each visible name must be unique within its namespace in the current scope. By default an import also exposes the library’s public dependencies. To narrow the surface, put `export Room, prepare;` after imports in the [library](../examples/library/prepare.vlib). This keeps its ticket operations private to callers who import only this file. Ownership functions may also borrow local array functions declared later in the same file. The linker checks the array functions first.
 
 ### Switch implementations under one contract
 
@@ -552,7 +552,8 @@ A file may end with one pool or one [terminal](Terminal.md#syntax). `check` vali
 
 ```text
 file        ::= declaration+ | declaration* (pool | terminal)
-library     ::= import* (owndecl | arrayfn)*
+library     ::= import* [exports] (owndecl | arrayfn)*
+exports     ::= "export" name ("," name)* ";"
 import      ::= "use" quoted-relative-vlib-path ";"
 pool        ::= "pool" "steps" natural "cells" natural "slots" natural
                 "frames" natural "{" import* (owndecl | arrayfn)* (operation ";")* "}"
@@ -870,7 +871,7 @@ Follow the [roadmap](Roadmap.md) for current work, open proof obligations and ac
 
 An owning function can promise `on Ready spare first >= width;`. This means its first output array on that exit has room for another `width` words even if no free pool cells remain. The [sample capture client](../examples/library/variable-retry.v) uses the same parameter across calls to an opaque ticket library. [How a bound crosses a call](ResourceFlow.md#how-a-bound-crosses-a-call) explains how the checker also uses these bounds to rule out branches and reduce frame requirements.
 
-A library can name a [resource measure on an opaque owner](Ownership.md#named-measures-on-opaque-owners). The [booking library](../examples/library/booking.vlib) promises `on Ready measure width >= width;` when issuing a ticket and `spare >= input.width;` when cancelling it. The [caller](../examples/library/booking.v) proves its retry fits without opening the ticket.
+A library can name a [resource measure on an opaque owner](Ownership.md#named-measures-on-opaque-owners). The [booking library](../examples/library/booking.vlib) promises `on Ready measure width >= width;` when issuing a ticket and `spare >= input.width;` when cancelling it. The [adapter](../examples/library/prepare.vlib) composes these guarantees so the [caller](../examples/library/booking.v) can prove its retry fits without seeing the ticket type.
 
 Use [`call contract`](Modularity.md) to check a caller against a provider's declared resource guarantees. A provider can bound how many credits remain spent or held (`net_debit`) and how many extra cells stay allocated (`growth`). The [two-audit client](../examples/library/recheck.vlib) uses this to reuse scratch space. Ordinary calls use linked estimates. The [portable client](../examples/library/portable-retry.v) works with two providers and relies only on their shared contract at the capture call.
 

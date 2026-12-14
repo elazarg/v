@@ -1,3 +1,4 @@
+import V.ModuleName
 import V.LinearMeasure
 import V.Walk
 import V.PoolSyntax
@@ -300,10 +301,11 @@ private def dependencies (f : OwnFn) (linkedProgress aliases : Std.HashSet Strin
   if calls.any (·.1 == .contract) then
     calls.eraseDups.flatMap fun (mode, name) => match mode with
       | .contract =>
-        let receipt := s!"  uses contract {name}"
-        if linkedProgress.contains name then [receipt, s!"    progress from linked implementation of {name}"]
+        let label := if ModuleName.isPrivate name then "<private>" else name
+        let receipt := s!"  uses contract {label}"
+        if linkedProgress.contains name then [receipt, s!"    progress from linked implementation of {label}"]
         else [receipt]
-      | .linked => [s!"  uses linked {name}"]
+      | .linked => [if ModuleName.isPrivate name then "  uses linked <private>" else s!"  uses linked {name}"]
   else []
 
 def Function.summary (f : Function) (types : List LinearType := [])

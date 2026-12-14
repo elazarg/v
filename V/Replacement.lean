@@ -137,6 +137,7 @@ def replacements (reference candidate : Table) (names : List String) :
   if names.isEmpty then throw "select at least one function after the reference library"
   unless names.Nodup do throw "duplicate function in replacement check"
   names.mapM fun name => do
+    if ModuleName.isPrivate name then throw "replacement requires a public function"
     let success := s!"verified {name} against reference contract"
     if let some f := reference.owners.find? (·.decl.name == name) then
       let some g := candidate.owners.find? (·.decl.name == name)
