@@ -29,3 +29,17 @@ V_DIAGNOSTICS=short python3 -B score.py /path/to/frozen/v | diff -u results.json
 ```
 
 To reconstruct the [author kit](kit.sha256), put the frozen revision's `docs/`, `public.md` and `task/spec.md` alongside `kit/v` and `kit/interface.md`, create an empty `kit/work/` and place the frozen binary at `./v`. Check the files with `(cd kit && sha256sum -c ../kit.sha256)`.
+
+## Development replay of the unchanged client
+
+V now proves two possible upper bounds for each successful suffix removal. It can charge for the requested width or use the fact that every pop consumes an initialized word in the current allocation. Short trims always cost two. The compiler tries the width proof first and checks a capacity proof through linked helpers if needed. Every helper still has to meet its own proof clauses. A contract call sees only its declared price.
+
+With the original source and ceilings, [both providers](development/unchanged.json) passed **26/26 schedules and 99/99 prefixes each**, including all six exits. The inferred grant was `280*capacity + 200`, extra peak was at most `capacity`, depth was four frames and the zero-free-cell progress claim verified. The [funding audit](development/funding.json) ran each complete schedule at its minimum guaranteed opening credit and checked rejection one credit below.
+
+| Across the 99 calls in complete schedules | A | B |
+| --- | ---: | ---: |
+| Sum of grants | 44,331 | 44,331 |
+| Actual work inside process | 24,152 | 29,365 |
+| Returned credits | 20,179 | 14,966 |
+
+Each call contributes once here. Setup, observation, cleanup and the repeated shorter prefixes are excluded. The original length limitation remains. Run `bash tests/replay.sh` from the repository root to compare the development results and verify the frozen hashes.

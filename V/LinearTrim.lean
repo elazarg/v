@@ -38,8 +38,26 @@ private theorem trimMark_rel {n : Operand k} {xs : Vector Word k} {b out : Buffe
     | spare h => exact ⟨.spare (by omega), Nat.zero_le _⟩
   · exact ⟨.spare (by omega), Nat.zero_le _⟩
 
-private def trimFlow (n : Operand k) : Flow k :=
-  let cost := Time.ofForm ((Form.const 2).add (Form.operand n))
+/-- On success every pop consumes an initialized word. Both prices
+    hold for every width, even when the caller knows nothing about it. -/
+inductive TrimBound where
+  | width | capacity
+
+private def trimCost (n : Operand k) (bound : TrimBound) : Time k :=
+  let pops := match bound with
+    | .width => Form.operand n
+    | .capacity => Form.capacity
+  .ofForm ((Form.const 2).add pops)
+
+private theorem trimCost_bound (n : Operand k) (bound : TrimBound)
+    (xs : Vector Word k) (b : Buffer) (fit : (n.read xs).val ≤ b.data.size) :
+    2 + (n.read xs).val ≤ (trimCost n bound).eval (cells b - 1) xs := by
+  change _ ≤ (trimCost n bound).eval (1 + b.capacity - 1) xs
+  cases bound <;> simp [trimCost]
+  exact Nat.le_trans fit b.fits
+
+private def trimFlow (n : Operand k) (bound : TrimBound) : Flow k :=
+  let cost := trimCost n bound
   let ok : Effect k := { grant := .single cost, debit := cost }
   let short : Effect k := {
     grant := .single (.const 2), debit := .const 2,
@@ -48,9 +66,9 @@ private def trimFlow (n : Operand k) : Flow k :=
 
 /-- Check the initialized length before charging for the pops. Shrinking
     consumes the owner, leaving its allocation available for reuse. -/
-def trim (n : Operand k) : Body k .array patchResult :=
+def trim (n : Operand k) (bound : TrimBound := .width) : Body k .array patchResult :=
   show Code k Buffer patchResult.El from
-    ⟨trimFlow n, fun xs b space gate =>
+    ⟨trimFlow n bound, fun xs b space gate =>
       let count := (n.read xs).val
       if fit : count ≤ b.data.size then do
         gate (2 + count)
@@ -62,7 +80,7 @@ def trim (n : Operand k) : Body k .array patchResult :=
           Nat.zero_le _, 0, Nat.zero_le _⟩,
           _, _, List.mem_cons_self,
           Path.Rel.wrap (trimMark_rel (n := n) (xs := xs) (b := b) (out := out) rfl len) [false],
-          by simp [Effect.Covers, count]; exact Nat.le_refl _,
+          by simp [Effect.Covers, count, trimCost_bound n bound xs b fit]; exact Nat.le_refl _,
           by simp [Facts.Holds]⟩
       else do
         gate 2
@@ -72,16 +90,16 @@ def trim (n : Operand k) : Body k .array patchResult :=
           by simp [Effect.Covers]; exact Nat.le_refl _,
           by simp [Facts.Holds]; exact ⟨Nat.lt_of_le_of_lt (Nat.zero_le _) (Nat.lt_of_not_le fit), rfl⟩⟩⟩
 
-variable (n : Operand k) (xs : Vector Word k) (b : Buffer) (space : Nat)
+variable (n : Operand k) (bound : TrimBound) (xs : Vector Word k) (b : Buffer) (space : Nat)
   (gate : Nat → Except String Unit)
 
 theorem trim_denied {msg : String}
     (denied : gate (if (n.read xs).val ≤ b.data.size then 2 + (n.read xs).val else 2) =
-      .error msg) : (trim n).run xs b space gate = .error msg := by
+      .error msg) : (trim n bound).run xs b space gate = .error msg := by
   split at denied <;> rename_i h <;> simp only [trim, h, ↓reduceDIte, denied] <;> rfl
 
 theorem trim_short (short : b.data.size < (n.read xs).val) (allowed : gate 2 = .ok ()) :
-    ∃ r, (trim n).run xs b space gate = .ok r ∧
+    ∃ r, (trim n bound).run xs b space gate = .ok r ∧
       r.val.out = Sum.inr (Sum.inl b) ∧ r.val.need = 2 ∧ r.val.work = 2 ∧
       r.val.give = 0 ∧ r.val.extra = 0 ∧ r.val.peak = 0 ∧ r.val.frames = 0 := by
   simp only [trim, Nat.not_le.mpr short, ↓reduceDIte, allowed]
@@ -89,7 +107,7 @@ theorem trim_short (short : b.data.size < (n.read xs).val) (allowed : gate 2 = .
 
 theorem trim_ok (fit : (n.read xs).val ≤ b.data.size)
     (allowed : gate (2 + (n.read xs).val) = .ok ()) :
-    ∃ r, (trim n).run xs b space gate = .ok r ∧
+    ∃ r, (trim n bound).run xs b space gate = .ok r ∧
       r.val.need = 2 + (n.read xs).val ∧ r.val.work = 2 + (n.read xs).val ∧
       r.val.give = 0 ∧ r.val.extra = 0 ∧ r.val.peak = 0 ∧ r.val.frames = 0 ∧
       ∃ out : Buffer, r.val.out = Sum.inl out ∧ out.capacity = b.capacity ∧

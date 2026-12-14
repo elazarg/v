@@ -66,3 +66,14 @@ replay "$stock/results.json" "$stock/score.py"
 replay "$stock/prefixes.json" "$stock/audit.py"
 replay "$stock/modular.json" "$stock/modular.py"
 printf 'Stock transfers matched both submissions, all prefixes and the contract control.\n'
+queue=trials/10-print
+(
+  cd "$queue"
+  sha256sum --quiet -c protocol.sha256 scorer.sha256 submission.sha256 results.sha256
+  (cd task && sha256sum --quiet -c SHA256SUMS)
+)
+replay "$queue/provider-probes.json" "$queue/providers.py"
+# The archived rejection requires the frozen checker. Current V accepts the same source.
+replay "$queue/development/unchanged.json" "$queue/score.py"
+replay "$queue/development/funding.json" "$queue/audit.py"
+printf 'Print queue matched both providers, all prefixes and opening credit boundaries.\n'

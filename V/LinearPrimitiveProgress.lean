@@ -78,14 +78,14 @@ theorem patch (values : List (Operand k)) : (Code.patch values).Responsive := by
     simp only [Code.patch, fit, ↓reduceDIte, allow _ (Nat.le_of_eq need.symm)]
     rfl
 
-theorem trim (n : Operand k) : (Code.trim n).Responsive := by
+theorem trim (n : Operand k) (bound : TrimBound) : (Code.trim n bound).Responsive := by
   intro xs b s
   by_cases fit : (n.read xs).val ≤ b.data.size
-  · obtain ⟨u, run, need, _⟩ := trim_ok n xs b s (fun _ => .ok ()) fit rfl
+  · obtain ⟨u, run, need, _⟩ := trim_ok n bound xs b s (fun _ => .ok ()) fit rfl
     refine ⟨u, fun gate allow => Eq.trans ?_ run⟩
     simp only [Code.trim, fit, ↓reduceDIte, allow _ (Nat.le_of_eq need.symm)]
     rfl
-  · obtain ⟨u, run, _, need, _⟩ := trim_short n xs b s (fun _ => .ok ()) (Nat.lt_of_not_le fit) rfl
+  · obtain ⟨u, run, _, need, _⟩ := trim_short n bound xs b s (fun _ => .ok ()) (Nat.lt_of_not_le fit) rfl
     refine ⟨u, fun gate allow => Eq.trans ?_ run⟩
     simp only [Code.trim, fit, ↓reduceDIte, allow _ (Nat.le_of_eq need.symm)]
     rfl

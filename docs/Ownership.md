@@ -291,6 +291,8 @@ prove { grant <= width + 5, extra_cells <= 0, frames <= 1; on Removed spare >= w
 }
 ```
 
+On success the number of pops is bounded both by the width and by the current allocation. V first prices suffix trims by width. If a time claim fails, it can retry with the capacity bound through linked helpers. Each helper still has to verify its own declarations. A `call contract` uses the published price in either derivation. This is a bounded search, so a proof requiring a mixture of the two prices may still need separate helpers with explicit budgets. See the [print queue trial](../trials/10-print/REPORT.md).
+
 The [rollback client](../examples/library/rollback.v) uses the public minimum to refill the suffix even when the pool is full. The [Lean proof](../V/LinearTrim.lean) establishes the exact prefix, spare increase, gates and charges. Literal removals can accumulate a known minimum. A symbolic removal carries its own lower bound. Since a tracked leaf stores a numeric spare count, symbolic removal can lose the earlier retention mark, weakening subsequent estimates.
 
 **Acquiring temporary storage.** A `scratch` block with input `A` tries to acquire one cell for an empty array header. The attempt costs one step. Its success arm starts with `(array, A)` and must return `(array, B)`. The scope spends one step to release the leading array and returns `B`. When no header fits, the mandatory `else` arm runs directly from `A` to `B`. A subsequent allocation refusal inside the block is handled inside that block. Insufficient steps fail the gate, including at cleanup. Neither a local binding nor a scratch block opens a dispatch frame.

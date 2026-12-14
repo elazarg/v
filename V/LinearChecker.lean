@@ -79,21 +79,34 @@ private def consecutive (x y : Port) (reverse : Bool)
   · let pair := Elaborated.together (first.2.charge 0) (second.2.charge 0)
     exact ⟨.pair second.1 first.1, (Elaborated.proved (a := .pair x y) (b := .pair y x) Responsive.swap).seq (pair.seq (.proved Responsive.swap))⟩
 
+/-- Keep a second checked derivation available to linked callers. A
+    contract call always uses the original published interface. -/
+private structure Derivations where
+  primary : Function
+  byCapacity : Thunk Function
+
+private def Derivations.select (d : Derivations) (mode : CallMode)
+    (bound : Code.TrimBound) : Function :=
+  match mode, bound with
+  | .linked, .capacity => d.byCapacity.get
+  | _, _ => d.primary
+
 /-- Track which locals will lose their bound at scope exit. This guides
     selection between proven upper bounds, never the runtime calculation. -/
 private structure Scope where
   origin : String
   params : List String
   fullRange : Fin params.length → Bool
+  trimBound : Code.TrimBound
 
 private def Scope.uninformative (f : Scope) : Operand f.params.length → Bool
   | .lit w => w.val == radix - 1
   | .param i => f.fullRange i
 
 private def Scope.bind (f : Scope) (name : String) (wide : Bool) : Scope :=
-  ⟨f.origin, name :: f.params, Fin.cases wide f.fullRange⟩
+  ⟨f.origin, name :: f.params, Fin.cases wide f.fullRange, f.trimBound⟩
 
-private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Function) (f : Scope)
+private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Derivations) (f : Scope)
     (a : Port) (body : List OwnStmt) : Except String (Result f.params.length a) := do
   if let .focus right leftBlock :: .focus other rightBlock :: rest := body then
     if right != other then
@@ -158,7 +171,7 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Funct
       finish ⟨reservation, eq.symm ▸ .proved (Responsive.reserve (← Operand.compile f.params n))⟩
     | .trim n => do
       let ⟨eq⟩ ← expect a .array
-      finish ⟨patchResult, eq.symm ▸ .proved (Responsive.trim (← Operand.compile f.params n))⟩
+      finish ⟨patchResult, eq.symm ▸ .proved (Responsive.trim (← Operand.compile f.params n) f.trimBound)⟩
     | .fill x => do
       let ⟨eq⟩ ← expect a .pending
       finish ⟨.array, eq.symm ▸ .proved (Responsive.fill (← Operand.compile f.params x))⟩
@@ -188,7 +201,9 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Funct
       let ⟨eq⟩ ← expect c b
       finish ⟨b, bindLoan b accepted (eq ▸ refused)⟩
     | .call mode name args => do
-      let g ← target fs name
+      let some d := fs.find? (·.primary.decl.name == name)
+        | throw s!"unknown ownership function '{name}'"
+      let g := d.select mode f.trimBound
       let ⟨eq⟩ ← expect a g.input
       let getters ← arguments name g.decl.params.length (← args.mapM (Operand.compile f.params))
       let code : Elaborated f.params.length g.input g.output ← match mode with
@@ -263,11 +278,12 @@ private def checkMeasure (ts : TypeEnv) (input out : Port) (names : List String)
   let loc := if claim.path.isEmpty then "" else " " ++ String.intercalate "." (fieldNames claim.path)
   MeasureProof.check flow claim.exitTag s!"{label}{loc} >= {rhs}" ⟨bs, path, floor⟩
 
-private def elaborate (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Function) (f : OwnFn) : Except String Function := do
+private def elaborate (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Derivations)
+    (f : OwnFn) (bound : Code.TrimBound) : Except String Function := do
   unless f.params.Nodup do throw "duplicate word parameter"
   let a ← ts.resolveShape f.input
   let b ← ts.resolveShape f.output
-  let ⟨result, code⟩ ← compileBlock arrays ts fs ⟨f.origin, f.params, fun _ => false⟩ a f.body
+  let ⟨result, code⟩ ← compileBlock arrays ts fs ⟨f.origin, f.params, (fun _ => false), bound⟩ a f.body
   let ⟨eq⟩ ← expect result b
   let result : Elaborated f.params.length a b := eq ▸ code
   let body := result.code
@@ -284,14 +300,29 @@ private def elaborate (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Function
   return ⟨f, a, b, body, result.requiredSpace, result.ready, progress, progress_ok,
     certificates, measures, conditions, budgets⟩
 
+/-- Prefer the existing width price. If a caller cannot establish its
+    time budget, try capacity throughout its linked dependencies. Each
+    alternative is checked against the helper's own promises and shared
+    across callers. Keep the first diagnostic if neither proof works. -/
+private def choose (f : OwnFn) (build : Code.TrimBound → Except String Function) :
+    Except String Derivations := do
+  match build .width with
+  | .ok impl =>
+    return ⟨impl, Thunk.mk fun _ => (build .capacity).toOption.getD impl⟩
+  | .error err =>
+    let time := fun (h : OwnHint) => h.grant.isSome || h.debit.isSome
+    if f.hints.any time || f.exitBudgets.any (time ·.2) then
+      if let .ok impl := build .capacity then return ⟨impl, Thunk.pure impl⟩
+    throw err
+
 def compile (types : List LinearType) (owners : List OwnFn) (arrays : Borrow.Table := {}) :
     Except String (List Function) := do
   let ts ← TypeEnv.build types
   unless (owners.map OwnFn.name).Nodup do throw "duplicate ownership function"
   let mut fs := []
   for f in owners do
-    let impl ← (elaborate arrays ts fs f).mapError fun msg => f.source.addContext s!"in {f.name}: {msg}"
+    let impl ← (choose f (elaborate arrays ts fs f)).mapError fun msg => f.source.addContext s!"in {f.name}: {msg}"
     fs := impl :: fs
-  return fs.reverse
+  return fs.reverse.map (·.primary)
 
 end V.Linear

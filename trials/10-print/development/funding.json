@@ -1,0 +1,318 @@
+{
+  "A": {
+    "all-empty": {
+      "credit": 219,
+      "deficit": "budget.v: pool operation 14: need 104 free steps, only 103 guaranteed",
+      "free": 51,
+      "work": 168
+    },
+    "can-shrink-after-refusal": {
+      "credit": 1633,
+      "deficit": "budget.v: pool operation 32: need 152 free steps, only 151 guaranteed",
+      "free": 610,
+      "work": 1023
+    },
+    "competing-jobs-and-duplicate-permits": {
+      "credit": 2084,
+      "deficit": "budget.v: pool operation 31: need 104 free steps, only 103 guaranteed",
+      "free": 581,
+      "work": 1503
+    },
+    "consecutive-heartbeats": {
+      "credit": 1590,
+      "deficit": "budget.v: pool operation 29: need 104 free steps, only 103 guaranteed",
+      "free": 479,
+      "work": 1111
+    },
+    "delimiter-then-heartbeat": {
+      "credit": 1973,
+      "deficit": "budget.v: pool operation 33: need 104 free steps, only 103 guaranteed",
+      "free": 593,
+      "work": 1380
+    },
+    "exact-empty-growth": {
+      "credit": 564,
+      "deficit": "budget.v: pool operation 17: need 104 free steps, only 103 guaranteed",
+      "free": 123,
+      "work": 441
+    },
+    "first-match-permit-ties": {
+      "credit": 1772,
+      "deficit": "budget.v: pool operation 36: need 1 free steps, only 0 guaranteed",
+      "free": 609,
+      "work": 1163
+    },
+    "fragmented-payload": {
+      "credit": 1382,
+      "deficit": "budget.v: pool operation 27: need 104 free steps, only 103 guaranteed",
+      "free": 590,
+      "work": 792
+    },
+    "free-space-after-replacement": {
+      "credit": 2713,
+      "deficit": "budget.v: pool operation 37: need 241 free steps, only 240 guaranteed",
+      "free": 979,
+      "work": 1734
+    },
+    "growth-then-reuse": {
+      "credit": 1525,
+      "deficit": "budget.v: pool operation 27: need 241 free steps, only 240 guaranteed",
+      "free": 588,
+      "work": 937
+    },
+    "limit-below-backlog": {
+      "credit": 1766,
+      "deficit": "budget.v: pool operation 31: need 104 free steps, only 103 guaranteed",
+      "free": 602,
+      "work": 1164
+    },
+    "long-permit-search": {
+      "credit": 1162,
+      "deficit": "budget.v: pool operation 28: need 470 free steps, only 469 guaranteed",
+      "free": 326,
+      "work": 836
+    },
+    "old-block-live": {
+      "credit": 490,
+      "deficit": "budget.v: pool operation 21: need 250 free steps, only 249 guaranteed",
+      "free": 277,
+      "work": 213
+    },
+    "pause-before-permit-denial": {
+      "credit": 1448,
+      "deficit": "budget.v: pool operation 23: need 359 free steps, only 358 guaranteed",
+      "free": 597,
+      "work": 851
+    },
+    "paused-transfer-then-refusal": {
+      "credit": 2456,
+      "deficit": "budget.v: pool operation 45: need 1 free steps, only 0 guaranteed",
+      "free": 956,
+      "work": 1500
+    },
+    "payload-limit-then-ready": {
+      "credit": 2890,
+      "deficit": "budget.v: pool operation 45: need 1 free steps, only 0 guaranteed",
+      "free": 1369,
+      "work": 1521
+    },
+    "pending-zero-outside-limit": {
+      "credit": 2032,
+      "deficit": "budget.v: pool operation 41: need 1 free steps, only 0 guaranteed",
+      "free": 790,
+      "work": 1242
+    },
+    "permit-exhaustion-before-refill": {
+      "credit": 3268,
+      "deficit": "budget.v: pool operation 53: need 1 free steps, only 0 guaranteed",
+      "free": 1386,
+      "work": 1882
+    },
+    "ready-job-with-empty-source": {
+      "credit": 883,
+      "deficit": "budget.v: pool operation 23: need 104 free steps, only 103 guaranteed",
+      "free": 289,
+      "work": 594
+    },
+    "refusal-before-ready-job": {
+      "credit": 715,
+      "deficit": "budget.v: pool operation 22: need 263 free steps, only 262 guaranteed",
+      "free": 247,
+      "work": 468
+    },
+    "repeated-refusal": {
+      "credit": 2198,
+      "deficit": "budget.v: pool operation 40: need 446 free steps, only 445 guaranteed",
+      "free": 972,
+      "work": 1226
+    },
+    "spare-capacity-with-empty-source": {
+      "credit": 481,
+      "deficit": "budget.v: pool operation 17: need 104 free steps, only 103 guaranteed",
+      "free": 135,
+      "work": 346
+    },
+    "suffix-after-rejection": {
+      "credit": 3133,
+      "deficit": "budget.v: pool operation 37: need 104 free steps, only 103 guaranteed",
+      "free": 1035,
+      "work": 2098
+    },
+    "unsigned-payload-and-permits": {
+      "credit": 2301,
+      "deficit": "budget.v: pool operation 33: need 241 free steps, only 240 guaranteed",
+      "free": 952,
+      "work": 1349
+    },
+    "unsigned-stream-without-zero": {
+      "credit": 594,
+      "deficit": "budget.v: pool operation 18: need 248 free steps, only 247 guaranteed",
+      "free": 290,
+      "work": 304
+    },
+    "zero-capacity-without-free-cells": {
+      "credit": 279,
+      "deficit": "budget.v: pool operation 20: need 88 free steps, only 87 guaranteed",
+      "free": 133,
+      "work": 146
+    }
+  },
+  "B": {
+    "all-empty": {
+      "credit": 219,
+      "deficit": "budget.v: pool operation 14: need 104 free steps, only 103 guaranteed",
+      "free": 43,
+      "work": 176
+    },
+    "can-shrink-after-refusal": {
+      "credit": 1633,
+      "deficit": "budget.v: pool operation 32: need 152 free steps, only 151 guaranteed",
+      "free": 439,
+      "work": 1194
+    },
+    "competing-jobs-and-duplicate-permits": {
+      "credit": 2084,
+      "deficit": "budget.v: pool operation 31: need 104 free steps, only 103 guaranteed",
+      "free": 427,
+      "work": 1657
+    },
+    "consecutive-heartbeats": {
+      "credit": 1590,
+      "deficit": "budget.v: pool operation 29: need 104 free steps, only 103 guaranteed",
+      "free": 268,
+      "work": 1322
+    },
+    "delimiter-then-heartbeat": {
+      "credit": 1973,
+      "deficit": "budget.v: pool operation 33: need 104 free steps, only 103 guaranteed",
+      "free": 368,
+      "work": 1605
+    },
+    "exact-empty-growth": {
+      "credit": 564,
+      "deficit": "budget.v: pool operation 17: need 104 free steps, only 103 guaranteed",
+      "free": 75,
+      "work": 489
+    },
+    "first-match-permit-ties": {
+      "credit": 1772,
+      "deficit": "budget.v: pool operation 36: need 1 free steps, only 0 guaranteed",
+      "free": 357,
+      "work": 1415
+    },
+    "fragmented-payload": {
+      "credit": 1382,
+      "deficit": "budget.v: pool operation 27: need 104 free steps, only 103 guaranteed",
+      "free": 378,
+      "work": 1004
+    },
+    "free-space-after-replacement": {
+      "credit": 2713,
+      "deficit": "budget.v: pool operation 37: need 241 free steps, only 240 guaranteed",
+      "free": 623,
+      "work": 2090
+    },
+    "growth-then-reuse": {
+      "credit": 1525,
+      "deficit": "budget.v: pool operation 27: need 241 free steps, only 240 guaranteed",
+      "free": 440,
+      "work": 1085
+    },
+    "limit-below-backlog": {
+      "credit": 1766,
+      "deficit": "budget.v: pool operation 31: need 104 free steps, only 103 guaranteed",
+      "free": 437,
+      "work": 1329
+    },
+    "long-permit-search": {
+      "credit": 1162,
+      "deficit": "budget.v: pool operation 28: need 470 free steps, only 469 guaranteed",
+      "free": 204,
+      "work": 958
+    },
+    "old-block-live": {
+      "credit": 490,
+      "deficit": "budget.v: pool operation 21: need 250 free steps, only 249 guaranteed",
+      "free": 229,
+      "work": 261
+    },
+    "pause-before-permit-denial": {
+      "credit": 1448,
+      "deficit": "budget.v: pool operation 23: need 359 free steps, only 358 guaranteed",
+      "free": 351,
+      "work": 1097
+    },
+    "paused-transfer-then-refusal": {
+      "credit": 2456,
+      "deficit": "budget.v: pool operation 45: need 1 free steps, only 0 guaranteed",
+      "free": 608,
+      "work": 1848
+    },
+    "payload-limit-then-ready": {
+      "credit": 2890,
+      "deficit": "budget.v: pool operation 45: need 1 free steps, only 0 guaranteed",
+      "free": 861,
+      "work": 2029
+    },
+    "pending-zero-outside-limit": {
+      "credit": 2032,
+      "deficit": "budget.v: pool operation 41: need 1 free steps, only 0 guaranteed",
+      "free": 612,
+      "work": 1420
+    },
+    "permit-exhaustion-before-refill": {
+      "credit": 3268,
+      "deficit": "budget.v: pool operation 53: need 1 free steps, only 0 guaranteed",
+      "free": 966,
+      "work": 2302
+    },
+    "ready-job-with-empty-source": {
+      "credit": 883,
+      "deficit": "budget.v: pool operation 23: need 104 free steps, only 103 guaranteed",
+      "free": 186,
+      "work": 697
+    },
+    "refusal-before-ready-job": {
+      "credit": 715,
+      "deficit": "budget.v: pool operation 22: need 263 free steps, only 262 guaranteed",
+      "free": 182,
+      "work": 533
+    },
+    "repeated-refusal": {
+      "credit": 2198,
+      "deficit": "budget.v: pool operation 40: need 446 free steps, only 445 guaranteed",
+      "free": 784,
+      "work": 1414
+    },
+    "spare-capacity-with-empty-source": {
+      "credit": 481,
+      "deficit": "budget.v: pool operation 17: need 104 free steps, only 103 guaranteed",
+      "free": 93,
+      "work": 388
+    },
+    "suffix-after-rejection": {
+      "credit": 3133,
+      "deficit": "budget.v: pool operation 37: need 104 free steps, only 103 guaranteed",
+      "free": 568,
+      "work": 2565
+    },
+    "unsigned-payload-and-permits": {
+      "credit": 2301,
+      "deficit": "budget.v: pool operation 33: need 241 free steps, only 240 guaranteed",
+      "free": 547,
+      "work": 1754
+    },
+    "unsigned-stream-without-zero": {
+      "credit": 594,
+      "deficit": "budget.v: pool operation 18: need 248 free steps, only 247 guaranteed",
+      "free": 174,
+      "work": 420
+    },
+    "zero-capacity-without-free-cells": {
+      "credit": 279,
+      "deficit": "budget.v: pool operation 20: need 88 free steps, only 87 guaranteed",
+      "free": 126,
+      "work": 153
+    }
+  }
+}
