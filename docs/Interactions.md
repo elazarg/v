@@ -53,6 +53,24 @@ Array word parameters are private copies. A `let` or a `state` field adds a muta
 
 A stream's leading guard can also read a field. If it needs the private frame, V initializes that frame before the tests. The caller can rely on the published ceiling. A private index cannot be used as a public argument position. A capped append contract names an incoming word and requires evidence about preallocation and refusal. A two-reader report loan requires a write on every success. An early return can skip that write, so a guarded report can be called directly but cannot supply that loan.
 
+### Did the report get written?
+
+The [heartbeat scanner](../examples/library/heartbeat.vlib) merges two readers and writes four fields into an existing report. Suppose an enable flag can skip the scan. A leading return in the stream yields `ok`. This can happen even when the report has no initialized fields. The [owning policy](../examples/library/heartbeat-policy.vlib) tests the flag first and borrows the unguarded scanner only when enabled. It exposes the decision with ordinary named exits.
+
+Run `lake exe v check examples/library/heartbeat-policy.vlib` to inspect the guarantees. The [comparison](../tests/heartbeat.py) uses seven timestamps and checks the data, all three owners, the exit and the receipts. The table includes pool dispatch and stops before the client unpacks the result.
+
+| Request | Direct guarded stream | Work | Owning policy | Work |
+| --- | --- | ---: | --- | ---: |
+| Disabled, empty or populated report | `ok` | 13 | `Skipped` | 3 |
+| Enabled, empty report | `full` | 4 | `Short` | 8 |
+| Enabled, six initialized words | `ok` | 290 | `Written` | 294 |
+
+The guarded stream initializes its local words on the skip path. The owner avoids this cost and pays for matching and wrapping on the enabled paths. A report can already contain the four words the scanner will write. Comparing arrays after the call cannot distinguish that case from a skip. The test makes each expected exit observable by reversing the two readers in that arm alone.
+
+Try `lake exe v explore examples/library/heartbeat-policy.v --draw 356,357`. This [client](../examples/library/heartbeat-policy.v) makes all three requests in order. The last one needs 301 free credits on entry and spends 294. An opening draw of 356 leaves just 300 at that point. With 357, [the run](../examples/library/heartbeat-policy.out) finishes with two credits left after cleanup.
+
+The public flag makes this factoring possible. A guard that depends on private state stays inside the helper. V reports that the write may be skipped and disallows borrowing that helper as a guaranteed commit.
+
 ## Following a refusal across calls
 
 The [ingestion example](../examples/library/ingest.v) starts with a full two-word log, a pending packet ID and a decode buffer. Seven of nine cells are occupied. Growing the log needs a four-cell replacement, so the first attempt fails. The log and pending ID survive. Releasing the decode buffer frees two cells. The retry succeeds, appends the sample once and removes the pending ID.

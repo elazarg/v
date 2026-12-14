@@ -12,7 +12,7 @@ An author publishes a checked array library. Another author can call it in a fin
 
 | Commitment | What counts as evidence | Status |
 | --- | --- | --- |
-| 1. Define a coherent language | A single [library reference](Language.md) covers words, arrays, owners, loans, exits, imports, pool calls and resource clauses. Check each interaction across callers. Explain restrictions, fix accidental differences and isolate special cases that have no general rule. | First reference and [interaction audit](Interactions.md) in place. Single-array calls now agree on when a result word exists. Guarded report loans remain open. |
+| 1. Define a coherent language | A single [library reference](Language.md) covers words, arrays, owners, loans, exits, imports, pool calls and resource clauses. Check each interaction across callers. Explain restrictions, fix accidental differences and isolate special cases that have no general rule. | First reference and [interaction audit](Interactions.md) in place. Single-array calls now agree on when a result word exists. A public guard can move to the owning caller. Private guard decisions remain inside the helper. |
 | 2. Check provider replacement | Pick an interface before testing the candidate. Prove both implementations conform to it. Reject a weakened promise even when the current client would still work. | [Milestone 21](#milestone-21-results) covers selected owning functions with unchanged typed ports and explicit progress. |
 | 3. Make failures actionable | Distinguish a charged refusal from an underfunded call and an invalid library promise. Show which operation or declaration failed, where it came from, and how to repair it. | The [walkthrough](../examples/README.md) and [tests](../tests/explore.py) cover these cases. Some errors still point at an entire function or pool. |
 | 4. Test the public workflow | Give an independent author a fixed interface and docs. Check the first submission under both providers, including data, charges and cleanup. Record every dependency on hidden details. | [Two-array client](Evaluation.md#writing-a-client-from-the-public-contract) passed on the first attempt within the promised space. A run below it exposed a real difference. Repeat on a less familiar task. |
@@ -53,7 +53,8 @@ Keep the first tour focused on library code. Register programs, terminals, sched
 | 20. Preserve a storage guarantee across providers | Complete for explicit allowances | A nested client uses one checked progress promise across providers. A replacement that needs more space fails even when it meets every receipt ceiling. |
 | 21. Check replacements against a frozen interface | Complete for selected owning functions | Check a candidate against a previously chosen public contract. Detect a missing or weakened promise before rechecking clients. Start with unchanged typed ports and exercise two implementations with different storage needs. |
 | 22. Preserve a result through a fallible loan | Complete | A single-array helper returns a word on success to an array function, an owning function or a pool. [Tests](../tests/loan_completion.py) distinguish a successful zero from refusal, preserve siblings and check the storage needed by the next operation. |
-| 23. Account for early returns in report loans | Next | Run one guarded two-reader report directly and through an owning caller. Determine what evidence distinguishes skipping a write from committing it or running short. Check the returned owners, charges and cleanup before changing the exit vocabulary. |
+| 23. Account for early returns in report loans | Complete for public guards | [An owning library](../examples/library/heartbeat-policy.vlib) uses named exits for skipping, writing and running short. The checker describes a guarded helper as a possible write. Private guards still prevent borrowing it as an unconditional report. |
+| 24. Check which stream results can cross a loan | Next | Try a preallocated one-reader stream returning a word. Verify that the helper supplies both the admission evidence and the result on success. Reuse the binder, preserve its reader and test a refusal. Keep the unsupported cases explicit. |
 
 Advance by demonstrated capability. If an experiment exposes a more basic obstruction, record the failing case and change the next milestone explicitly. Replays of known tasks remain development evidence.
 
@@ -176,6 +177,12 @@ A [direct append](../examples/library/sample-log.vlib) and a [buffered append](.
 [Owning loans](Ownership.md#using-a-word-only-on-success) use the pool's `then word` spelling. A [typed success payload](../V/LinearDelivery.lean) carries the result from the same execution that produced the returned array. Refusal carries only the owner. The caller regains the complete product before choosing a block. Fixed and growing calls share a word binder and the ordinary sequencing proof, including the allowance needed for a later `save`.
 
 Run `lake exe v explore examples/library/journal-index.v --cells 5,6`. With five cells the caller keeps the old journal and check word and pays 14 steps for the refused call. With six the append succeeds and returns zero, which the caller writes to the index. If the index is empty, the library reports a separate exit with the new record still in the journal. [Replacement tests](../tests/loan_completion.py) bypass the forwarding helper under the same public contract. This saves three steps in each tested case and leaves the client's inferred bounds unchanged.
+
+## Milestone 23 results
+
+The [heartbeat comparison](Interactions.md#did-the-report-get-written) puts one enable test in two places. A stream can return early with `ok` even if its destination is empty. An unguarded report would have returned `short`. Both the [summary](../V/Stream.lean) and [loan checker](../V/LinearLoanElaboration.lean) now consult the same commit certificate. A final `commit` statement alone cannot justify a definite write.
+
+When the decision is public, an ordinary owning function can make it before borrowing. This lets the library expose three exits and publish different debit bounds without adding a primitive. A caller cannot move a decision about private state across the boundary this way. Keep that restriction until a library needs to export the decision and can provide evidence for it.
 
 ## Generalization
 

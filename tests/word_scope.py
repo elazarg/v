@@ -157,6 +157,9 @@ fn report(mut array out, array left, array right, word n) steps infer {
   drop dst; drop src;
 ''', cells=10)
     lines = invoke(cli, 'trace', path).splitlines()
+    checked = invoke(cli, 'check', path)
+    require('may skip commit of first 1 of out' in checked, checked)
+    require('commit first 1 of out on short unchanged' not in checked, checked)
     for call, words, charge in (
         ('report(dst, src, src, 0) -> ok', [], 4),
         ('report(dst, src, src, 1) -> full', [], 5),
@@ -172,7 +175,7 @@ fn report(mut array out, array left, array right, word n) steps infer {
 own fn pack(array, (array, array)) returns commit { borrow report(0); }
 ''')
     error = invoke(cli, 'check', library, accept=False)
-    require('unguarded two-reader cursor' in error, error)
+    require('unguarded two-reader cursor' in error and 'An early return can skip the write' in error, error)
 
 
 def check_public_contract(cli, library):

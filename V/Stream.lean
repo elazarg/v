@@ -599,9 +599,13 @@ def StreamFn.summary (f : StreamFn) : String :=
   let growth := match f.limit with
     | none => growth
     | some i => s!"min({growth}, max(0, {f.decl.params[i.val]} - len({f.decl.array})))"
-  let commit := match f.decl.body.getLast? with
-    | some (.commit dest fields) => s!" commit first {fields.length} of {dest} on short unchanged"
-    | _ => ""
+  -- A final commit in the source can be bypassed by an early return.
+  -- Only the same certificate used by owning calls justifies a definite report.
+  let commit := match f.commit, f.decl.body.getLast? with
+    | some cert, _ => s!" commit first {cert.width} of {f.decl.array} on short unchanged"
+    | none, some (.commit dest fields) =>
+      s!" may skip commit of first {fields.length} of {dest} on early return"
+    | _, _ => ""
   let refusal := match f.decl.contract, f.admission with
     | some _, some cert => s!" preallocate once on full unchanged steps at_most {cert.refusal}"
     | _, _ => ""

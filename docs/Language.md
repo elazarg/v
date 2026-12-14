@@ -70,7 +70,7 @@ Refused loans keep the destination intact, and shared readers are returned uncha
 
 For a single-array helper declared `returns word`, [`then word`](Ownership.md#using-a-word-only-on-success) restores the whole ownership context before either block runs. A dotted projection such as `borrow first.appendRecord(item)` lets the success block use the returned word on the other array. The word expires at the end of that block. Both blocks must return the same owner type. A fixed helper can also use this form. Only the success block can execute in that case.
 
-Direct streams accept some safe traversals that the current loan forms cannot express, including guarded reports and multiple emitting readers. A direct call or a helper with the supported loan shape is an option when the algorithm permits it. See [ownership and loan examples](Ownership.md#borrowing-an-array-function).
+Direct streams accept some safe traversals that the current loan forms cannot express, including guarded reports and multiple emitting readers. For a public enable flag, [test it in the owner](Interactions.md#did-the-report-get-written) and lend the arrays to the unguarded helper. Stream loans currently discard any returned word. See [ownership and loan examples](Ownership.md#borrowing-an-array-function).
 
 ## Pools, exits and credit
 

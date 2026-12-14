@@ -7,11 +7,20 @@ import shutil
 import tempfile
 
 from duplex import array_drop, receipt, reject
+from selection_baseline import fields, trace_event
 from shortlist import LIBRARY, ROOT, invoke, require
 
 
 def capacity(words):
     return 1 << (len(words) - 1).bit_length() if words else 0
+
+
+def arrays(north, south, initial):
+    lines = []
+    for name, words in (('north', north), ('south', south), ('report', initial)):
+        lines.append(f'  array {name};')
+        lines.extend(f'  push {name} {word};' for word in words)
+    return lines
 
 
 def fixture(path, north, south, initial, *, steps=512, frames=2):
@@ -20,9 +29,7 @@ def fixture(path, north, south, initial, *, steps=512, frames=2):
              '  own fn collect(commit) returns (array, (array, array)) {',
              '    match { ok {} short { first {} } }',
              '  }', f'  draw {steps};']
-    for name, words in (('north', north), ('south', south), ('report', initial)):
-        lines.append(f'  array {name};')
-        lines.extend(f'  push {name} {word};' for word in words)
+    lines.extend(arrays(north, south, initial))
     lines.extend(('  let result = call summarizeHeartbeats(report, (north, south), 10);',
                   '  let (report, (north, south)) = call collect(result);',
                   '  drop report;', '  drop north;', '  drop south;', '}'))
@@ -78,6 +85,73 @@ def check_cursor_cases(cli, path):
     reject(cli, path, 'dispatch needs 2 frames, capacity 1')
 
 
+def check_policy(cli, path):
+    example = LIBRARY / 'heartbeat-policy.v'
+    path.write_text(example.read_text().replace('draw 357;', 'draw 356;'))
+    reject(cli, path, 'need 301 free steps, only 300 guaranteed')
+
+    # Move the enable test between the stream and the caller. Use the
+    # identical scan body, including all initialization and store fields.
+    helper = (LIBRARY / 'heartbeat.vlib').read_text()
+    scan = helper[helper.index('fn scanHeartbeats('):]
+    guarded = scan.replace('word since)', 'word enabled, word since)').replace(
+        '  for n in', '  if enabled == 0 { return; }\n  for n in')
+    north, south = [2, 13], [10, 25, 40, 43, 99]
+    full = [7, 8, 9, 10, 81, 82]
+    written = [99, 43, 56, 6, 81, 82]
+    # The direct receipt excludes the dispatch tick. The owning one
+    # includes its match and wrap and precedes the client's collect call.
+    costs = {'Skipped': (12, 12, 3, 3), 'Short': (3, 3, 8, 8), 'Written': (298, 289, 301, 294)}
+    for enabled, initial, expected, tag in (
+        (0, [], [], 'Skipped'),
+        (0, full, full, 'Skipped'),
+        (1, [], [], 'Short'),
+        (1, full, written, 'Written'),
+        # Identical data can result from writing and skipping.
+        (1, written, written, 'Written'),
+        (0, written, written, 'Skipped'),
+    ):
+        reserve, work, grant, spent = costs[tag]
+        inputs = ['  draw 512;', *arrays(north, south, initial)]
+        occupied = 3 + capacity(north) + capacity(south) + capacity(initial)
+        direct = f'  call scanHeartbeats(report, north, south, {enabled}, 10) else {{}};'
+        # Only the expected exit reverses the two readers. Rebind them
+        # in that order so the data checks below also verify the tag.
+        client = '''
+  use "heartbeat-policy.vlib";
+  own fn collect(HeartbeatUpdate) returns (array, (array, array)) {
+    match {
+      Skipped {}
+      Written {}
+      Short {}
+    }
+  }'''.replace(tag + ' {}', tag + ' { reorder (r, (a, b)) to (r, (b, a)); }')
+        owned = f'''  let result = call updateHeartbeats(report, (north, south), {enabled}, 10);
+  let (report, (south, north)) = call collect(result);'''
+        for decl, call in ((guarded, direct), (client, owned)):
+            path.write_text('\n'.join(['pool steps 512 cells 40 slots 0 frames 2 {',
+                                       decl, *inputs, call, '  drop report; drop north; drop south;', '}']))
+            lines = invoke(cli, 'trace', path).splitlines()
+            array_drop(lines, 'north', north, 2)
+            array_drop(lines, 'south', south, 8)
+            array_drop(lines, 'report', expected, capacity(initial))
+            _, cleanup = trace_event(lines, 'drop south ')
+            require(fields(cleanup)['cells'] == fields(cleanup)['held'] == 0, cleanup)
+            if call == direct:
+                checked = invoke(cli, 'check', path)
+                require('may skip commit of first 4 of report' in checked, checked)
+                event, ledger = trace_event(lines, 'call scanHeartbeats(')
+                status = 'full' if tag == 'Short' else 'ok'
+                require(f'-> {status} reserved={reserve} spent={work} returned={reserve - work}' in event,
+                        event)
+                require(fields(ledger)['work'] == work + 1, ledger)
+            else:
+                receipt(lines, 'call updateHeartbeats(', need=grant, spent=spent, returned=grant - spent,
+                        held=0, cells=occupied, peak=occupied)
+                receipt(lines, 'call collect(', need=3, spent=3, returned=0,
+                        held=0, cells=occupied, peak=occupied)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('cli', nargs='?', type=Path, default=ROOT / '.lake/build/bin/v')
@@ -87,6 +161,8 @@ def main():
         folder = Path(temporary)
         shutil.copy(LIBRARY / 'heartbeat.vlib', folder)
         check_cursor_cases(cli, folder / 'test.v')
+        shutil.copy(LIBRARY / 'heartbeat-policy.vlib', folder)
+        check_policy(cli, folder / 'test.v')
     print('Heartbeat commit checks passed.')
 
 

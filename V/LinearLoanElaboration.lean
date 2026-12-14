@@ -52,6 +52,9 @@ def loan (arrays : Borrow.Table) (a : Port) (params : List String) (name : Strin
     let words ← operands g.decl.params.length
     let ⟨price, sound⟩ ← priceFor g.bound
     return ⟨commitResult, eq.symm ▸ .proved (Responsive.borrowCommit g cert words price sound)⟩
+  if let some (.commit ..) := g.decl.body.getLast? then
+    throw (s!"borrowing '{name}' requires an unguarded two-reader cursor ending in commit. " ++
+      "An early return can skip the write. When the guard is public, test it in the owning caller before borrowing")
   unless g.decl.inputs.length == 1 do
     throw s!"borrowing '{name}' requires one shared input or an unguarded two-reader cursor ending in commit"
   let ⟨eq⟩ ← expect a (.pair .array .array)
@@ -77,7 +80,7 @@ def wordLoan (arrays : Borrow.Table) (a : Port) (params : List String)
     Except String (WordContinuation params.length a hasElse) := do
   let some g := arrays.functions.find? (·.decl.name == name) | do
     if arrays.streams.any (·.decl.name == name) then
-      throw s!"'{name}' is a stream helper and cannot return a word"
+      throw s!"'{name}' is a stream helper. Owning callers can bind words only from single-array helpers"
     throw s!"unknown array function '{name}'"
   let helper : Borrow.Routine g.decl.params.length true ←
     if returns : g.decl.returnsWord = true then pure (returns ▸ g.impl)

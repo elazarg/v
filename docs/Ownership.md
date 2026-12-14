@@ -192,7 +192,7 @@ In the [log policy](../examples/library/log-policy.vlib), the nine-cell run star
 
 ### Report loans
 
-A non-emitting two-reader cursor with an unconditional final `commit` can borrow `(array, (array, array))`. The destination goes first. An earlier guard that can return before committing disqualifies the helper. Only a checked report loan can construct the built-in `commit` result. Exhaustive matching recovers all three arrays on either exit.
+A non-emitting two-reader cursor with an unconditional final `commit` can borrow `(array, (array, array))`. The destination goes first. An earlier guard that can return before committing disqualifies the helper. For a public flag, the [heartbeat policy](Interactions.md#did-the-report-get-written) shows how to make the decision in the owner and expose a separate skipped exit. Only a checked report loan can construct the built-in `commit` result. Exhaustive matching recovers all three arrays on either exit.
 
 ```v
 own fn auditParcels(array, (array, array), word tolerance) returns (array, (array, array)) {
