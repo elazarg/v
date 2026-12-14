@@ -92,6 +92,7 @@ With 54 credits V rejects the schedule before execution. The heartbeat at `call 
 
 ## Where to go next
 
+- [Update a journal index](library/journal-index.vlib) with the word returned by a successful append. [Compare five and six cells](../docs/Ownership.md#using-a-word-only-on-success) to see how refusal differs from returning zero.
 - [Keep a reservation across calls](library/booking.v) and prove how much room survives cancellation.
 - [Pause after each reading](library/segmented-delta.v) and [compose four steps](library/delta-block.v) using two reusable cells.
 - [Compare the same request across four calling conventions](../docs/Interactions.md#following-a-refusal-across-calls), or browse the [programming guide](../docs/Guide.md).

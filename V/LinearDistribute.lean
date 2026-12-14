@@ -25,12 +25,12 @@ private def beside (right : Bool) (t sibling : Tags) :=
 
 /-- Strip the selected component's constructor and put it around the
     product. Both nested payloads retain all their known tags. -/
-private def distributePath (right : Bool) (i : Nat) : Path :=
+def distributePath (right : Bool) (i : Nat) : Path :=
   ⟨fun _ t => do
     let payload ← (t.side right).strip (injection i)
     return (beside right payload (t.side (!right))).prepend (injection i), 1⟩
 
-private theorem distribute_rel {xs : Vector Word k} (right : Bool) (i : Nat)
+theorem distribute_rel {xs : Vector Word k} (right : Bool) (i : Nat)
     (payload sibling : Tags) :
     (distributePath right i).Rel xs (beside right (payload.prepend (injection i)) sibling)
       ((beside right payload sibling).prepend (injection i)) := by
@@ -47,9 +47,9 @@ private theorem distribute_rel {xs : Vector Word k} (right : Bool) (i : Nat)
   · rw [Tags.kept_prepend]
     cases right <;> simp [beside] at h ⊢ <;> simp [Tags.kept_pair _ _ _ h, Tags.kept, eq]
 
-private def rowFlow {k : Nat} (side : Port) (right : Bool) : Flow k :=
-  if width side > Flow.limit then .one .any
-  else ⟨(List.range (width side)).map fun i => (distributePath right i, {})⟩
+private def rowFlow {k : Nat} (count : Nat) (right : Bool) : Flow k :=
+  if count > Flow.limit then .one .any
+  else ⟨(List.range count).map fun i => (distributePath right i, {})⟩
 
 /-- Validate the row once and follow only the active constructor at run time. -/
 private def regroup (side sibling : Port) (right : Bool) :
@@ -76,12 +76,13 @@ private def regroup (side sibling : Port) (right : Bool) :
           congrArg (Tags.tag true) hv⟩
   | _ => .error "expected a sum type"
 
-private def rearrange {k : Nat} {l r : Port} (side sibling : Port) (right : Bool)
-    (pack : (a : (Port.pair l r).El) → {b : (side.distribute sibling right).El //
+def rearrange {k : Nat} {A B : Type} [Footprint A] [Tagged A] [Footprint B] [Tagged B]
+    (count : Nat) (right : Bool)
+    (pack : (a : A) → {b : B //
       cells b = cells a ∧ held b = held a ∧
-      ∃ i < width side, ∀ xs : Vector Word k, (distributePath right i).Rel xs (tags a) (tags b)}) :
-    TotalBody k (.pair l r) (side.distribute sibling right) :=
-  ⟨⟨rowFlow side right, fun xs a _ _ =>
+      ∃ i < count, ∀ xs : Vector Word k, (distributePath right i).Rel xs (tags a) (tags b)}) :
+    {f : Code k A B // f.Responsive} :=
+  ⟨⟨rowFlow count right, fun xs a _ _ =>
     let ⟨b, hc, hh, seen⟩ := pack a
     .ok ⟨⟨b, 0, 0, 0, 0, 0, by simp [hh], by simp [hc], Nat.zero_le _, 0, Nat.zero_le _⟩, by
       obtain ⟨i, hi, rel⟩ := seen
@@ -95,7 +96,7 @@ private def rearrange {k : Nat} {l r : Port} (side sibling : Port) (right : Bool
 def distributeFirst {k : Nat} (side sibling : Port) :
     Except String (TotalBody k (.pair side sibling) (side.distribute sibling false)) := do
   let pack ← regroup side sibling false
-  return rearrange side sibling false fun pair => by
+  return rearrange (width side) false fun pair => by
     let ⟨v, hc, hh, seen⟩ := pack pair.1 pair.2
     refine ⟨v, hc, hh, ?_⟩
     obtain ⟨i, hi, t, hx, hv⟩ := seen
@@ -107,7 +108,7 @@ def distributeFirst {k : Nat} (side sibling : Port) :
 def distributeSecond {k : Nat} (side sibling : Port) :
     Except String (TotalBody k (.pair sibling side) (side.distribute sibling true)) := do
   let pack ← regroup side sibling true
-  return rearrange side sibling true fun pair => by
+  return rearrange (width side) true fun pair => by
     let ⟨v, hc, hh, seen⟩ := pack pair.2 pair.1
     refine ⟨v, hc.trans (Nat.add_comm _ _), hh.trans (Nat.add_comm _ _), ?_⟩
     obtain ⟨i, hi, t, hx, hv⟩ := seen

@@ -1,5 +1,6 @@
 import V.LinearTypes
 import V.LinearElaboration
+import V.LinearDeliveryFocus
 import V.LinearDistribute
 import V.LinearReorder
 import V.LinearCount
@@ -137,6 +138,35 @@ private def loan (arrays : Borrow.Table) (a : Port) (params : List String) (name
     return ⟨loanResult, eq.symm ▸ .proved ok⟩
   throw s!"borrowing '{name}' requires at most one new word per input and no extra output"
 
+/-- A fixed loan has only a success continuation. A growing loan needs
+    both. In either case the success arm receives exactly one local word
+    after the complete ownership context has been restored. -/
+private def wordLoan {a b : Port} (arrays : Borrow.Table) (params : List String)
+    (path : List Bool) (name : String) (args : List OwnArg)
+    (yes : Elaborated (params.length+1) a b) (no : Option (Elaborated params.length a b)) :
+    Except String (Elaborated params.length a b) := do
+  let some g := arrays.functions.find? (·.decl.name == name) | do
+    if arrays.streams.any (·.decl.name == name) then
+      throw s!"'{name}' is a stream helper and cannot return a word"
+    throw s!"unknown array function '{name}'"
+  let helper : Borrow.Routine g.decl.params.length true ←
+    if returns : g.decl.returnsWord = true then pure (returns ▸ g.impl)
+    else throw s!"'{name}' does not return a word"
+  let words ← loanOperands params name args g.decl.params.length
+  match helper with
+  | .fixed p =>
+    let ⟨price, sound⟩ ← priceFixed name p words
+    let ⟨_, ready⟩ ← Code.deliverFixed path a p words price sound
+    return ⟨_, _, (Ready.ofResponsive ready).seq yes.ready.receive⟩
+  | .growing p =>
+    let some no := no
+      | throw s!"'{name}' may grow, use 'then word' with an 'else' block to handle refusal"
+    let ⟨price, sound⟩ ← priceLoan params.length name p.bound
+    let ⟨_, ready⟩ ← Code.focusDelivery (Code.deliverWord p words price sound)
+      (Code.deliverWord_responsive p words price sound) path a
+    let handlers := (yes.ready.receive.branch (no.ready.branch (.ofResponsive Responsive.absurd))).charge 0
+    return ⟨_, _, (Ready.ofResponsive ready).seq handlers⟩
+
 private def checkLocalWord (params : List String) (name : String) : Except String Unit := do
   if params.contains name then throw s!"duplicate word '{name}'"
 
@@ -248,23 +278,14 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Funct
     | .borrow name args => loan arrays a f.params name args >>= finish
     | .borrowInto path name args dest => do
       checkLocalWord f.params dest
-      let some g := arrays.functions.find? (·.decl.name == name) | do
-        if arrays.streams.any (·.decl.name == name) then
-          throw s!"borrow into requires a fixed-length array helper, '{name}' is a stream helper"
-        throw s!"unknown array function '{name}'"
-      let .fixed p := g.impl
-        | throw s!"borrow into requires a fixed-length array helper, '{name}' may grow"
-      let p : Borrow.Tail g.decl.params.length false true ←
-        if returns : g.decl.returnsWord = true then pure (returns ▸ p)
-        else throw s!"borrow into requires 'returns word', '{name}' does not return a word"
-      let words ← loanOperands f.params name args g.decl.params.length
-      let ⟨price, sound⟩ ← priceFixed name p words
-      let inner := f.bind dest true
-      let ⟨b, code⟩ ← compileBlock arrays ts fs inner a tail
-      match ok : Code.borrowFocusedInto path p words price sound code.code with
-      | .error msg => throw msg
-      | .ok result => return ⟨b, code.map result fun h =>
-          Ready.borrowFocusedInto path p words price sound h ok⟩
+      let ⟨b, code⟩ ← compileBlock arrays ts fs (f.bind dest true) a tail
+      return ⟨b, ← wordLoan arrays f.params path name args code none⟩
+    | .borrowThen path name args dest yes no => do
+      checkLocalWord f.params dest
+      let ⟨b, accepted⟩ ← compileBlock arrays ts fs (f.bind dest true) a yes
+      let ⟨c, refused⟩ ← compileBlock arrays ts fs f a no
+      let ⟨eq⟩ ← expect c b
+      finish ⟨b, ← wordLoan arrays f.params path name args accepted (some (eq ▸ refused))⟩
     | .call mode name args => do
       let g ← target fs name
       let ⟨eq⟩ ← expect a g.input

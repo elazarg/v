@@ -25,21 +25,22 @@ theorem wordFacts_hold {f : Facts k} {xs : Vector Word k}
     (h : f.Holds xs i j) : (wordFacts f).Holds xs m n :=
   ⟨h.1, h.2.1, by simp [wordFacts]⟩
 
-private def focusFlow (lift : Path → Path) (f : Flow k) : Flow k :=
+def focusFlow (lift : Path → Path) (f : Flow k) : Flow k :=
   ⟨f.edges.map fun (p,e) => (lift p, { e with facts := wordFacts e.facts })⟩
 
 /-- Frame a component receipt with the same additional cells and held
     credits at entry and return. Only the static capacity estimate grows. -/
-private def framed {p q : Port} {x : a.El} {space : Nat} {args : Vector Word k}
-    {flow : Flow k} (r : Receipt x b.El space) (h : flow.Covers args r)
-    (sibling : c.El) (input : p.El) (out : q.El)
+def framed {B Q : Type} [Footprint B] [Tagged B] [Footprint Q] [Tagged Q]
+    {p : Port} {x : a.El} {space : Nat} {args : Vector Word k}
+    {flow : Flow k} (r : Receipt x B space) (h : flow.Covers args r)
+    (sibling : c.El) (input : p.El) (out : Q)
     (ci : cells input = cells x + cells sibling)
     (co : cells out = cells r.out + cells sibling)
     (hi : held input = held x + held sibling)
     (ho : held out = held r.out + held sibling)
     (lift : Path → Path)
     (ht : ∀ p : Path, p.Rel args (tags x) (tags r.out) → (lift p).Rel args (tags input) (tags out)) :
-    {v : Receipt input q.El space // (focusFlow lift flow).Covers args v} := by
+    {v : Receipt input Q space // (focusFlow lift flow).Covers args v} := by
   refine ⟨⟨out, r.need, r.give, r.work, r.peak, r.frames,
     by have := r.balance; omega, by have := r.fits; omega, r.capacity, r.extra, r.bounded⟩, ?_⟩
   obtain ⟨p, e, mem, rel, bound, facts⟩ := h
@@ -66,14 +67,14 @@ variable {R : Type}
 def first (f : WithResult k a b R) : WithResult k (.pair a c) (.pair b c) R :=
   ⟨focusFlow (fun p => p.pair .same) f.flow, fun args pair space gate => do
     let (v, ⟨r, h⟩) ← f.run args pair.1 space gate
-    return (v, framed (a := a) (b := b) (c := c) (p := .pair a c) (q := .pair b c)
+    return (v, framed (a := a) (B := b.El) (c := c) (p := .pair a c) (Q := (Port.pair b c).El)
       r h pair.2 pair (r.out, pair.2) rfl rfl rfl rfl (fun p => p.pair .same)
       (fun _ h => h.pair Path.same_rel))⟩
 
 def second (f : WithResult k a b R) : WithResult k (.pair c a) (.pair c b) R :=
   ⟨focusFlow (Path.same.pair ·) f.flow, fun args pair space gate => do
     let (v, ⟨r, h⟩) ← f.run args pair.2 space gate
-    return (v, framed (a := a) (b := b) (c := c) (p := .pair c a) (q := .pair c b)
+    return (v, framed (a := a) (B := b.El) (c := c) (p := .pair c a) (Q := (Port.pair c b).El)
       r h pair.1 pair (pair.1, r.out)
       (Nat.add_comm _ _) (Nat.add_comm _ _) (Nat.add_comm _ _) (Nat.add_comm _ _) (Path.same.pair ·)
       (fun _ h => Path.same_rel.pair h))⟩

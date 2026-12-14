@@ -1,6 +1,4 @@
-import V.ArrayRoutine
-import V.LinearBind
-import V.LinearPair
+import V.LinearDelivery
 
 namespace V.Linear.Code
 open Owned
@@ -52,44 +50,11 @@ private def fixedLoan : WithResult k .array .array (Borrow.Result r) :=
 def borrowFixed : Body k .array .array :=
   (fixedLoan p args price sound).discard
 
-/-- Bind one immutable word only after every sibling has been restored.
-    No second scan or owner copy. The symbolic continuation admits every
-    possible word. -/
-private def bindLoan {a dest : Port} (loan : WithResult k a a (Borrow.Result true))
-    (body : Body (k+1) a dest) : Body k a dest :=
-  ⟨loan.flow.seq ((body.flow.closeWord wordLimit).charge 0), fun env owner free check => do
-    let (result, receipt) ← loan.run env owner free check
-    let .word w := result
-    runNext receipt (bindWord (fun _ _ => w) wordLimit (fun ys _ => withinLimit w ys) 1 body) check⟩
-
 def borrowFixedInto {dest : Port} (helper : Borrow.Tail j false true)
     (operands : Vector (Operand k) j) (cost : Time k)
     (covers : ∀ n env, helper.quote n (operands.map (Operand.read env)) ≤ cost.eval n env)
     (body : Body (k+1) .array dest) : Body k .array dest :=
-  bindLoan (fixedLoan helper operands cost covers) body
-
-/-- Compile the projections once. Each step has the same gate and
-    framing as an explicit first or second block. -/
-private def focusLoan (loan : WithResult k .array .array (Borrow.Result true)) :
-    List Bool → (a : Port) → Except String (WithResult k a a (Borrow.Result true))
-  | [], .array => .ok loan
-  | [], a => .error s!"expected 'array', found '{a.name}'"
-  | false :: path, .pair x _ => return (← focusLoan loan path x).first.step
-  | true :: path, .pair _ y => return (← focusLoan loan path y).second.step
-  | _ :: _, _ => .error "first and second require a pair of owners"
-
-def borrowFocusedInto {a dest : Port} (path : List Bool) (helper : Borrow.Tail j false true)
-    (operands : Vector (Operand k) j) (cost : Time k)
-    (covers : ∀ n env, helper.quote n (operands.map (Operand.read env)) ≤ cost.eval n env)
-    (body : Body (k+1) a dest) : Except String (Body k a dest) := do
-  let loan ← focusLoan (fixedLoan helper operands cost covers) path a
-  return bindLoan loan body
-
-@[simp] theorem borrowFocusedInto_nil {dest : Port} (helper : Borrow.Tail j false true)
-    (covers : ∀ n env, helper.quote n (args.map (Operand.read env)) ≤ price.eval n env)
-    (body : Body (k+1) .array dest) :
-    borrowFocusedInto [] helper args price covers body =
-      .ok (borrowFixedInto helper args price covers body) := rfl
+  (fixedLoan helper operands cost covers).deliver.seq (receive body)
 
 theorem borrowFixed_denied {msg : String}
     (denied : gate (1 + j + p.quote b.data.size (args.map (Operand.read xs))) = .error msg) :
@@ -125,7 +90,14 @@ theorem borrowFixedInto_run {dest : Port} (helper : Borrow.Tail j false true)
       let .word w := (helper.run b (args.map (Operand.read xs)) (by simp)).result
       runNext u (bindWord (fun _ _ => w) wordLimit (fun ys _ => withinLimit w ys) 1 body) gate) := by
   cases entry : gate (1 + j + helper.quote b.data.size (args.map (Operand.read xs))) <;>
-    simp only [borrowFixedInto, bindLoan, borrowFixed, WithResult.discard, fixedLoan, runLoan, entry] <;> rfl
+    simp only [borrowFixedInto, seq, WithResult.deliver, borrowFixed, WithResult.discard, fixedLoan,
+      runLoan, entry, bind, Except.bind, pure, Except.pure, Except.map, runNext, receive, loanReceipt]
+  all_goals try rfl
+  cases hr : (helper.run b (args.map (Operand.read xs)) (by simp)).result with
+  | word w =>
+    dsimp only
+    generalize hrun : (bindWord (fun _ _ => w) wordLimit (fun ys _ => withinLimit w ys) 1 body).run xs _ _ _ = t
+    cases t <;> erw [hrun] <;> rfl
 
 private theorem fixedLoan_responsive :
     (fixedLoan p args price sound).Responsive := by
@@ -141,70 +113,25 @@ private theorem fixedLoan_responsive :
 theorem Responsive.borrowFixed : (Code.borrowFixed p args price sound).Responsive :=
   (fixedLoan_responsive p args price sound).discard
 
-/-- Framing a sibling and charging a projection both preserve zero growth. -/
-private theorem focusLoan_responsive {loan : WithResult k .array .array (Borrow.Result true)}
-    (h : loan.Responsive) (growth : ∀ edge ∈ loan.flow.edges, edge.2.growth = .const 0)
-    (path : List Bool) {a : Port}
-    {f : WithResult k a a (Borrow.Result true)} (ok : focusLoan loan path a = .ok f) :
-    f.Responsive ∧ (∀ edge ∈ f.flow.edges, edge.2.growth = .const 0) := by
-  induction path generalizing a with
-  | nil =>
-    cases a <;> simp [focusLoan] at ok
-    exact ok ▸ And.intro h growth
-  | cons side path ih =>
-    cases side <;> cases a <;> simp only [focusLoan] at ok <;> try contradiction
-    · rename_i x y
-      cases sub : focusLoan loan path x <;> simp [sub, bind, Except.bind, pure, Except.pure] at ok
-      subst f
-      refine ⟨(ih sub).1.first.step, fun edge mem => ?_⟩
-      obtain ⟨_, inner, rfl⟩ := List.mem_map.mp mem
-      obtain ⟨src, srcMem, rfl⟩ := List.mem_map.mp inner
-      exact (ih sub).2 src srcMem
-    · rename_i x y
-      cases sub : focusLoan loan path y <;> simp [sub, bind, Except.bind, pure, Except.pure] at ok
-      subst f
-      refine ⟨(ih sub).1.second.step, fun edge mem => ?_⟩
-      obtain ⟨_, inner, rfl⟩ := List.mem_map.mp mem
-      obtain ⟨src, srcMem, rfl⟩ := List.mem_map.mp inner
-      exact (ih sub).2 src srcMem
+/-- A fixed helper has a single exit. Restore the siblings beside its
+    scalar without introducing a match or a new allocation. -/
+private def focusLoan {R : Type} (loan : WithResult k .array .array R) (h : loan.Responsive) :
+    List Bool → (a : Port) → Except String {g : WithResult k a a R // g.Responsive}
+  | [], .array => .ok ⟨loan, h⟩
+  | [], a => .error s!"expected 'array', found '{a.name}'"
+  | false :: path, .pair x _ => do
+    let inner ← focusLoan loan h path x
+    return ⟨_, inner.property.first.step⟩
+  | true :: path, .pair _ y => do
+    let inner ← focusLoan loan h path y
+    return ⟨_, inner.property.second.step⟩
+  | _ :: _, _ => .error "first and second require a pair of owners"
 
-/-- A fixed loan cannot increase the owner's footprint, so the continuation
-    keeps its full storage allowance. It sees the same word for every gate
-    admitting the combined request. -/
-theorem borrowFocusedInto_responsive {a dest : Port} (path : List Bool)
-    (helper : Borrow.Tail j false true) (operands : Vector (Operand k) j) (cost : Time k)
-    (covers : ∀ n env, helper.quote n (operands.map (Operand.read env)) ≤ cost.eval n env)
-    {body : Body (k+1) a dest} {code : Body k a dest}
-    {req : Form k}
-    (hb : ∀ w, (bindWord (fun _ _ => w) wordLimit (fun ys _ => withinLimit w ys) 1 body).Ready req)
-    (ok : borrowFocusedInto path helper operands cost covers body = .ok code) :
-    code.Ready req := by
-  unfold borrowFocusedInto at ok
-  cases focus : focusLoan (fixedLoan helper operands cost covers) path a with
-  | error msg => simp [focus, bind, Except.bind] at ok
-  | ok loan =>
-    simp [focus, bind, Except.bind, pure, Except.pure] at ok
-    subst code
-    intro env x s enough
-    obtain ⟨responsive, growth⟩ := focusLoan_responsive
-      (fixedLoan_responsive helper operands cost covers)
-      (by simp [fixedLoan, loanFlow, Flow.one]) path focus
-    obtain ⟨w, u, hu⟩ := responsive env x s
-    have fits : cells u.val.out ≤ cells x := by
-      obtain ⟨p, e, mem, _, ⟨_, _, _, bound, _⟩, _⟩ := u.property
-      have zero : e.growth = .const 0 := growth (p,e) mem
-      simpa only [zero, Form.eval_const, Nat.add_zero] using bound
-    have space : req.eval (cells u.val.out - 1) env ≤ cells x + s - cells u.val.out :=
-      Nat.le_trans (req.mono env (Nat.sub_le_sub_right fits 1)) (by omega)
-    cases w with
-    | word w =>
-      obtain ⟨v, hv⟩ := hb w env u.val.out _ space
-      refine ⟨⟨u.val.seq v.val, u.property.seq v.property⟩, fun check allow => ?_⟩
-      change ∀ n, n ≤ u.val.credit.request v.val.need → check n = .ok () at allow
-      obtain ⟨before, after⟩ := u.val.credit.split_gate allow
-      have left := hu check before
-      have right := hv _ after
-      simp only [bindLoan, runNext, left, bind, pure, Except.bind, Except.pure, right]
-      rfl
+def deliverFixed (path : List Bool) (a : Port) (helper : Borrow.Tail j false true)
+    (operands : Vector (Operand k) j) (cost : Time k)
+    (covers : ∀ n env, helper.quote n (operands.map (Operand.read env)) ≤ cost.eval n env) :
+    Except String {g : Code k a.El (Delivered a.El (Borrow.Result true)) // g.Responsive} := do
+  let loan ← focusLoan _ (fixedLoan_responsive helper operands cost covers) path a
+  return ⟨_, loan.property.deliver⟩
 
 end V.Linear.Code

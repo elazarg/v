@@ -8,15 +8,6 @@ open Owned
 
 variable {k j : Nat}
 
-theorem Ready.borrowFocusedInto {a dest : Port} (path : List Bool)
-    (helper : Borrow.Tail j false true) (operands : Vector (Operand k) j) (cost : Time k)
-    (covers : ∀ n env, helper.quote n (operands.map (Operand.read env)) ≤ cost.eval n env)
-    {body : Body (k+1) a dest} {code : Body k a dest}
-    {req : Form (k+1)} (hb : body.Ready req)
-    (ok : Code.borrowFocusedInto path helper operands cost covers body = .ok code) :
-    code.Ready (req.pass (prices wordLimit)) :=
-  borrowFocusedInto_responsive path helper operands cost covers (fun _ => Ready.bindWord hb) ok
-
 namespace Responsive
 
 theorem borrowStream (f : Borrow.StreamFn)

@@ -17,13 +17,8 @@ theorem absurd : (Code.absurd (k := k) (A := A)).Responsive :=
 
 theorem borrowGrowing {r : Bool} (p : Borrow.Program j r) (args : Vector (Operand k) j)
     (price : Time k) (sound : ∀ n xs, p.bound.eval n ≤ price.eval n xs) :
-    (Code.borrowGrowing p args price sound).Responsive := by
-  intro xs x s
-  obtain ⟨u, run, need, _⟩ :=
-    borrowGrowing_receipt p args price sound xs x s (fun _ => .ok ()) rfl
-  refine ⟨u, fun gate allow => ?_⟩
-  have pass := allow _ (Nat.le_of_eq need.symm)
-  exact Eq.trans (by simp only [Code.borrowGrowing]; erw [pass]) run
+    (Code.borrowGrowing p args price sound).Responsive :=
+  growingLoan_responsive p args price sound _
 
 end Responsive
 

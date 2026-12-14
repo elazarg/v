@@ -62,11 +62,15 @@ An owning `call f(args);` transfers the entire context to an earlier owning func
 | Borrowed helper | Input | Result |
 | --- | --- | --- |
 | Fixed single-array | `array` | `array`. `borrow f(args) into x;` needs a word-returning helper and binds a fresh immutable word for the remainder of the block. `borrow first.second.f(args) into x;` restores the focused owner and binds in the surrounding block. |
-| Growing single-array | `array` | `loan(array)` with `ok(array)` or `full(array)`. The bare loan discards a scalar result. |
+| Growing single-array | `array` | `loan(array)` with `ok(array)` or `full(array)`. The bare loan discards a scalar result. Use `borrow f(args) then word x { ... } else { ... };` to keep it on success. |
 | Preallocated one-reader stream | `(array, array)` | `loan(array, array)` (also spelled `loan`) with `ok` or `full`, each carrying the pair in its original order. The checker requires a preallocation certificate and a growth bound of at most one word per visit with no extra emits. Checked capped stream contracts can be borrowed in this form. |
 | Committing two-reader cursor | `(array, (array, array))` | `commit` with `ok` or `short`, each carrying all three arrays in order. The current checker requires an unguarded cursor ending in a commit. |
 
-Refused loans keep the destination intact, and shared readers are returned unchanged on either exit. These built-in result tags can be matched but cannot be forged with `wrap`. Even a loan that returns a word at a pool or array call cannot bind it in an owning function if the helper can grow. This is a gap in the result forms. Likewise, direct streams accept some safe traversals that the current loan forms cannot express, including guarded reports and multiple emitting readers. A direct call or a helper with the supported loan shape is an option when the algorithm permits it. See [ownership and loan examples](Ownership.md#borrowing-an-array-function).
+Refused loans keep the destination intact, and shared readers are returned unchanged on either exit. These built-in result tags can be matched but cannot be forged with `wrap`.
+
+For a single-array helper declared `returns word`, [`then word`](Ownership.md#using-a-word-only-on-success) restores the whole ownership context before either block runs. A dotted projection such as `borrow first.appendRecord(item)` lets the success block use the returned word on the other array. The word expires at the end of that block. Both blocks must return the same owner type. A fixed helper can also use this form. Only the success block can execute in that case.
+
+Direct streams accept some safe traversals that the current loan forms cannot express, including guarded reports and multiple emitting readers. A direct call or a helper with the supported loan shape is an option when the algorithm permits it. See [ownership and loan examples](Ownership.md#borrowing-an-array-function).
 
 ## Pools, exits and credit
 

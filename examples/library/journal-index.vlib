@@ -1,0 +1,26 @@
+use "journal.vlib";
+
+// Update the check word at index zero after appending to the journal.
+// A missing index entry leaves the new record in the journal.
+exits JournalUpdate {
+  Indexed(array, array);
+  Unindexed(array, array);
+  Full(array, array);
+}
+
+own fn appendIndexed(array, array, word item) returns JournalUpdate
+prove {
+  grant <= 5*capacity*capacity + capacity + 31, extra_cells <= 2*capacity + 1, frames <= 4;
+  progress with 0 free_cells;
+  on Full extra_cells <= 0, growth <= 0;
+} {
+  borrow first.appendRecord(item) then word check {
+    second { commit(check); }
+    match second {
+      ok { wrap JournalUpdate.Indexed; }
+      short { wrap JournalUpdate.Unindexed; }
+    }
+  } else {
+    wrap JournalUpdate.Full;
+  };
+}

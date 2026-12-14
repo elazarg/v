@@ -39,7 +39,7 @@ For example, `let (a, b) = call exchange(a, b);` can reuse both names because tr
 | --- | --- | --- |
 | Pool to array `fn` | One exclusive array, optional shared readers, words by value | The loans end. Success may carry a word. Refusal preserves the destination and has no result word. |
 | Array helper to array helper | The current destination and evaluated word arguments | Fixed helpers can run after edits. Propagating a possible refusal requires an unchanged destination on that exit. |
-| `own fn` to array helper via `borrow` | The required array or product of owners | A fixed loan returns its array and can bind a word. A growing helper returns `loan(array)`. A preallocated stream can return `loan(array, array)`. Report loans distinguish `ok` from `short`. |
+| `own fn` to array helper via `borrow` | The required array or product of owners | A fixed loan returns its array and can bind a word. A growing helper returns `loan(array)` or delivers its word in the success arm of `then word`. A preallocated stream can return `loan(array, array)`. Report loans distinguish `ok` from `short`. |
 | Owning call | A linear input shape and word operands | The declared output shape, possibly a named exit carrying owners and obligations. A caller must account for every component. |
 | Pool to job | A slot and a private step balance for a register worker | Dispatch or cancellation releases the slot. Reserving a slot supplies no work credits by itself. |
 
@@ -69,6 +69,16 @@ The [tests](../tests/ingest.py) compare four ways to make this request. These ar
 The same operation on sample zero succeeds without resizing. Its direct call returns the word zero and spends the same four credits as refusal. A caller must use the exit to decide whether to acknowledge the packet. Neither the charge nor the absence of an append determines that decision.
 
 The [two owning proofs](Modularity.md) use different evidence. The linked caller verifies a grant of `capacity + 16`. The public contract only supports `capacity + 22` for this caller. Both execute the same code and have identical traces in all five scenarios. See [growing array loans](Ownership.md#growing-array-loans) for how the helper returns its owner.
+
+### Where does a returned word live?
+
+| Caller of a growing helper | Success | Refusal |
+| --- | --- | --- |
+| Array function using `try call ... into w else return;` | Assign an existing mutable frame word | Return the unchanged destination and propagate refusal |
+| Owning function using `borrow ... then word w` | Bind an immutable word in the success block after restoring siblings | Enter the fallback with the original owners and no `w` |
+| Pool using `call ... then word w` | Allocate a named word cell that must eventually be consumed or dropped | Enter the fallback without allocating that cell |
+
+All three use the same helper completion. A word in the current frame cannot outlive its scope. A pool handle can survive a block and occupy storage across calls. A bare owning loan can be passed on as an owner, but it retains only the exit and the array. The [journal client](Ownership.md#using-a-word-only-on-success) shows where a zero result and refusal lead to different updates.
 
 ## Failure, work and estimates
 

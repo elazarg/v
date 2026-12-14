@@ -525,7 +525,7 @@ lake exe v trace examples/borrow.v
 
 ### Passing results between calls
 
-The [score tally](../examples/library/tally.v) reads a threshold from a rules array and sends it to a second routine. A successful loan ends before any result delivery or nested call. A result stays live until explicitly consumed or dropped.
+The [score tally](../examples/library/tally.v) reads a threshold from a rules array and sends it to a second routine. A successful loan ends before any result delivery or nested call. A named pool result stays live until explicitly consumed or dropped.
 
 ```v
 call first(rules, 0) then word minimum {
@@ -540,6 +540,8 @@ call first(rules, 0) then word minimum {
 ```
 
 The tally ends its two-input loop with `commit report(count, points);`. This replaces the first two initialized words and preserves the match identifier at index two. An inferred call on a shorter report refuses for two body steps before scanning either input. See [word flow and report delivery](Resources.md#pool-words-and-call-exits).
+
+Inside an owning function, use [`borrow first.appendRecord(item) then word check { ... } else { ... };`](Ownership.md#using-a-word-only-on-success) for the same decision. The local word occupies the caller’s frame and expires at the end of the success block. There is no pool handle to drop.
 
 ## Language
 
@@ -590,7 +592,8 @@ ownstmt     ::= ("reserve" ownarg | "fill" ownarg | "cancel" | "start") ";"
               | "reorder" shape "to" shape ";"
               | "save" ownarg ";" | "take" name ";"
               | "call" "contract"? name "(" (ownarg ("," ownarg)*)? ")" ";"
-              | "borrow" name "(" (ownarg ("," ownarg)*)? ")" ("into" name)? ";"
+              | "borrow" (("first" | "second") ".")* name "(" (ownarg ("," ownarg)*)? ")"
+                ("into" name | "then" "word" name ownblock "else" ownblock)? ";"
               | "word" name "=" count ";"
               | "if" ownarg "==" "0" ownblock "else" ownblock
               | "scratch" ownblock "else" ownblock

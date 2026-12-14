@@ -152,6 +152,10 @@ mutual
       | ⟨.word "into", _⟩ :: rest =>
         let (dest, rest) ← parseName rest "a local word name"
         return (.borrowInto path fn args dest, ← expect (.symbol ';') rest)
+      | ⟨.word "then", _⟩ :: rest =>
+        let (dest, rest) ← parseName (← expect (.word "word") rest) "a local word name"
+        let (stmt, rest) ← alternatives (.borrowThen path fn args dest) rest
+        return (stmt, ← expect (.symbol ';') rest)
       | _ =>
         let stmt := path.foldr (fun side body => OwnStmt.focus side [body]) (.borrow fn args)
         return (stmt, ← expect (.symbol ';') rest)

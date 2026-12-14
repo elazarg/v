@@ -123,7 +123,7 @@ prove {
 }
 ```
 
-A plain `borrow` discards a returned word. The unconditional `into` form requires a value on every exit and is unavailable here. To use the value inside an array helper, [`try call`](Resources.md#word-results-and-early-exits) binds it on success and propagates refusal. To handle refusal inside an owning function, match the loan. The [caller](../examples/library/ingest.v) removes a pending packet ID only on `ok`.
+A plain `borrow` discards a returned word. The unconditional `into` form requires a value on every exit and is unavailable here. To use the value inside an array helper, [`try call`](Resources.md#word-results-and-early-exits) binds it on success and propagates refusal. To keep the word inside an owning function, use [`then word`](#using-a-word-only-on-success). To handle just the exit, match the loan. The [caller](../examples/library/ingest.v) removes a pending packet ID only on `ok`.
 
 ```v
 own fn submitReading(array, array, word sample) returns (array, array) {
@@ -134,6 +134,37 @@ own fn submitReading(array, array, word sample) returns (array, array) {
   }
 }
 ```
+
+### Using a word only on success
+
+The [journal index](../examples/library/journal-index.vlib) appends a record to the first array and uses the returned check word to update the second. The helper computes the additive inverse of the new sum modulo 2³². A correct answer can be zero.
+
+```v
+borrow first.appendRecord(item) then word check {
+  second { commit(check); }
+  match second {
+    ok { wrap JournalUpdate.Indexed; }
+    short { wrap JournalUpdate.Unindexed; }
+  }
+} else {
+  wrap JournalUpdate.Full;
+};
+```
+
+The helper runs once. The loan ends and the caller regains both arrays before either block. Only the success block sees `check`. Both blocks return `JournalUpdate`. A short index keeps the appended record and reports `Unindexed`. A refused append produces `Full` with both original arrays.
+
+```sh
+lake exe v explore examples/library/journal-index.v --cells 5,6
+```
+
+| Cells | Log | Check word | Call grant | Spent | Returned |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 5 | `[4294967289]` | 7 | 29 | 14 | 15 |
+| 6 | `[4294967289, 7]` | 0 | 39 | 39 | 0 |
+
+Each projection costs one step. As with a bare growing loan followed by `match`, selecting the exit costs one step. Binding the word costs one additional step on success and uses the existing frame. There is no word on refusal or after the join. A fixed helper also accepts this spelling. V checks both arms for scope and ownership, then uses only the success arm and charges the same as `into`.
+
+The [tests](../tests/loan_completion.py) exercise both outcomes through nested products. They also check a case where an append occupies the last free cell. A following mandatory `save` then fails preflight. The refusal block could run with no free space at all. A progress promise must cover the successful resize as well as refusal.
 
 The [array loan](../V/LinearArrayLoan.lean) uses the same entry grant and execution as a direct pool call. The owner pays a dispatch step and one step per word operand to invoke the helper. The outer owning function also pays its own dispatch. An explicit step budget applies even when the array has a spare slot. The checker uses the general work bound on both exits of a growing helper. Actual work and refunds follow the selected path.
 

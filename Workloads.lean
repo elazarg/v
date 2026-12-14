@@ -164,6 +164,9 @@ private partial def ownStmt (s : OwnStmt) : List String :=
     | .borrow _ args => args.flatMap ownArg
     | .borrowInto path _ args _ =>
       (if path.isEmpty then [] else ["focused word loan"]) ++ args.flatMap ownArg
+    | .borrowThen path _ args _ yes no =>
+      (if path.isEmpty then [] else ["focused word loan"]) ++
+        args.flatMap ownArg ++ yes.flatMap ownStmt ++ no.flatMap ownStmt
 
 private partial def poolOp (op : Op) : List String :=
   let features := match op with

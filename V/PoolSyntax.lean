@@ -179,6 +179,8 @@ inductive OwnStmt where
   | call (mode : CallMode) (fn : String) (args : List OwnArg)
   | borrow (fn : String) (args : List OwnArg)
   | borrowInto (path : List Bool) (fn : String) (args : List OwnArg) (dest : String)
+  | borrowThen (path : List Bool) (fn : String) (args : List OwnArg) (dest : String)
+      (yes no : List OwnStmt)
   | reorder (source target : OwnShape)
   deriving Repr, Inhabited
 
@@ -195,6 +197,7 @@ inductive OwnReference where
 def OwnStmt.references : OwnStmt → List OwnReference
   | .call mode name _ => [.owner mode name]
   | .borrow name _ | .borrowInto _ name _ _ => [.array name]
+  | .borrowThen _ name _ _ yes no => .array name :: (yes.flatMap references ++ no.flatMap references)
   | .wrap name _ => [.typeName name]
   | .ifZero _ yes no | .scratch yes no => yes.flatMap references ++ no.flatMap references
   | .focus _ body => body.flatMap references
