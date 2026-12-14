@@ -3,19 +3,21 @@ import V.LinearScopeProgress
 import V.LinearStreamLoan
 import V.LinearCommit
 
-namespace V.Linear.Code.Responsive
+namespace V.Linear.Code
 open Owned
 
 variable {k j : Nat}
 
-theorem borrowFocusedInto {a dest : Port} (path : List Bool)
+theorem Ready.borrowFocusedInto {a dest : Port} (path : List Bool)
     (helper : Borrow.Tail j false true) (operands : Vector (Operand k) j) (cost : Time k)
     (covers : ∀ n env, helper.quote n (operands.map (Operand.read env)) ≤ cost.eval n env)
     {body : Body (k+1) a dest} {code : Body k a dest}
-    (hb : body.Responsive)
+    {req : Form (k+1)} (hb : body.Ready req)
     (ok : Code.borrowFocusedInto path helper operands cost covers body = .ok code) :
-    code.Responsive :=
-  borrowFocusedInto_responsive path helper operands cost covers (fun _ => bindWord hb) ok
+    code.Ready (req.pass (prices wordLimit)) :=
+  borrowFocusedInto_responsive path helper operands cost covers (fun _ => Ready.bindWord hb) ok
+
+namespace Responsive
 
 theorem borrowStream (f : Borrow.StreamFn)
     (cert : Borrow.Stream.Admission f.decl f.plan f.limit f.markers f.emits f.depth f.run)
@@ -43,4 +45,5 @@ theorem borrowCommit (f : Borrow.StreamFn)
   have pass := allow _ (Nat.le_of_eq need.symm)
   exact Eq.trans (by simp only [Code.borrowCommit]; erw [pass]; rfl) run
 
-end V.Linear.Code.Responsive
+end Responsive
+end V.Linear.Code

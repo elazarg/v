@@ -141,44 +141,64 @@ private theorem fixedLoan_responsive :
 theorem Responsive.borrowFixed : (Code.borrowFixed p args price sound).Responsive :=
   (fixedLoan_responsive p args price sound).discard
 
+/-- Framing a sibling and charging a projection both preserve zero growth. -/
 private theorem focusLoan_responsive {loan : WithResult k .array .array (Borrow.Result true)}
-    (h : loan.Responsive) (path : List Bool) {a : Port}
+    (h : loan.Responsive) (growth : ∀ edge ∈ loan.flow.edges, edge.2.growth = .const 0)
+    (path : List Bool) {a : Port}
     {f : WithResult k a a (Borrow.Result true)} (ok : focusLoan loan path a = .ok f) :
-    f.Responsive := by
+    f.Responsive ∧ (∀ edge ∈ f.flow.edges, edge.2.growth = .const 0) := by
   induction path generalizing a with
   | nil =>
     cases a <;> simp [focusLoan] at ok
-    exact ok ▸ h
+    exact ok ▸ And.intro h growth
   | cons side path ih =>
     cases side <;> cases a <;> simp only [focusLoan] at ok <;> try contradiction
     · rename_i x y
       cases sub : focusLoan loan path x <;> simp [sub, bind, Except.bind, pure, Except.pure] at ok
-      exact ok ▸ (ih sub).first.step
+      subst f
+      refine ⟨(ih sub).1.first.step, fun edge mem => ?_⟩
+      obtain ⟨_, inner, rfl⟩ := List.mem_map.mp mem
+      obtain ⟨src, srcMem, rfl⟩ := List.mem_map.mp inner
+      exact (ih sub).2 src srcMem
     · rename_i x y
       cases sub : focusLoan loan path y <;> simp [sub, bind, Except.bind, pure, Except.pure] at ok
-      exact ok ▸ (ih sub).second.step
+      subst f
+      refine ⟨(ih sub).1.second.step, fun edge mem => ?_⟩
+      obtain ⟨_, inner, rfl⟩ := List.mem_map.mp mem
+      obtain ⟨src, srcMem, rfl⟩ := List.mem_map.mp inner
+      exact (ih sub).2 src srcMem
 
-/-- After restoring the owner's shape the continuation sees the same word
-    for every gate admitting the combined request. -/
+/-- A fixed loan cannot increase the owner's footprint, so the continuation
+    keeps its full storage allowance. It sees the same word for every gate
+    admitting the combined request. -/
 theorem borrowFocusedInto_responsive {a dest : Port} (path : List Bool)
     (helper : Borrow.Tail j false true) (operands : Vector (Operand k) j) (cost : Time k)
     (covers : ∀ n env, helper.quote n (operands.map (Operand.read env)) ≤ cost.eval n env)
     {body : Body (k+1) a dest} {code : Body k a dest}
-    (hb : ∀ w, (bindWord (fun _ _ => w) wordLimit (fun ys _ => withinLimit w ys) 1 body).Responsive)
+    {req : Form k}
+    (hb : ∀ w, (bindWord (fun _ _ => w) wordLimit (fun ys _ => withinLimit w ys) 1 body).Ready req)
     (ok : borrowFocusedInto path helper operands cost covers body = .ok code) :
-    code.Responsive := by
+    code.Ready req := by
   unfold borrowFocusedInto at ok
   cases focus : focusLoan (fixedLoan helper operands cost covers) path a with
   | error msg => simp [focus, bind, Except.bind] at ok
   | ok loan =>
     simp [focus, bind, Except.bind, pure, Except.pure] at ok
     subst code
-    intro env x s
-    obtain ⟨w, u, hu⟩ := focusLoan_responsive
-      (fixedLoan_responsive helper operands cost covers) path focus env x s
+    intro env x s enough
+    obtain ⟨responsive, growth⟩ := focusLoan_responsive
+      (fixedLoan_responsive helper operands cost covers)
+      (by simp [fixedLoan, loanFlow, Flow.one]) path focus
+    obtain ⟨w, u, hu⟩ := responsive env x s
+    have fits : cells u.val.out ≤ cells x := by
+      obtain ⟨p, e, mem, _, ⟨_, _, _, bound, _⟩, _⟩ := u.property
+      have zero : e.growth = .const 0 := growth (p,e) mem
+      simpa only [zero, Form.eval_const, Nat.add_zero] using bound
+    have space : req.eval (cells u.val.out - 1) env ≤ cells x + s - cells u.val.out :=
+      Nat.le_trans (req.mono env (Nat.sub_le_sub_right fits 1)) (by omega)
     cases w with
     | word w =>
-      obtain ⟨v, hv⟩ := hb w env u.val.out (cells x + s - cells u.val.out)
+      obtain ⟨v, hv⟩ := hb w env u.val.out _ space
       refine ⟨⟨u.val.seq v.val, u.property.seq v.property⟩, fun check allow => ?_⟩
       change ∀ n, n ≤ u.val.credit.request v.val.need → check n = .ok () at allow
       obtain ⟨before, after⟩ := u.val.credit.split_gate allow

@@ -30,9 +30,9 @@ def save (op : Operand k) : Body k a (.pair .cell a) :=
 
 /- The continuation can spend the released cell immediately. Subtract
    only from constant terms, keeping every bound nonnegative. -/
-private def reuse (f : Form k) : Form k := { f with base := f.base - 1 }
+def reuse (f : Form k) : Form k := { f with base := f.base - 1 }
 
-private theorem reuse_bound (f : Form k) (c : Nat) (xs : Vector Word k) :
+theorem reuse_bound (f : Form k) (c : Nat) (xs : Vector Word k) :
     f.eval c xs ≤ 1 + (reuse f).eval c xs := by
   simp only [Form.eval, reuse, Form.dot]
   omega

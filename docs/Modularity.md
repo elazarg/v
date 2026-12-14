@@ -92,7 +92,7 @@ Suppose a caller records an audit marker, tries to append a sample to a differen
 
 **Yes, for the typed compositions below, provided both implementations can make progress.** A bound on successful receipts alone leaves a hole. A body that always reports an internal error satisfies that bound vacuously. The [negative control](../Workloads/ReportCheck.lean) copies the entire caller flow onto such a body and proves that the replacement fails the stronger criterion.
 
-1. [`Code.Responsive`](../V/LinearResponsive.lean) says that for fixed inputs and available space there is a covered receipt. Any credit check admitting every request up to the receipt's need produces that receipt. Each implementation can have its own receipt. A normal `full` return qualifies, even with zero free cells.
+1. [`Code.Responsive`](../V/Linear.lean) says that for fixed inputs and available space there is a covered receipt. Any credit check admitting every request up to the receipt's need produces that receipt. Each implementation can have its own receipt. A normal `full` return qualifies, even with zero free cells.
 2. [`Code.Portable`](../V/LinearComposition.lean) requires equal flows and progress on both sides. `Portable.link` establishes it at a contract call from two responsive providers accepted by the same interface with the same typed ports. The relation composes through argument substitution, charges, calls, sequencing, branches, operations on either owner and paired execution. The [choice of paired or sequential analysis](../V/LinearTogether.lean) depends only on the flows.
 3. [`Portable.funded`](../V/LinearAdmission.lean) specializes the original estimate to the arguments and input tags. Funding that grant at that depth suffices for both bodies. The replacement receipt satisfies the original flow and estimate. `Portable.certified` also lets the caller supply a grant from an active checked clause and retain all the bounds in that clause.
 
@@ -102,17 +102,19 @@ The sequencing proof accounts for resources at the point of reuse. For consecuti
 
 ### What the compiler proves
 
-The [ownership checker](../V/LinearChecker.lean) builds a [typed body with a progress proof](../V/LinearElaboration.lean) at each step. [`Function.funded`](../V/LinearAdmission.lean) applies to the actual compiled owning function. When `mayRequireSpace` is false, supplying the inferred grant and frame reservation guarantees a covered receipt at **every** free-space allowance. The compiler carries this proof through both linked and contract calls.
+The [ownership checker](../V/LinearChecker.lean) builds a [typed body with a progress proof](../V/LinearElaboration.lean) at each step. [`Code.Ready`](../V/Linear.lean) gives a sufficient number of free pool cells at entry, expressed in terms of the input footprint and word arguments. [`Function.fundedWithSpace`](../V/LinearAdmission.lean) and [`State.funded_call`](../V/Pool.lean) guarantee a covered receipt when the pool supplies that space, the inferred grant including dispatch, any argument read costs and the estimated frames. A charged refusal counts as progress.
 
-One operation can fail even when every credit request is admitted. [`save`](../V/LinearSaved.lean) needs one free cell and has no refusal exit. The [negative proof](../Workloads/Linear.lean) runs it on an empty buffer with zero free cells and an open gate. If any branch or callee uses `save`, `v check` adds the following line to the owning function's summary.
+For example, `v check examples/library/segmented-delta.v` reports this line under `startSegmentedDelta`.
 
 ```text
-  progress may require free cells (save)
+  progress sufficient free cells 2
 ```
 
-This warning is conservative. For instance, [advancing a traversal](../examples/library/word-walk.vlib) first consumes the old cell and then saves its replacement. Its peak is zero extra cells on successful executions. The general progress proof does not yet track the released cell. The usual resource checks and concrete pool preflight still apply.
+Opening saves two words. Advancing [the encoder](../examples/library/segmented-delta.vlib) takes both old words before saving the new ones. Finishing only takes them. The last two operations have no progress line. Their inferred allowance is zero, so [`Function.funded`](../V/LinearAdmission.lean) applies at **every** free-space allowance. The [storage rules](ResourceFlow.md#free-cells-needed-for-progress) also cover nested calls, local bindings, loans and pairs.
 
-[Two providers](../tests/saved_words.py) publish identical numeric budgets. One returns immediately, the other saves and consumes a word. Only the latter fails with no free cells. The warning reaches the contract caller even though the inferred prices agree. To substitute under the stronger progress theorem, check both providers for progress as well as conformance to the numeric contract.
+The allowance is sufficient and can be conservative. The pool still checks the concrete execution. The [negative proof](../Workloads/Linear.lean) demonstrates that an open credit gate alone cannot execute `save` in a full pool. A different branch can succeed below the printed allowance.
+
+**Substitution.** The checker carries the selected provider's progress proof through linked and contract calls. The public numeric ceilings alone do not establish progress. [Two providers](../tests/saved_words.py) publish identical ceilings. One returns immediately, the other saves and consumes a word. Only the latter fails in a full pool. For equal flows, [`Ready.substitute`](../V/LinearAdmission.lean) proves that funding the same estimate and the larger of the two evaluated storage allowances suffices for either implementation. A client using a smaller allowance must check the replacement's requirement separately.
 
 ### Evidence from audited reports
 

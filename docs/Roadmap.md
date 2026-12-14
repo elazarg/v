@@ -32,10 +32,11 @@
 | 15. Follow one fallible operation through its callers | Complete for a growing array | Exercise early success, refusal, retry and cleanup through a direct pool call, a borrowed helper and an owning wrapper. Compare exits, surviving owners, charges and refunds under linked and contract calls. Explain each unsupported combination. |
 | 16. Test an unfamiliar composition | Complete | The audited reports client passed 18/18 cases with each provider on its first submission. |
 | 17. Prove that funding survives provider substitution | Complete for typed compositions | Reuse a caller certificate through nested calls, branches and products. Establish progress at the pool gate and exercise the proof on the trial client. |
-| 18. Carry progress proofs through elaboration | Complete for arbitrary free space without mandatory saves | The checker proves progress on the actual bodies and flags direct and transitive saves. The report test consumes the compiled providers and their proofs. |
+| 18. Carry progress proofs through elaboration | Complete for arbitrary free space without mandatory saves | The checker introduced progress proofs on actual bodies and a conservative test for direct and transitive saves. The report test consumes the compiled providers and their proofs. |
 | 18a. Publish a property of an opaque owner | Complete for projected amounts | Prove that ordering and cancelling an opaque ticket preserves the requested room across both contract calls. Exercise a second resource source and product permutation. |
 | 18b. Test an unseen library with two authors | Complete | Both [stock transfer libraries](../trials/09-stock/REPORT.md) passed all 25 schedules. A separate client checks all three calls through their public resource contracts. |
-| 19. Compose mandatory storage requirements | Next | Prove that taking a cell can fund its replacement. Cover both resumable libraries, distinguish opening from resuming, and reject a second save without funding. Keep charged refusal available to fallible operations. |
+| 19. Compose mandatory storage requirements | Complete for sufficient entry allowances | Taking a cell funds its replacement. Both resumable libraries can advance at zero free cells. A second unfunded save fails. Fallible operations retain charged refusal. |
+| 20. Preserve a storage guarantee across providers | Next | Let a caller rely on one published free-cell allowance. Check each provider against it. Exercise a nested client with different implementations and reject a replacement that needs more space despite matching every existing numeric ceiling. |
 
 Advance by demonstrated capability. If an experiment exposes a more basic obstruction, record the failing case and change the next milestone explicitly. Replays of known tasks remain development evidence.
 
@@ -121,7 +122,7 @@ The [composition proof](Modularity.md#composing-a-funded-caller) separates progr
 
 ## Milestone 18 results
 
-[Elaboration](Modularity.md#what-the-compiler-proves) now carries progress evidence for the code it returns. At that milestone the [workload audit](../Workloads.lean) counted 52 of 56 owning library functions with a proof for every free-space allowance. The four exceptions open or advance [word walks](../examples/library/word-walk.vlib) and [segmented delta encoders](../examples/library/segmented-delta.vlib). Each opening genuinely needs cells. Each advance releases enough cells to save its new state. These are the positive and negative examples for the next proof.
+[Elaboration](Modularity.md#what-the-compiler-proves) now carries progress evidence for the code it returns. At that milestone the [workload audit](../Workloads.lean) counted 52 of 56 owning library functions with a proof for every free-space allowance. The four exceptions open or advance [word walks](../examples/library/word-walk.vlib) and [segmented delta encoders](../examples/library/segmented-delta.vlib). Each opening genuinely needs cells. Each advance releases enough cells to save its new state. These became the positive and negative examples for milestone 19.
 
 The [readiness study](../experimental/continuations/README.md) supplied a general theorem and a [pool retry regression](Modularity.md#why-the-rest-of-the-pool-needs-checking). The [economy replay](../experimental/economy/README.md) now distinguishes a linked debit from a published refund guarantee. Existing clauses can express the guarantee. Keep settlement policies isolated and use these concrete obstructions before starting another study.
 
@@ -131,7 +132,13 @@ The LAS ticket experiment exposed an interface that could be satisfied by reserv
 
 ## Milestone 18b results
 
-The [stock trial](../trials/09-stock/REPORT.md) exercised opaque pairs, reordering, projected loans and refusal with zero free cells. Both authors independently chose almost the same representation and algorithm. Neither needed a named measure or an allocation. The [control](../trials/09-stock/modular.json) shows that even identical work and a correct exit tag can hide a wrong update. Keep functional checks independent of the resource proof. This trial leaves the storage question in milestone 19 open.
+The [stock trial](../trials/09-stock/REPORT.md) exercised opaque pairs, reordering, projected loans and refusal with zero free cells. Both authors independently chose almost the same representation and algorithm. Neither needed a named measure or an allocation. The [control](../trials/09-stock/modular.json) shows that even identical work and a correct exit tag can hide a wrong update. Keep functional checks independent of the resource proof. Neither library needed mandatory storage.
+
+## Milestone 19 results
+
+[The compiler](Modularity.md#what-the-compiler-proves) infers a sufficient free-cell allowance for every owning function. The [workload audit](../Workloads.lean) found 58 of 60 library functions can respond even in a full pool. Opening a word walk needs one free cell and opening a segmented delta encoder needs two. Both advances now have zero allowances. The [private telemetry replay](../trials/06-telemetry/private/README.md) also proves zero for tick while preserving observations across all 238 prefixes.
+
+[Tests](../tests/saved_words.py) exercise repeated saves, branch choices, growth before a save and a scratch scope where zero free cells works, one fails and two suffice. [The proof](ResourceFlow.md#free-cells-needed-for-progress) gives a sufficient threshold. The pool keeps checking individual runs below it. Two implementations with identical public ceilings can have different thresholds. Today the checker obtains progress evidence from each selected implementation, even on a contract call. Milestone 20 should remove that dependency from the client proof.
 
 ## Generalization
 

@@ -16,7 +16,7 @@ Use [`call contract`](docs/Modularity.md) to check a caller against a provider's
 
 [Composing a funded caller](docs/Modularity.md#composing-a-funded-caller) explains when Lean proves that the caller's original budget still suffices after replacing a provider. The [audited reports client](trials/08-reports/attempt/client.vlib) exercises the rule through nested calls on two arrays. Either provider can refuse an allocation and charge for the attempt.
 
-The [compiler's progress proof](docs/Modularity.md#what-the-compiler-proves) covers owning calls even at zero free cells when they have no mandatory storage request. `v check` flags direct and nested uses of `save`. The [pool retry example](docs/Modularity.md#why-the-rest-of-the-pool-needs-checking) shows why a provider change can still affect later calls. Studies of [future requests and computational economy](experimental/README.md) run separately.
+For each owning function, [the compiler proves](docs/Modularity.md#what-the-compiler-proves) how many free cells suffice to make progress with the advertised grant and frames. `v check` prints nonzero allowances. Starting a segmented delta encoder needs two cells. Advancing it reuses those cells even in a full pool. The [pool retry example](docs/Modularity.md#why-the-rest-of-the-pool-needs-checking) shows why a provider change can still affect later calls. Studies of [future requests and computational economy](experimental/README.md) run separately.
 
 ## Build and test
 

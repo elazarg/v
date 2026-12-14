@@ -25,34 +25,53 @@ def runChecked (f : Code k A B) (xs : Vector Word k) (x : A) (s : Nat)
 
 /-- Obtain a covered receipt before choosing the gate. This implication
     would be false for arbitrary Code, which may fail without any gate. -/
-theorem Responsive.funded (h : f.Responsive) (xs : Vector Word k) (x : A) (s : Nat) :
+theorem Ready.funded {req : Form k} (h : f.Ready req) (xs : Vector Word k) (x : A) (s : Nat)
+    (space : req.eval (cells x - 1) xs ≤ s) :
     ∃ r, ∀ check : Nat → Nat → Except String Unit,
       (∀ n, n ≤ r.val.need → check n (f.estimate xs x).depth = .ok ()) →
       f.runChecked xs x s check = .ok r := by
-  obtain ⟨u, hu⟩ := h xs x s
+  obtain ⟨u, hu⟩ := h xs x s space
   refine ⟨⟨u.val, u.property, estimated u.property⟩, ?_⟩
   intro check openGate
   simp only [runChecked, hu (fun n => check n (f.estimate xs x).depth) openGate]
   rfl
+
+theorem Responsive.funded (h : f.Responsive) (xs : Vector Word k) (x : A) (s : Nat) :
+    ∃ r, ∀ check : Nat → Nat → Except String Unit,
+      (∀ n, n ≤ r.val.need → check n (f.estimate xs x).depth = .ok ()) →
+      f.runChecked xs x s check = .ok r := by
+  exact (Ready.ofResponsive h).funded xs x s (by simp)
 
 theorem Portable.estimate (h : Portable f g) (xs : Vector Word k) (x : A) :
     f.estimate xs x = g.estimate xs x := by simp only [Code.estimate, h.same]
 
 /-- Admission for either implementation using just the first one's
     specialized grant and depth. The two receipts can differ throughout. -/
+theorem Ready.substitute {r t : Form k} (left : f.Ready r) (right : g.Ready t)
+    (same : f.flow = g.flow) (xs : Vector Word k) (x : A) (s : Nat)
+    (room : max (r.eval (cells x - 1) xs) (t.eval (cells x - 1) xs) ≤ s)
+    (check : Nat → Nat → Except String Unit)
+    (openGate : ∀ n, n ≤ (f.estimate xs x).grant.eval (cells x - 1) xs →
+      check n (f.estimate xs x).depth = .ok ()) :
+    ∃ u v, f.runChecked xs x s check = .ok u ∧ g.runChecked xs x s check = .ok v ∧
+      f.flow.Covers xs v.val ∧ (f.estimate xs x).Covers xs v.val := by
+  obtain ⟨u, hu⟩ := left.funded xs x s (Nat.max_le.mp room).1
+  obtain ⟨v, hv⟩ := right.funded xs x s (Nat.max_le.mp room).2
+  have eq : f.estimate xs x = g.estimate xs x := by simp only [Code.estimate, same]
+  have also := openGate
+  rw [eq] at also
+  exact ⟨u, v, hu check fun n le => openGate n (Nat.le_trans le u.property.2.1),
+    hv check fun n le => also n (Nat.le_trans le v.property.2.1),
+    same.symm ▸ v.property.1, (eq).symm ▸ v.property.2⟩
+
 theorem Portable.funded (h : Portable f g) (xs : Vector Word k) (x : A) (s : Nat)
     (check : Nat → Nat → Except String Unit)
     (openGate : ∀ n, n ≤ (f.estimate xs x).grant.eval (cells x - 1) xs →
       check n (f.estimate xs x).depth = .ok ()) :
     ∃ u v, f.runChecked xs x s check = .ok u ∧ g.runChecked xs x s check = .ok v ∧
       f.flow.Covers xs v.val ∧ (f.estimate xs x).Covers xs v.val := by
-  obtain ⟨u, hu⟩ := h.left.funded xs x s
-  obtain ⟨v, hv⟩ := h.right.funded xs x s
-  have also := openGate
-  rw [h.estimate xs x] at also
-  exact ⟨u, v, hu check fun n le => openGate n (Nat.le_trans le u.property.2.1),
-    hv check fun n le => also n (Nat.le_trans le v.property.2.1),
-    h.same.symm ▸ v.property.1, (h.estimate xs x).symm ▸ v.property.2⟩
+  exact (Ready.ofResponsive h.left).substitute (.ofResponsive h.right) h.same xs x s
+    (by simp) check openGate
 
 /-- Reuse a checked client clause verbatim after substitution. The
     advertised grant can replace the inferred grant. Depth still uses
@@ -80,6 +99,18 @@ theorem dispatch_responsive (f : Function) (ok : f.mayRequireSpace = false) :
     (f.body.charge 1).Responsive :=
   (f.responsive ok).charge 1
 
+/-- Free cells are sufficient for all mandatory saves. Fallible
+    allocations may still return a charged refusal. -/
+theorem fundedWithSpace (f : Function)
+    (xs : Vector Word f.decl.params.length) (x : f.input.El) (space : Nat)
+    (enough : f.requiredSpace.eval (Owned.cells x - 1) xs ≤ space)
+    (check : Nat → Nat → Except String Unit)
+    (openGate : ∀ n, n ≤ ((f.body.charge 1).estimate xs x).grant.eval (Owned.cells x - 1) xs →
+      check n ((f.body.charge 1).estimate xs x).depth = .ok ()) :
+    ∃ r, (f.body.charge 1).runChecked xs x space check = .ok r := by
+  obtain ⟨r, run⟩ := (f.ready.charge 1).funded xs x space enough
+  exact ⟨r, run check fun n le => openGate n (Nat.le_trans le r.property.2.1)⟩
+
 /-- Admission of a compiled owning function at its inferred price. This
     quantifies over all free-space allowances, including zero. -/
 theorem funded (f : Function) (ok : f.mayRequireSpace = false)
@@ -88,7 +119,8 @@ theorem funded (f : Function) (ok : f.mayRequireSpace = false)
     (openGate : ∀ n, n ≤ ((f.body.charge 1).estimate xs x).grant.eval (Owned.cells x - 1) xs →
       check n ((f.body.charge 1).estimate xs x).depth = .ok ()) :
     ∃ r, (f.body.charge 1).runChecked xs x space check = .ok r := by
-  obtain ⟨r, run⟩ := (f.dispatch_responsive ok).funded xs x space
-  exact ⟨r, run check fun n le => openGate n (Nat.le_trans le r.property.2.1)⟩
+  apply f.fundedWithSpace xs x space _ check openGate
+  have zero : f.requiredSpace.dominated (.const 0) = true := by simpa [mayRequireSpace] using ok
+  exact Nat.le_trans (Form.eval_le_of_dominated zero _ _) (by simp)
 
 end V.Linear.Function

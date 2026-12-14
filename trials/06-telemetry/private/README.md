@@ -22,10 +22,10 @@ The public `prove` clauses check these limits, including dispatch. Extra cells h
 
 V also checks that each load and store uses an initialized position. The source bounds the number and location of those accesses. The position probe reads no samples, `readAndMark` has one load of the unread position, and its two guarded stores target that position and its predecessor. Open and close contain no array accesses.
 
-The [replay](replay.py) uses the original loader and scorer on all 20 sealed endpoints and all 238 associated prefixes including those endpoints. It checks prefix expectations against both reference functions, compares changes across adjacent prefixes, and verifies settlement and original resource limits. `trace-index` records each indexed access by call. The replay checks those events against the expected loads and stores, including same-value stores in longer runs. The space test admits a two-reading session with exactly two cells beyond its array and rejects admission with room for just one private cell. The [measurements](results.json) report the observed ceilings.
+The [replay](replay.py) uses the original loader and scorer on all 20 sealed endpoints and all 238 associated prefixes including those endpoints. It checks prefix expectations against both reference functions, compares changes across adjacent prefixes, and verifies settlement and original resource limits. `trace-index` records each indexed access by call. The replay checks those events against the expected loads and stores, including same-value stores in longer runs. The space test admits a two-reading session with exactly two cells beyond its array and rejects admission with room for just one private cell. The [new report](results-progress.json) retains the [earlier measurements](results.json). Only the progress diagnostics changed. Opening requires two free cells. Tick now has a proof of progress even in a full pool.
 
 Run from the project root after building V.
 
 ```sh
-python3 -B trials/06-telemetry/private/replay.py .lake/build/bin/v | diff -u trials/06-telemetry/private/results.json -
+python3 -B trials/06-telemetry/private/replay.py .lake/build/bin/v | diff -u trials/06-telemetry/private/results-progress.json -
 ```

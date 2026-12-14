@@ -656,18 +656,18 @@ def run : IO Unit := do
     let _ ← cli #["check", lib.toString]
     let (_, .pool p) ← Library.load lib | throw (IO.userError "expected library pool")
     let direct ← get (Borrow.link p)
-    -- Audit the compiler's conservative classification against the source
-    -- call graph. Count each declaration once across importing libraries.
-    let mut mandatory := []
+    -- Only functions that can reach save may need free space. Some
+    -- replace released state and prove progress even when the pool is full.
+    let mut reachesSave := []
     for fn in direct.owners do
       let body := fn.decl.body
       let saves := (body.flatMap ownStmt).contains "V.OwnStmt.save"
       let inherited := (body.flatMap OwnStmt.references).any fun
-        | .owner _ name => mandatory.contains name
+        | .owner _ name => reachesSave.contains name
         | .array _ | .typeName _ => false
-      ensure (fn.mayRequireSpace == (saves || inherited))
+      ensure (!fn.mayRequireSpace || saves || inherited)
         s!"{lib}: incorrect progress classification for '{fn.decl.name}'"
-      if fn.mayRequireSpace then mandatory := fn.decl.name :: mandatory
+      if saves || inherited then reachesSave := fn.decl.name :: reachesSave
       progress := (fn.decl.origin, fn.decl.name, fn.mayRequireSpace) :: progress
     verifyInlineArrays p direct
     if lib.toString == "examples/library/codec.vlib" then verifyCodec p

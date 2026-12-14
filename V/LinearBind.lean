@@ -31,10 +31,10 @@ private theorem Effect.Covers.monoWords {x : A} {s : Nat} {r : Receipt x B s} {e
 def extend (w : Word) (args : Vector Word k) : Vector Word (k+1) :=
   Vector.ofFn (Fin.cases w fun i => args[i.val])
 
-private def prices (cap : Operand k) : Vector (Operand k) (k+1) :=
+def prices (cap : Operand k) : Vector (Operand k) (k+1) :=
   Vector.ofFn (Fin.cases cap Operand.param)
 
-private theorem extend_le {w : Word} {cap : Operand k} (h : w.val ≤ (cap.read xs).val) :
+theorem extend_le {w : Word} {cap : Operand k} (h : w.val ≤ (cap.read xs).val) :
     WordsLE (extend w xs) ((prices cap).map (Operand.read xs)) := by
   intro i
   simp only [extend, prices, Vector.getElem_map, Vector.getElem_ofFn, Fin.eta]

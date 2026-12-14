@@ -57,6 +57,29 @@ The residual is nonnegative. Exact accounting can give back more than a call too
 
 For every returned receipt, `Flow.Covers` requires a witness among the alternatives. For any compatible partial observation of the actual input, that path must produce an observation compatible with the actual output. This justifies both restricting a public price to a tag and [specializing frame admission](../V/LinearTransfer.lean) to the concrete input tree. Private constructor names remain hidden from callers.
 
+## Free cells needed for progress
+
+A peak bounds extra cells used by a successful execution. A [progress allowance](Modularity.md#what-the-compiler-proves) guarantees an execution can return a receipt when its other costs are funded. For example, a reservation can have a large peak and still return a charged refusal in a full pool. A mandatory `save` needs one free cell. Taking a saved word releases one cell before the continuation runs. The checker subtracts up to one from the constant term of the continuation's allowance using the [same rule as for peak and growth](../V/LinearSaved.lean).
+
+For a sequence let `r` and `t` be the two allowances and `g` the first operation's upper bound on surviving growth. [Lean proves](../V/LinearResponsive.lean) the following rule for the actual intermediate owner. All formulas also take the word arguments.
+
+```text
+if t is identically zero    use r
+otherwise                   join(r, g + t.after(g))
+```
+
+Here `t.after(g)` evaluates the second allowance at the initial capacity plus `g`. The coefficientwise join covers both alternatives, sometimes with slack. When the second operation can always respond, the first can consume every remaining cell. Otherwise even a fallible operation may succeed and leave a later save short. Branches join the allowances of both arms. Operations on a pair run in order, leaving the untouched sibling in place. The allowance for one component can safely use the whole pair's footprint.
+
+A [scratch scope](../V/LinearScopeProgress.lean) illustrates why the checker gives a sufficient threshold. In the [regression](../tests/saved_words.py) the success arm saves and takes a temporary word, and the refusal arm does nothing.
+
+| Free pool cells | Outcome |
+| ---: | --- |
+| 0 | The scratch header is refused. The call returns after two steps including dispatch. |
+| 1 | The header fits. The mandatory save fails. |
+| 2 or more | The header and save both fit. The call spends seven steps and releases both cells. |
+
+With zero requirements on both arms the scratch allowance is zero. Otherwise the checker funds the header and success arm, which excludes the refusal path. An allowance below the threshold never causes a blanket rejection.
+
 ## Spare capacity and retention
 
 The same [observation tree](../V/LinearPath.lean) moves both a retention mark and a lower bound on spare slots through a product. They answer different questions. The mark bounds aggregate storage that survives a scope. Spare slots say how many words fit without another allocation on one particular owner.

@@ -53,6 +53,27 @@ def State.preflightCall (s : State p) (need frames : Nat) : Except String Unit :
   let _ ← s.requireSteps need
   let _ ← s.requireFrames frames
 
+private theorem State.preflight_funded (s : State p) {reads grant depth : Nat}
+    (steps : reads + grant ≤ s.free) (frames : depth ≤ p.frames) :
+    ∀ n, n ≤ grant → s.preflightCall (reads + n) depth = .ok () := by
+  intro n le
+  have enough := Nat.le_trans (Nat.add_le_add_left le reads) steps
+  simp only [preflightCall, requireSteps, requireFrames, requireLimit, enough, frames, ↓reduceDIte]
+  rfl
+
+/-- Admission at a compiled function's sufficient storage allowance,
+    with argument reads and the dispatch frame included. -/
+theorem State.funded_call (s : State p) (f : Linear.Function)
+    {pat : Linear.Pattern f.input} (taken : Linear.Pattern.Taken s.store pat)
+    (xs : Vector Word f.decl.params.length) (reads : Nat)
+    (space : f.requiredSpace.eval (Owned.cells taken.value - 1) xs ≤ p.cells - s.store.cells)
+    (steps : reads + ((f.body.charge 1).estimate xs taken.value).grant.eval
+      (Owned.cells taken.value - 1) xs ≤ s.free)
+    (frames : ((f.body.charge 1).estimate xs taken.value).depth ≤ p.frames) :
+    ∃ r, (f.body.charge 1).runChecked xs taken.value (p.cells - s.store.cells)
+      (fun need depth => s.preflightCall (reads + need) depth) = .ok r :=
+  f.fundedWithSpace xs taken.value _ space _ (s.preflight_funded steps frames)
+
 /-- Once input ownership and arguments have been resolved, the same pool
     resources suffice for either body. Word reads are charged outside
     the dispatch. Refusal is a normal receipt, even at zero free cells. -/
@@ -68,10 +89,7 @@ theorem State.portable_call {k : Nat} {a b : Linear.Port} (s : State p)
       g.runChecked xs taken.value space check = .ok v ∧
       f.flow.Covers xs v.val ∧ (f.estimate xs taken.value).Covers xs v.val := by
   apply h.funded
-  intro n le
-  have enough := Nat.le_trans (Nat.add_le_add_left le reads) steps
-  simp only [preflightCall, requireSteps, requireFrames, requireLimit, enough, frames, ↓reduceDIte]
-  rfl
+  exact s.preflight_funded steps frames
 
 /-- A conservative admission check occurs before any dispatched code runs.
     A release from this transaction cannot pay its own up-front charge.

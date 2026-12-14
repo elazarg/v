@@ -39,7 +39,7 @@ replay trials/06-telemetry/contrast.json trials/06-telemetry/contrast.py
 printf 'Telemetry ownership results and prefix observations reproduced.\n'
 replay trials/06-telemetry/development/results.json trials/06-telemetry/development/replay.py
 printf 'Telemetry development layout, prefix results and storage overhead reproduced.\n'
-replay trials/06-telemetry/private/results.json trials/06-telemetry/private/replay.py
+replay trials/06-telemetry/private/results-progress.json trials/06-telemetry/private/replay.py
 printf 'Private telemetry state, access traces and prefix results reproduced.\n'
 replay trials/07-intake/results.json trials/07-intake/score.py
 printf 'Frozen intake attempt reproduced with both providers.\n'

@@ -6,7 +6,7 @@ import V.LinearCount
 import V.LoanPrice
 
 namespace V.Linear
-open V.Linear.Code (Responsive)
+open V.Linear.Code (Responsive Ready)
 
 private def arguments (name : String) (arity : Nat) (args : List α) :
     Except String (Vector α arity) := do
@@ -189,7 +189,7 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Funct
       match h : a with
       | .pair .cell inner =>
         let ⟨dest, code⟩ ← compileBlock arrays ts fs (f.bind name true) inner tail
-        return ⟨dest, h.symm ▸ code.map (Code.takeWord code.code) Responsive.takeWord⟩
+        return ⟨dest, h.symm ▸ code.map (Code.takeWord code.code) Ready.takeWord⟩
       | _ => throw "take requires a leading cell paired with an owner"
     | .word name expr =>
       checkLocalWord f.params name
@@ -197,14 +197,14 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Funct
       let inner := f.bind name (f.uninformative value.cap)
       let ⟨b, code⟩ ← compileBlock arrays ts fs inner a tail
       return ⟨b, code.map (Code.bindRange value.read value.cap value.bound (expr.cost + 1)
-        code.code value.floor value.lower) Responsive.bindRange⟩
+        code.code value.floor value.lower) Ready.bindRange⟩
     | .ifZero arg yes no =>
       let op ← Operand.compile f.params arg
       let ⟨b, l⟩ ← compileBlock arrays ts fs f a yes
       let ⟨c, r⟩ ← compileBlock arrays ts fs f a no
       let ⟨eq⟩ ← expect c b
       let r : Elaborated f.params.length a b := eq ▸ r
-      finish ⟨b, l.combine r (Code.ifZero op l.code r.code) Responsive.ifZero⟩
+      finish ⟨b, l.combine r (Code.ifZero op l.code r.code) Ready.ifZero⟩
     | .scratch block refused =>
       let ⟨b, fallback⟩ ← compileBlock arrays ts fs f a refused
       let ⟨c, code⟩ ← compileBlock arrays ts fs f (.pair .array a) block
@@ -264,7 +264,7 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Funct
       match ok : Code.borrowFocusedInto path p words price sound code.code with
       | .error msg => throw msg
       | .ok result => return ⟨b, code.map result fun h =>
-          Responsive.borrowFocusedInto path p words price sound h ok⟩
+          Ready.borrowFocusedInto path p words price sound h ok⟩
     | .call mode name args => do
       let g ← target fs name
       let ⟨eq⟩ ← expect a g.input
@@ -280,10 +280,10 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Funct
       | .pair x y =>
         if right then
           let ⟨out, code⟩ ← compileBlock arrays ts fs f y block
-          finish ⟨.pair x out, eq.symm ▸ (code.map (Code.second (c := x) code.code) Responsive.second).charge 0⟩
+          finish ⟨.pair x out, eq.symm ▸ (code.map (Code.second (c := x) code.code) Ready.second).charge 0⟩
         else
           let ⟨out, code⟩ ← compileBlock arrays ts fs f x block
-          finish ⟨.pair out y, eq.symm ▸ (code.map (Code.first (c := y) code.code) Responsive.first).charge 0⟩
+          finish ⟨.pair out y, eq.symm ▸ (code.map (Code.first (c := y) code.code) Ready.first).charge 0⟩
       | _ => throw "first and second require a pair of owners"
     | .cases side arms => do
       let ⟨row, prepare⟩ ← prepareMatch ts f.origin f.params.length a side
@@ -358,7 +358,7 @@ private def elaborate (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Function
     if ((body.flow.charge 1).toTag bs).edges.isEmpty then throw "budget requires a reachable exit"
     (CheckedBudget.check f.params (body.flow.charge 1) tag bs caps).mapError
       fun err => s!"on {tag}: {err}"
-  return ⟨f, a, b, body, result.mayRequireSpace, result.responsive, certificates, measures, conditions, budgets⟩
+  return ⟨f, a, b, body, result.requiredSpace, result.ready, certificates, measures, conditions, budgets⟩
 
 def compile (types : List LinearType) (owners : List OwnFn) (arrays : Borrow.Table := {}) :
     Except String (List Function) := do

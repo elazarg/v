@@ -92,12 +92,12 @@ theorem trim (n : Operand k) : (Code.trim n).Responsive := by
 
 end Code.Responsive
 
-theorem Function.export_responsive (f : Function) (ok : f.mayRequireSpace = false) :
-    f.exportBody.Responsive := by
+theorem Function.export_ready (f : Function) :
+    f.exportBody.Ready f.requiredSpace := by
   unfold exportBody
   split
-  · exact f.responsive ok
-  · apply (f.responsive ok).of_run
+  · exact f.ready
+  · apply f.ready.of_run
     intro xs x s gate
     simp only
     cases f.body.run xs x s gate <;> rfl

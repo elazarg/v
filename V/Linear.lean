@@ -111,17 +111,44 @@ structure Code (k : Nat) (A B : Type) [Footprint A] [Footprint B] [Tagged A] [Ta
   run : (args : Vector Word k) → (a : A) → (space : Nat) → (Nat → Except String Unit) →
     Except String {r : Receipt a B space // flow.Covers args r}
 
+/-- Only a continuation with a mandatory request needs growth headroom.
+    Its capacity argument must also cover the possible larger owner. -/
+def Form.thenSpace (first : Form k) (getGrowth : Unit → Form k) (next : Form k) : Form k :=
+  if next.dominated (.const 0) then first
+  else
+    let growth := getGrowth ()
+    first.join (growth.add (next.after growth))
+
+@[simp] theorem Form.thenSpace_zero (first : Form k) (growth : Unit → Form k) :
+    first.thenSpace growth (.const 0) = first := by
+  simp [Form.thenSpace, Form.dominated, Form.const]
+
 namespace Code
 variable {A B C : Type} [Footprint A] [Footprint B] [Footprint C]
   [Tagged A] [Tagged B] [Tagged C] {k : Nat}
 
 /-- The receipt depends on the arguments, owner and available storage.
     Any gate admitting all requests up to its grant produces that receipt. -/
-def Responsive (f : Code k A B) : Prop :=
-  ∀ (xs : Vector Word k) (x : A) (s : Nat),
-    ∃ r : {r : Receipt x B s // f.flow.Covers xs r},
+def RespondsAt (f : Code k A B) (xs : Vector Word k) (x : A) (s : Nat) : Prop :=
+  ∃ r : {r : Receipt x B s // f.flow.Covers xs r},
       ∀ gate : Nat → Except String Unit,
         (∀ n, n ≤ r.val.need → gate n = .ok ()) → f.run xs x s gate = .ok r
+
+def Responsive (f : Code k A B) : Prop :=
+  ∀ xs x s, f.RespondsAt xs x s
+
+/-- A sufficient entry allowance. Smaller pools may still make progress. -/
+def Ready (f : Code k A B) (req : Form k) : Prop :=
+  ∀ xs x s, req.eval (cells x - 1) xs ≤ s → f.RespondsAt xs x s
+
+theorem Ready.ofResponsive {f : Code k A B} (h : f.Responsive) : f.Ready (.const 0) :=
+  fun xs x s _ => h xs x s
+
+theorem Ready.responsive {f : Code k A B} {req : Form k} (h : f.Ready req)
+    (zero : req.dominated (.const 0) = true) : f.Responsive := by
+  intro xs x s
+  apply h
+  exact Nat.le_trans (Form.eval_le_of_dominated zero _ _) (by simp)
 
 def skip : Code k A A :=
   ⟨.one (e := { facts.stable := true }), fun _ a s _ => .ok ⟨Action.skip.run a s,
@@ -194,13 +221,19 @@ structure Function where
   input : Port
   output : Port
   body : Body decl.params.length input output
-  /-- A mandatory storage request can fail before producing a receipt. -/
-  mayRequireSpace : Bool
-  responsive : mayRequireSpace = false → body.Responsive
+  requiredSpace : Form decl.params.length
+  ready : body.Ready requiredSpace
   certificates : List (Certificate (body.flow.charge 1))
   measures : List (MeasureProof (body.flow.charge 1))
   conditions : List (ExitFact (body.flow.charge 1))
   budgets : List (CheckedBudget (body.flow.charge 1))
+
+def Function.mayRequireSpace (f : Function) : Bool :=
+  !f.requiredSpace.dominated (.const 0)
+
+theorem Function.responsive (f : Function) (ok : f.mayRequireSpace = false) :
+    f.body.Responsive :=
+  f.ready.responsive (by simpa [mayRequireSpace] using ok)
 
 /-- A function's public price includes its dispatch. -/
 def Function.flow (f : Function) := f.body.flow.charge 1
@@ -271,7 +304,7 @@ def Function.summary (f : Function) (types : List LinearType := []) : String :=
   let params := f.input.name :: names.map ("word " ++ ·)
   let flow := f.flow
   let head := s!"own {f.decl.name}({String.intercalate ", " params}) returns {f.output.name} {flow.summary.pretty names}"
-  let storage := if f.mayRequireSpace then ["  progress may require free cells (save)"] else []
+  let storage := if f.mayRequireSpace then [s!"  progress sufficient free cells {f.requiredSpace.pretty names}"] else []
   String.intercalate "\n" (head :: publicRows types f.input "from" flow.fromTag names ++
     publicRows types f.output "on" flow.toTag names ++ f.certificates.map (proofRow names) ++
     f.measures.map (·.pretty f.output.name) ++

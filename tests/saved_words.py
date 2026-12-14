@@ -1,7 +1,8 @@
 #!/usr/bin/env -S python3 -B
-"""Check saved words, their cleanup credits, and two resumable library algorithms."""
+"""Check saved words, storage requirements, and two resumable library algorithms."""
 
 import argparse
+from itertools import takewhile
 from pathlib import Path
 import shutil
 import tempfile
@@ -12,6 +13,7 @@ from shortlist import LIBRARY, ROOT, invoke, require
 
 
 WORD_MAX = (1 << 32) - 1
+PROGRESS = '  progress sufficient free cells '
 CORE = """
   own fn stash(array, word value) returns (cell, array) { save value; }
   own fn restore(cell, array) returns array { take value; }
@@ -27,11 +29,29 @@ def fixture(path, declarations, body='', *, steps=500, draw=None, cells=7, frame
     )
 
 
+def owner_summary(summary, name):
+    head = f'own {name}('
+    _, found, tail = ('\n' + summary).partition(f'\n{head}')
+    require(found, summary)
+    row, *details = tail.splitlines()
+    return [head + row, *takewhile(lambda line: line.startswith('  '), details)]
+
+
+def check_requirement(summary, name, cells):
+    expected = [f'{PROGRESS}{cells}'] if cells else []
+    rows = [row for row in owner_summary(summary, name) if row.startswith('  progress ')]
+    require(rows == expected, f'{name}: expected {expected}, got {rows}\n{summary}')
+
+
 def check_examples(cli):
-    for name in ('word-walk', 'segmented-delta'):
+    for name, owner, cells in (('word-walk', 'WordWalk', 1),
+                               ('segmented-delta', 'SegmentedDelta', 2)):
         path = LIBRARY / f'{name}.v'
         summary = invoke(cli, 'check', path)
         require('peak cells=7 slots=0 frames=2' in summary, summary)
+        check_requirement(summary, f'start{owner}', cells)
+        check_requirement(summary, f'advance{owner}', 0)
+        check_requirement(summary, f'finish{owner}', 0)
         trace = invoke(cli, 'trace', path)
         require(trace == path.with_suffix('.out').read_text(),
                 f'{name} trace differed from its saved output\n{trace}')
@@ -57,19 +77,16 @@ own fn paired(array, array) returns (array, array) {
   first {} second { call direct(); }
 }
 """
-    note = '  progress may require free cells (save)'
     summaries = []
     for body in ('', 'save 7; take wordValue;'):
         defs = declarations.replace('BODY', body)
         run = 'array a; let a = call guarded(a, 1); drop a;'
         fixture(path, defs, run, cells=2, frames=3)
         checked = invoke(cli, 'check', path)
-        rows = checked.split('\nown ')
-        require(checked.count(note) == (5 if body else 0), checked)
-        if body:
-            require(all(note in row for row in rows if '(' in row and 'returns' in row), checked)
-        summaries.append(checked[checked.index('own viaContract('):checked.index('own guarded(')]
-                         .replace(note + '\n', ''))
+        for name in ('store', 'direct', 'viaContract', 'guarded', 'paired'):
+            check_requirement(checked, name, 1 if body else 0)
+        summaries.append([row for row in owner_summary(checked, 'viaContract')
+                          if not row.startswith(PROGRESS)])
         fixture(path, defs, run, cells=1, frames=3)
         if body:
             reject(cli, path, 'save requires one free cell')
@@ -79,6 +96,122 @@ own fn paired(array, array) returns (array, array) {
         fixture(path, defs, run.replace('guarded(a, 1)', 'guarded(a, 0)'), cells=1, frames=3)
         invoke(cli, 'check', path)
     require(summaries[0] == summaries[1], summaries)
+
+
+def check_reuse(cli, path):
+    declarations = CORE + """
+      own fn replaceSaved(cell, array) returns (cell, array) {
+        take old; save old;
+      }
+      own fn duplicateSaved(cell, array) returns (cell, (cell, array)) {
+        take old; save old; save old;
+      }
+      own fn releaseBoth(cell, (cell, array)) returns array {
+        take newest; take oldest;
+      }
+      own fn chooseWidth(array, word wide) returns array {
+        if wide == 0 { call roundTrip(); } else {
+          save 17; save 23; take newest; take oldest;
+        }
+      }
+    """
+    setup = 'array data; let (held, data) = call stash(data, 42);'
+    fixture(path, declarations, f"""
+      {setup}
+      let (held, data) = call replaceSaved(held, data);
+      let data = call restore(held, data);
+      drop data;
+    """, cells=2)
+    checked = invoke(cli, 'check', path)
+    for name, cells in (('replaceSaved', 0), ('duplicateSaved', 1),
+                        ('releaseBoth', 0), ('chooseWidth', 2)):
+        check_requirement(checked, name, cells)
+    lines = invoke(cli, 'trace', path).splitlines()
+    receipt(lines, 'call replaceSaved(', need=4, spent=4, returned=0, held=1, cells=2, peak=2)
+    array_drop(lines, 'data', [], 0)
+
+    duplicate = f"""
+      {setup}
+      let (newest, (oldest, data)) = call duplicateSaved(held, data);
+      let data = call releaseBoth(newest, (oldest, data));
+      drop data;
+    """
+    fixture(path, declarations, duplicate, cells=2)
+    reject(cli, path, 'save requires one free cell')
+    fixture(path, declarations, duplicate, cells=3)
+    lines = invoke(cli, 'trace', path).splitlines()
+    receipt(lines, 'call duplicateSaved(', need=7, spent=6, returned=0, held=2, cells=3, peak=3)
+    array_drop(lines, 'data', [], 0)
+
+    choose = 'array data; let data = call chooseWidth(data, {wide}); drop data;'
+    fixture(path, declarations, choose.format(wide=0), cells=2)
+    require('peak cells=2' in invoke(cli, 'check', path), 'narrow arm should fit in two cells')
+    fixture(path, declarations, choose.format(wide=1), cells=2)
+    reject(cli, path, 'save requires one free cell')
+    fixture(path, declarations, choose.format(wide=1), cells=3)
+    require('peak cells=3' in invoke(cli, 'check', path), 'wide arm should fit in three cells')
+
+
+def check_scratch(cli, path):
+    # Reaching the success arm can make an intermediate allowance fail.
+    declarations = """
+      own fn temporary(array) returns array {
+        scratch { second { save 7; take tmp; } } else {}
+      }
+      own fn onMissing(array) returns array {
+        scratch {} else { save 7; take tmp; }
+      }
+    """
+    body = 'array data; let data = call temporary(data); drop data;'
+    for cells, steps in ((1, 2), (3, 7)):
+        fixture(path, declarations, body, cells=cells)
+        checked = invoke(cli, 'check', path)
+        check_requirement(checked, 'temporary', 2)
+        check_requirement(checked, 'onMissing', 1)
+        lines = invoke(cli, 'trace', path).splitlines()
+        receipt(lines, 'call temporary(', need=steps, spent=steps, returned=0,
+                held=0, cells=1, peak=cells)
+        array_drop(lines, 'data', [], 0)
+    fixture(path, declarations, body, cells=2)
+    reject(cli, path, 'save requires one free cell')
+    fallback = body.replace('temporary', 'onMissing')
+    fixture(path, declarations, fallback, cells=1)
+    reject(cli, path, 'save requires one free cell')
+    fixture(path, declarations, fallback, cells=2)
+    array_drop(invoke(cli, 'trace', path).splitlines(), 'data', [], 0)
+
+
+def check_reservation_growth(cli, path):
+    declarations = CORE + """
+      own fn retry(array, word width) returns array {
+        reserve width;
+        match { ready { fill 99; } refused {} }
+      }
+      own fn reserveThenSave(array, word width) returns (cell, array) {
+        call retry(width);
+        save 7;
+      }
+    """
+    fixture(path, declarations, 'array data; let data = call retry(data, 1); drop data;', cells=1)
+    checked = invoke(cli, 'check', path)
+    check_requirement(checked, 'retry', 0)
+    check_requirement(checked, 'reserveThenSave', 'capacity + width + 1')
+    lines = invoke(cli, 'trace', path).splitlines()
+    receipt(lines, 'call retry(', need=4, spent=4, returned=0, held=0, cells=1, peak=1)
+    array_drop(lines, 'data', [], 0)
+
+    # The reservation can take the last free cell before the mandatory save.
+    body = """
+      array data;
+      let (held, data) = call reserveThenSave(data, 1);
+      let data = call restore(held, data);
+      drop data;
+    """
+    fixture(path, declarations, body, cells=2)
+    reject(cli, path, 'save requires one free cell')
+    fixture(path, declarations, body, cells=3)
+    lines = invoke(cli, 'trace', path).splitlines()
+    array_drop(lines, 'data', [99], 1)
 
 
 def check_receipts(cli, path):
@@ -92,6 +225,9 @@ def check_receipts(cli, path):
     require('restore((cell, array)) returns array grant at_most 1 '
             'extra_cells at_most 0 frames 1' in checked, checked)
     require('peak cells=2 slots=0 frames=1' in checked, checked)
+    check_requirement(checked, 'stash', 1)
+    check_requirement(checked, 'restore', 0)
+    check_requirement(checked, 'roundTrip', 1)
     lines = invoke(cli, 'trace', path).splitlines()
     receipt(lines, 'call stash(', need=4, spent=3, returned=0, held=1, cells=2, peak=2)
     receipt(lines, 'call restore(', need=1, spent=2, returned=0, held=0, cells=1, peak=2)
@@ -285,6 +421,9 @@ def main():
             shutil.copy(LIBRARY / f'{library}.vlib', folder)
         path = folder / 'saved-words.v'
         check_progress(cli, path)
+        check_reuse(cli, path)
+        check_scratch(cli, path)
+        check_reservation_growth(cli, path)
         check_receipts(cli, path)
         check_reorder(cli, path)
         check_prefixes(cli, path)
