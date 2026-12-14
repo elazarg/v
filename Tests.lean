@@ -11,6 +11,7 @@ import Workloads.Descent
 import Workloads.Ascent
 import Workloads.Heap
 import Workloads.Spare
+import Workloads.ReportCheck
 
 open V
 
@@ -2054,5 +2055,6 @@ def main : IO Unit := do
   Workloads.Ascent.run
   Workloads.Heap.run
   Workloads.Spare.run
+  Workloads.ReportCheck.run
   IO.print (← IO.Process.run {cmd := "bash", args := #["tests/cli.sh"]})
   IO.println "All V tests passed."

@@ -74,6 +74,26 @@ For each exit the checker first selects its grant, peak and frame caps. It start
 * `Interface.substitute` proves equality of the call flows for any two implementations accepted by the same interface with the same typed ports and argument substitution. This includes the path transformations used by later proofs.
 * `Interface.run_link` preserves the chosen implementation's receipt or failure under the same runtime gate. A pool can still require more frame capacity when the modular estimate is larger.
 
-The proof is local to a call. A mixed caller's summary lists its direct contract and linked dependencies. Follow helper calls to audit transitive dependencies. The ordinary linked analysis remains available by removing the modifier. Neither mode proves equality of returned data across providers. Allocation policy, ordering and data semantics require separate specifications or tests. The compiler still loads provider source to check conformance. There is no separately compiled interface file, and the substitution theorem fixes the Lean port types.
+A mixed caller's summary lists its direct contract and linked dependencies. Follow helper calls to audit transitive dependencies. The ordinary linked analysis remains available by removing the modifier. Neither mode proves equality of returned data across providers. Allocation policy, ordering and data semantics require separate specifications or tests. The compiler still loads provider source to check conformance. There is no separately compiled interface file, and the substitution theorem fixes the Lean port types.
 
 [Two negative controls](../trials/07-intake/CONTROL.md) and [the intake comparison](../trials/07-intake/development/README.md#checking-the-provider-boundary) show why the distinction matters. The [regression suite](../tests/modular.py) checks invalid contracts as well as successful substitutions.
+
+## Composing a funded caller
+
+Suppose a caller records an audit marker, tries to append a sample to a different array, and records a loss if the append fails. A replacement provider can take a different branch. Can the caller still use its original grant and frame reservation?
+
+**Yes, for the typed compositions below, provided both implementations can make progress.** A bound on successful receipts alone leaves a hole. A body that always reports an internal error satisfies that bound vacuously. The [negative control](../Workloads/ReportCheck.lean) copies the entire caller flow onto such a body and proves that the replacement fails the stronger criterion.
+
+1. [`Code.Responsive`](../V/LinearResponsive.lean) says that for fixed inputs and available space there is a covered receipt. Any credit check admitting every request up to the receipt's need produces that receipt. Each implementation can have its own receipt. A normal `full` return qualifies, even with zero free cells.
+2. [`Code.Portable`](../V/LinearComposition.lean) requires equal flows and progress on both sides. `Portable.link` establishes it at a contract call from two responsive providers accepted by the same interface with the same typed ports. The relation composes through argument substitution, charges, calls, sequencing, branches, operations on either owner and paired execution. The [choice of paired or sequential analysis](../V/LinearTogether.lean) depends only on the flows.
+3. [`Portable.funded`](../V/LinearAdmission.lean) specializes the original estimate to the arguments and input tags. Funding that grant at that depth suffices for both bodies. The replacement receipt satisfies the original flow and estimate. `Portable.certified` also lets the caller supply a grant from an active checked clause and retain all the bounds in that clause.
+
+The sequencing proof accounts for resources at the point of reuse. For consecutive receipts `u` and `v`, the initial request is `u.need + max(0, v.need − u.give)`. Only immediate returns can pay the next request. The second operation sees the original free space plus the input footprint less the footprint returned by the first. Each proof follows its own intermediate owners and branches.
+
+[`State.portable_call`](../V/Pool.lean) applies this to the pool's credit and frame checks. Once the pool has resolved the inputs, include word reads in the funding and dispatch in the body price. The theorem reaches the receipt returned by [the actual execution path](../V/LinearTransfer.lean). Binding the result to names and funding the rest of a pool schedule remain separate obligations. A grant for one exit alone cannot force that exit.
+
+### Evidence from audited reports
+
+The [typed report client](../Workloads/Report.lean) proves substitution at all three call sites for arbitrary responsive providers meeting one interface. The [growing array loan](../V/LinearComposition.lean) has a progress proof for any checked growing array program. The [test](../Workloads/ReportCheck.lean) builds two such adapters from the [trial providers](../trials/08-reports/REPORT.md), checks their declared clauses and compares each typed client with its compiled V counterpart. Two providers, nine pairs of array layouts, three argument vectors and seven free-space budgets give 378 comparisons of data, capacities, receipt accounting and estimates.
+
+The proof starts with typed operations. The compiler does not yet produce a progress proof for every source program. The comparisons test the translation on these inputs. General source elaboration, substitution across different port representations and functional equivalence remain open.

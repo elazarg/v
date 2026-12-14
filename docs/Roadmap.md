@@ -2,7 +2,7 @@
 
 **Goal.** A library author can publish a checked resource contract once. An unfamiliar client can use it without reading the implementation, and a compiler can choose a cheaper implementation while preserving its promises. Keep routine reasoning automatic. Spend annotations on the invariants that determine whether the algorithm fits.
 
-**Current priority.** Make [interactions between features](Interactions.md) predictable. For every supported combination, specify what moves, which exit occurs, what work is charged and which evidence a caller can rely on. Exercise these rules in libraries. Document why a combination is restricted and keep speculative mechanisms in `experimental/`.
+**Current priority.** Prove that [resource contracts compose](Modularity.md#composing-a-funded-caller) and connect those proofs to [the operations authors write](Interactions.md). For every supported combination, specify what moves, which exit occurs, what work is charged and which evidence a caller can rely on. Exercise these rules in libraries. Document why a combination is restricted and keep speculative mechanisms in `experimental/`.
 
 **Precision is best effort.** An upper bound must be sound. It can be loose. Improve inference when a practical client exposes an obstruction. A tighter estimate by itself is insufficient reason for a new construct or a special case.
 
@@ -30,7 +30,9 @@
 | 12. Bound the visits of a conditional scan | Complete for mutable element scans | The loop enforces its visit limit in either direction. The five-ticket grant is independent of prefix size, and a second library certifies two passes using the same rule. |
 | 14. Make scope and call structure consistent | Complete for array words and pool calls | Compare local words and grouped fields across scans, guards, helper calls and returns. Check alias rules on skipped branches and allow mixed library declarations. |
 | 15. Follow one fallible operation through its callers | Complete for a growing array | Exercise early success, refusal, retry and cleanup through a direct pool call, a borrowed helper and an owning wrapper. Compare exits, surviving owners, charges and refunds under linked and contract calls. Explain each unsupported combination. |
-| 16. Test an unfamiliar composition | Next | Give an independent author the public interfaces and interaction rules. Score the first implementation on outcomes, ownership, resource safety and dependencies on private knowledge. Record slack separately. |
+| 16. Test an unfamiliar composition | Complete | The audited reports client passed 18/18 cases with each provider on its first submission. |
+| 17. Prove that funding survives provider substitution | Complete for typed compositions | Reuse a caller certificate through nested calls, branches and products. Establish progress at the pool gate and exercise the proof on the trial client. |
+| 18. Carry progress proofs through elaboration | Next | Have the compiler return evidence for the actual typed bodies it builds. Start with the report client and its providers. Check that an executor that can fail independently of the gate cannot acquire this evidence. |
 
 Advance by demonstrated capability. If an experiment exposes a more basic obstruction, record the failing case and change the next milestone explicitly. Replays of known tasks remain development evidence.
 
@@ -107,6 +109,12 @@ Checked word bounds cross private initialization, entry guards, forwarding calls
 The [ingestion comparison](Interactions.md#following-a-refusal-across-calls) exposed a missing operation. An owning function could borrow a fixed helper and a preallocated stream, but could not borrow a single array for a fallible append. Both fallible loans now share [one rule](../V/FallibleLoan.lean) for the two exits, unchanged refusal, peak storage and immediate versus deferred refunds. They differ in the payload they return and the bounds their implementations can justify.
 
 [Five scenarios](../tests/ingest.py) pass through all four call paths. Linked and contract traces match even where a tighter grant is provable only with linked evidence. [Boundary checks](../tests/loan_shapes.py) reject underfunded calls before recovery and cover the first allocation from zero capacity. A growing loan can discard a scalar. Binding that scalar in the success arm of an owning match remains open because it has no value on refusal.
+
+## Milestones 16 and 17 results
+
+In [audited reports](../trials/08-reports/REPORT.md), a fresh implementer used only the public interface to update two arrays under a shared space limit. The two providers differ by one local copy. The caller's estimates agreed while actual work differed by two, four or six steps. A misplaced import in an optional smoke test prompted a [documentation change](Interactions.md#words-and-declarations).
+
+The [composition proof](Modularity.md#composing-a-funded-caller) separates progress from bounds on successful runs. It covers the typed operations behind the trial and the pool's admission checks. The compiler and typed model agreed in 378 comparisons. The next milestone should remove the need to reconstruct the typed example by hand. Keep the distinction between a charged refusal and an execution error throughout elaboration.
 
 ## Generalization
 

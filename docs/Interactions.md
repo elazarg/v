@@ -47,7 +47,7 @@ For example, `let (a, b) = call exchange(a, b);` can reuse both names because tr
 
 ## Words and declarations
 
-Put imports first. A pool or library can then interleave types, owning functions, array functions and stream contracts. Pool operations follow the declarations. Define dependencies first within each family. Array helpers are checked before owning bodies, so an owning function can borrow a helper written on either side of it. This ordering keeps the call graph acyclic.
+Put `use` imports at the top of a library file. In a pool program put them **inside** the pool block, before its declarations. A pool or library can then interleave types, owning functions, array functions and stream contracts. Pool operations follow the declarations. Define dependencies first within each family. Array helpers are checked before owning bodies, so an owning function can borrow a helper written on either side of it. This ordering keeps the call graph acyclic.
 
 Array word parameters are private copies. A `let` or a `state` field adds a mutable word to the frame, initialized in declaration order. Grouping words under a name adds no allocation. A scan item, search variable or index cursor cannot hide an array, a word or a group of fields. A visit limit may read a field such as `scan.count`. Changing it inside the loop affects subsequent reads of that word and leaves the current scan's endpoint fixed.
 
@@ -77,3 +77,5 @@ An ordinary `return` succeeds, preserving writes so far. A failed `try reserve` 
 A call must be funded before entry. A more precise estimate can admit additional callers. It does not change the operation's charge once admitted under the same execution rules. For example, testing a parameter or its initialized copy can yield different reservations. Both versions of an ordinary emitting stream pay once for initialization on refusal and twice on successful planning and writing. [Tests](../tests/word_scope.py) compare charges, exits and contents separately from reservations.
 
 Inside an owning function, `call` can use facts about the linked provider. [`call contract`](Modularity.md) limits the proof to advertised guarantees. Exchanging providers may change actual work, returned data and the path a closed pool takes. A promise about available space on one owner belongs to that owner. An aggregate cell count cannot establish it. See [resource flow](ResourceFlow.md), [funding](Funding.md) and [ownership](Ownership.md).
+
+For [compositions with a progress proof](Modularity.md#composing-a-funded-caller), the original caller's grant and frame estimate suffice after replacing a provider. A funded call can return `full` and charge for the attempt. Its caller must still handle that exit.

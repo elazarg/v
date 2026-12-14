@@ -1,0 +1,73 @@
+import V.LinearComposition
+
+namespace V.Linear.Code
+open Owned
+
+variable {k : Nat} {A B : Type} [Footprint A] [Footprint B] [Tagged A] [Tagged B]
+  {f g : Code k A B}
+
+/-- The pool knows all word arguments and input tags before entering
+    the function. Preflight reserves this depth even on a short path. -/
+def estimate (f : Code k A B) (xs : Vector Word k) (x : A) : Effect k :=
+  ((f.flow.concrete xs).fromInput (tags x)).summary
+
+private theorem estimated {xs : Vector Word k} {x : A} {s : Nat} {r : Receipt x B s}
+    (covered : f.flow.Covers xs r) : (f.estimate xs x).Covers xs r :=
+  (covered.concrete.fromInput (Tags.refl _)).summary
+
+/-- Execute the dispatch-inclusive code with the pool's actual gate.
+    Keep both proofs, so callers can reuse exit-specific guarantees. -/
+def runChecked (f : Code k A B) (xs : Vector Word k) (x : A) (s : Nat)
+    (check : Nat → Nat → Except String Unit) :
+    Except String {r : Receipt x B s // f.flow.Covers xs r ∧ (f.estimate xs x).Covers xs r} := do
+  let ⟨r, h⟩ ← f.run xs x s (fun need => check need (f.estimate xs x).depth)
+  return ⟨r, h, estimated h⟩
+
+/-- Obtain a covered receipt before choosing the gate. This implication
+    would be false for arbitrary Code, which may fail without any gate. -/
+theorem Responsive.funded (h : f.Responsive) (xs : Vector Word k) (x : A) (s : Nat) :
+    ∃ r, ∀ check : Nat → Nat → Except String Unit,
+      (∀ n, n ≤ r.val.need → check n (f.estimate xs x).depth = .ok ()) →
+      f.runChecked xs x s check = .ok r := by
+  obtain ⟨u, hu⟩ := h xs x s
+  refine ⟨⟨u.val, u.property, estimated u.property⟩, ?_⟩
+  intro check openGate
+  simp only [runChecked, hu (fun n => check n (f.estimate xs x).depth) openGate]
+  rfl
+
+theorem Portable.estimate (h : Portable f g) (xs : Vector Word k) (x : A) :
+    f.estimate xs x = g.estimate xs x := by simp only [Code.estimate, h.same]
+
+/-- Admission for either implementation using just the first one's
+    specialized grant and depth. The two receipts can differ throughout. -/
+theorem Portable.funded (h : Portable f g) (xs : Vector Word k) (x : A) (s : Nat)
+    (check : Nat → Nat → Except String Unit)
+    (openGate : ∀ n, n ≤ (f.estimate xs x).grant.eval (cells x - 1) xs →
+      check n (f.estimate xs x).depth = .ok ()) :
+    ∃ u v, f.runChecked xs x s check = .ok u ∧ g.runChecked xs x s check = .ok v ∧
+      f.flow.Covers xs v.val ∧ (f.estimate xs x).Covers xs v.val := by
+  obtain ⟨u, hu⟩ := h.left.funded xs x s
+  obtain ⟨v, hv⟩ := h.right.funded xs x s
+  have also := openGate
+  rw [h.estimate xs x] at also
+  exact ⟨u, v, hu check fun n le => openGate n (Nat.le_trans le u.property.2.1),
+    hv check fun n le => also n (Nat.le_trans le v.property.2.1),
+    h.same.symm ▸ v.property.1, (h.estimate xs x).symm ▸ v.property.2⟩
+
+/-- Reuse a checked client clause verbatim after substitution. The
+    advertised grant can replace the inferred grant. Depth still uses
+    the same input-specialized frame reservation as the pool. -/
+theorem Portable.certified (h : Portable f g) (cert : Certificate f.flow)
+    (xs : Vector Word k) (x : A) (s : Nat) (active : cert.guard.active xs)
+    {grant : Time k} (published : grant ∈ cert.grant)
+    (check : Nat → Nat → Except String Unit)
+    (openGate : ∀ n, n ≤ grant.eval (cells x - 1) xs →
+      check n (f.estimate xs x).depth = .ok ()) :
+    ∃ v, g.runChecked xs x s check = .ok v ∧ cert.toCaps.Holds xs v.val := by
+  obtain ⟨v, hv⟩ := h.right.funded xs x s
+  have covered : f.flow.Covers xs v.val := h.same.symm ▸ v.property.1
+  have bounds := cert.sound covered active
+  rw [h.estimate xs x] at openGate
+  exact ⟨v, hv check fun n le => openGate n (Nat.le_trans le (bounds.grant grant published)), bounds⟩
+
+end V.Linear.Code

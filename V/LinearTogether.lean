@@ -59,14 +59,17 @@ private def noLarger (candidate prior : Upper k) : Bool :=
 
 /-- A collapsed estimate can lose a maximum or a tight refund. Only use
     the split price when its terms are dominated by the sequential price. -/
+private def preferPaired (candidate previous : Flow k) : Bool :=
+  let old := previous.summary
+  let new := candidate.summary
+  noLarger new.grant old.grant && noLarger new.peak old.peak &&
+      ((Upper.single new.debit).check old.debit).isSome &&
+      ((Upper.single (.ofForm new.growth)).check (.ofForm old.growth)).isSome
+
 def together (f : Body k a c) (g : Body k b d) : Body k (.pair a b) (.pair c d) :=
   let previous := (first (c := b) f).seq (second (c := c) g)
   let candidate := paired f g
-  let old := previous.flow.summary
-  let new := candidate.flow.summary
-  if noLarger new.grant old.grant && noLarger new.peak old.peak &&
-      ((Upper.single new.debit).check old.debit).isSome &&
-      ((Upper.single (.ofForm new.growth)).check (.ofForm old.growth)).isSome then candidate
+  if preferPaired candidate.flow previous.flow then candidate
   else previous
 
 /-- Exchange the roles of the two components during elaboration. -/

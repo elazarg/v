@@ -1,3 +1,4 @@
+import V.LinearAdmission
 import V.TransferCore
 import V.OwnerPattern
 import V.LinearChecker
@@ -32,19 +33,6 @@ def replaceOwners {s : Store} {input output : Port} {source : Pattern input}
            change next.cells + (Owned.cells t.value + r.peak - Owned.cells r.out) = _
            have := r.fits; omega⟩
 
-/-- The current input can rule out deep calls before entry, even if the
-    function also accepts costlier variants. The receipt must fit this
-    narrower price. The gate checks each prefix against the pool balance. -/
-private def runOwner (f : Linear.Function) (words : Vector Word f.decl.params.length)
-    (x : f.input.El) (space : Nat) (preflight : Nat → Nat → Except String Unit) :
-    Except String {r : Owned.Receipt x f.output.El space //
-      ((f.forWords words).fromInput (tags x)).summary.Covers words r} := do
-  let depth := ((f.forWords words).fromInput (tags x)).summary.depth
-  let ⟨r, covered⟩ ← (f.body.charge 1).run words x space (fun need => preflight need depth)
-  have raw : f.flow.Covers words r := covered
-  have selected : (f.forWords words).Covers words r := raw.concrete
-  return ⟨r, (selected.fromInput (Tags.refl _)).summary⟩
-
 def bindOwner (fs : List Linear.Function) (s : Store) (space : Nat)
     (dest : OwnShape) (fn : String) (source : OwnShape) (args : List Nat)
     (preflight : Nat → Nat → Except String Unit) : Except String (Transfer s) := do
@@ -54,7 +42,7 @@ def bindOwner (fs : List Linear.Function) (s : Store) (space : Nat)
   let t ← inputs.take s
   if f.decl.traceIndex then
     dbg_trace "call {fn}"
-  let ⟨r, _⟩ ← runOwner f words t.value space preflight
+  let ⟨r, _⟩ ← (f.body.charge 1).runChecked words t.value space preflight
   let ⟨next, installed⟩ ← outputs.put t.rest r.out
   let message := fun _ : Unit =>
     let params := String.intercalate ", " (source.pretty :: args.map toString)
