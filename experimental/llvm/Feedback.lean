@@ -162,7 +162,7 @@ private def report (path : String) (f : ArrayFn) (cap : Nat)
     ("source", row original before), ("optimized", row replacement after)]
 
 def run (path : String) (out : System.FilePath) (candidate : Option String) : IO Unit := do
-  let ⟨[], none, [], [], [f]⟩ ← IO.ofExcept (parseModuleSource (← IO.FS.readFile path))
+  let ⟨[], none, [], [], [f], []⟩ ← IO.ofExcept (parseModuleSource (← IO.FS.readFile path))
     | throw (IO.userError "expected a single function without imports or exports")
   let [arg] := f.params | throw (IO.userError "expected one word argument")
   let some (.lit cap) := f.budget | throw (IO.userError "expected a constant steps at_most")

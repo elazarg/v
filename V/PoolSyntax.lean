@@ -1,4 +1,5 @@
 import V.Syntax
+import V.Buffer
 
 namespace V
 
@@ -33,6 +34,16 @@ def Cmp.test : Cmp → Nat → Nat → Bool
   | .gt => (· > ·)
   | .ge => (· ≥ ·)
 
+/-- Closed, fixed-price word computation. A caller supplies the argument
+    values once, independently of the number of parameter occurrences. -/
+structure WordCode where
+  params : List String
+  cost : Nat
+  read : Vector Word params.length → Word
+
+instance : Repr WordCode where
+  reprPrec c _ := s!"word function ({c.params.length} arguments, {c.cost} steps)"
+
 inductive Expr where
   | lit (k : Nat)
   | var (name : String)
@@ -41,14 +52,30 @@ inductive Expr where
   | select (condition yes no : Expr)
   | length (path : String)
   | min (left right : Expr)
+  | invoke (name : String) (args : List Expr) (code : Option WordCode)
   deriving Repr, Inhabited
 
+mutual
 /-- A word operation costs one tick in addition to its operands.
     Selection evaluates and charges both alternatives. -/
 def Expr.cost : Expr → Nat
   | .lit _ | .var _ | .length _ => 1
   | .bin _ l r | .compare _ l r | .min l r => l.cost + r.cost + 1
   | .select c y n => c.cost + y.cost + n.cost + 1
+  | .invoke _ args code => Expr.argsCost args + (code.map WordCode.cost).getD 0
+
+def Expr.argsCost : List Expr → Nat
+  | [] => 0
+  | arg :: args => arg.cost + Expr.argsCost args
+end
+
+structure WordFn where
+  name : String
+  params : List String
+  budget : Option Nat
+  body : Expr
+  source : SourceLocation := {}
+  deriving Repr, Inhabited
 
 inductive IndexExpr where
   | lit (n : Nat)
@@ -374,6 +401,8 @@ structure Pool where
   types : List LinearType := []
   owners : List OwnFn := []
   sites : List OpSite := []
+  words : List WordFn := []
+  wordPrices : List (String × WordCode) := []
   deriving Repr, Inhabited
 
 end V

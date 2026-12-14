@@ -1,6 +1,7 @@
 import V.Parser.Register
 import V.Parser.Terminal
 import V.Parser.Pool
+import V.WordLink
 
 namespace V
 open Parser
@@ -11,6 +12,8 @@ private partial def parseTopLevel (tokens : List Token) (reversed : List Decl) :
   | ⟨.word "use", line⟩ :: _ =>
     throw s!"line {line}: put 'use' inside the pool before declarations, or at the top of a .vlib file"
   | ⟨.word "fn", line⟩ :: _ :: ⟨.symbol '(', _⟩ :: ⟨.word "mut", _⟩ :: _
+  | ⟨.word "fn", line⟩ :: _ :: ⟨.symbol '(', _⟩ :: ⟨.word "word", _⟩ :: _
+  | ⟨.word "fn", line⟩ :: _ :: ⟨.symbol '(', _⟩ :: ⟨.symbol ')', _⟩ :: _
   | ⟨.word "own", line⟩ :: ⟨.word "fn", _⟩ :: _
   | ⟨.word "contract", line⟩ :: ⟨.word "fn", _⟩ :: _
   | ⟨.word "linear", line⟩ :: _ | ⟨.word "exits", line⟩ :: _ =>
@@ -34,7 +37,10 @@ private partial def parseTopLevel (tokens : List Token) (reversed : List Decl) :
 /-- Parse functions and an optional pool or terminal. -/
 def parseFile (src : String) : Except String (List Decl × Driver) := do
   let tokens ← tokenize src.toList 1 []
-  parseTopLevel tokens []
+  let (decls, driver) ← parseTopLevel tokens []
+  if let .pool p := driver then
+    if p.imports.isEmpty then return (decls, .pool (← WordEnv.bindPool {} p))
+  return (decls, driver)
 
 /-- Parse a function-only or pool file. -/
 def parseSource (src : String) : Except String (List Decl × Option Pool) := do
@@ -68,13 +74,13 @@ def parseModuleSource (src : String) : Except String Preamble := do
 /-- Inspect all declarations, including private definitions. Linking
     uses parseModuleSource to retain the export list. -/
 def parseModule (src : String) :
-    Except String (List String × List LinearType × List OwnFn × List ArrayFn) := do
+    Except String (List String × List LinearType × List OwnFn × List ArrayFn × List WordFn) := do
   let m ← parseModuleSource src
-  return (m.imports, m.types, m.owners, m.functions)
+  return (m.imports, m.types, m.owners, m.functions, m.words)
 
 /-- Parse a library's imports and array functions without a pool wrapper. -/
 def parseLibrary (src : String) : Except String (List String × List ArrayFn) := do
-  let (imports, [], [], functions) ← parseModule src
+  let (imports, [], [], functions, []) ← parseModule src
     | throw "expected only array functions"
   return (imports, functions)
 

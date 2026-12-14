@@ -1,10 +1,10 @@
 # V 0.1 language reference
 
-The checked library language consists of array functions, owning functions and finite pool programs. A library can edit arrays, return owners and unfinished work, and publish bounds a client can use at a call. The bounds measure steps, live cells and call depth on V's abstract machine. A resource contract leaves the meaning of the returned data to the library. Document and test data semantics such as ordering, rollback and which records are kept.
+The checked library language consists of word functions, array functions, owning functions and finite pool programs. A library can edit arrays, return owners and unfinished work, and publish bounds a client can use at a call. The bounds measure steps, live cells and call depth on V's abstract machine. A resource contract leaves the meaning of the returned data to the library. Document and test data semantics such as ordering, rollback and which records are kept.
 
 ## Files and checking
 
-A `.vlib` file contains imports, an optional export list and library declarations. A pool in a `.v` file puts those same imports and declarations inside `pool steps K cells C slots S frames F { ... }`, before any operations. The library declarations are `fn`, `contract fn`, `own fn`, `linear` and `exits`. Use `use "path.vlib";` with a path relative to the importing file. Imports bring public names into scope without qualification. The loader resolves a canonical file once, rejects import cycles and checks each library against its own imports.
+A `.vlib` file contains imports, an optional export list and library declarations. A pool in a `.v` file puts those same imports and declarations inside `pool steps K cells C slots S frames F { ... }`, before any operations. The library declarations are `fn` for words or arrays, `contract fn`, `own fn`, `linear` and `exits`. Use `use "path.vlib";` with a path relative to the importing file. Imports bring public names into scope without qualification. The loader resolves a canonical file once, rejects import cycles and checks each library against its own imports.
 
 ```v
 use "booking.vlib";
@@ -18,7 +18,7 @@ The [preparation library](../examples/library/prepare.vlib) can call `order` fro
 - Export every named type used in an exported signature or constructor payload, including types nested in products. This rule also applies to opaque types because replacement currently checks their complete type graph. Exporting a `linear` type keeps its cases private.
 - The checker verifies private definitions too. An independent direct import of the provider still makes its public declarations available. See [module boundaries](Modularity.md#choosing-a-boundary-when-a-representation-changes).
 
-Types, array helpers (including stream contracts) and owning functions each resolve dependencies in declaration order. The linker processes types and array helpers before owning bodies, so an owning function can borrow a helper declared below it. Array functions cannot call owning functions. The call graph is acyclic. Names begin with a letter or underscore and can then include digits. Numbers are decimal and `//` starts a line comment.
+Types, word functions, array helpers (including stream contracts) and owning functions each resolve dependencies in declaration order. The linker processes types and array helpers before owning bodies, so an owning function can borrow a helper declared below it. Array functions cannot call owning functions. The call graph is acyclic. Names begin with a letter or underscore and can then include digits. Numbers are decimal and `//` starts a line comment.
 
 | Stage | What it checks |
 | --- | --- |
@@ -41,6 +41,29 @@ Use `v check library.vlib` to see inferred prices and verified promises. Use `v 
 [Scalar expressions](Ownership.md#scalar-expressions) support `+`, `-`, `*`, `/`, `%`, unsigned comparisons, `min` and `select`. An owning local uses the current frame and needs no array loan or pool cell. A pool binding occupies one cell. Passing a pool expression directly needs no temporary cell.
 
 Length counts initialized words. Capacity includes unused slots, which cannot be read. An array uses one header cell plus its capacity. A full array may need room for a whole replacement block while the old block is still live. Removing initialized words leaves capacity allocated.
+
+## Word functions
+
+A library can give arithmetic a name and a checked price. This complete program uses one word cell, no array and no call frame.
+
+```v
+pool steps 9 cells 1 slots 0 frames 0 {
+  fn double(word x) returns word steps at_most 4 {
+    return x + x;
+  }
+
+  draw 9;
+  word result = double(20 + 1);
+  drop result;
+}
+```
+
+The argument costs three steps. The body reads `x` twice, adds once and returns once. Binding and dropping the result cost one each. The total is nine. Passing an argument evaluates it once even if the function ignores it. All arguments must fit a word. In an owning function, bound an exact count before passing it, for example `double(min(len(self), 100))`.
+
+- Declare zero or more `word` parameters, a `returns word` result and either `steps infer` or `steps at_most K` for a natural literal `K`. The body is a single return expression. It can use its parameters and earlier or imported word functions. The names `min`, `select` and `len` are reserved for built-ins in this position.
+- Use `f(expr)` anywhere a library or pool accepts a word expression. An argument in a pool call still needs the `word` marker. Resource formulas, natural cursor addresses and register programs have separate expression grammars.
+- Word calls always inline with a private binding for each argument. The price is the sum of argument costs and the checked body cost, including its return. A loose cap validates the definition. Callers pay its inferred price. There is no extra dispatch tick, frame or pool allocation. An owning caller currently knows only the full word range of the result.
+- The [temperature example](../examples/library/temperature-offset.vlib) uses one helper in an array scan, an owning edit and a [pool](../examples/library/temperature-offset.v). Run `v price examples/library/temperature-offset.vlib offsetTemperature auto 4 0` to check its body price and additional frames.
 
 ## Array functions
 

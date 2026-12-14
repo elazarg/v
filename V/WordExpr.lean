@@ -42,7 +42,9 @@ structure ScalarContext (C W : Type) where
   binary : Bin → W → W → C
   compare : Cmp → W → W → C
   select : W → W → W → C
+  invoke : (code : WordCode) → Vector W code.params.length → C
 
+mutual
 /-- Only minima and positive literal quotients can consume counts
     directly. Check word operands eagerly, even in an unselected arm. -/
 def Expr.scalar (ctx : ScalarContext C W) : Expr → Except String C
@@ -68,5 +70,20 @@ def Expr.scalar (ctx : ScalarContext C W) : Expr → Except String C
     let yes ← ctx.asWord (← a.scalar ctx)
     let no ← ctx.asWord (← b.scalar ctx)
     return ctx.select test yes no
+  | .invoke name args code => do
+    let some code := code | throw s!"unlinked word function '{name}'"
+    let values ← Expr.scalarArgs ctx args
+    if h : values.length = code.params.length then
+      return ctx.invoke code ⟨values.toArray, by simpa using h⟩
+    throw s!"wrong number of arguments for word function '{name}'"
+termination_by structural e => e
+
+def Expr.scalarArgs (ctx : ScalarContext C W) : List Expr → Except String (List W)
+  | [] => return []
+  | arg :: args => do
+    let value ← ctx.asWord (← arg.scalar ctx)
+    return value :: (← Expr.scalarArgs ctx args)
+termination_by structural args => args
+end
 
 end V

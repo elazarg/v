@@ -45,6 +45,11 @@ mutual
     let source ← readParsed path parseModuleSource
     let (loaded, imports) ← loadImports path (path :: active) loaded source.imports
     let scope ← checked path (imports.extend loaded.surfaces.size source)
+    -- Bind in the defining scope. A later import cannot capture a private
+    -- word call or retroactively supply a missing helper.
+    let functions ← checked path (source.functions.mapM scope.words.bindArray)
+    let owners ← checked path (source.owners.mapM scope.words.bindOwner)
+    let source := { source with functions, owners }
     let surface ← checked path (scope.surface source.exports)
     return (⟨loaded.surfaces.insert path surface, ⟨path, source, scope⟩ :: loaded.units⟩, surface)
 
@@ -85,7 +90,7 @@ private def Loaded.linkPool (loaded : Loaded) (root : Scope) (pool : Pool) (decl
 def loadWithOrigins (path : FilePath) : IO (List Decl × Driver × List (FilePath × String)) := do
   if path.extension == some "vlib" then
     let (loaded, root) ← loadLibrary (← IO.FS.realPath path) [] {}
-    return loaded.linkPool root { steps := 0, cells := 0, slots := 0, frames := 0, body := [] }
+    return loaded.linkPool root { steps := 0, cells := 0, slots := 0, frames := 0, body := [], wordPrices := root.words.prices }
   let (decls, driver) ← readParsed path parseFile
   let .pool pool := driver | return (decls, driver, [])
   let pool := { pool with
@@ -94,6 +99,7 @@ def loadWithOrigins (path : FilePath) : IO (List Decl × Driver × List (FilePat
   if pool.imports.isEmpty then return (decls, .pool pool, [])
   let canonical ← IO.FS.realPath path
   let (loaded, root) ← loadImports canonical [] {} pool.imports
+  let pool ← checked path (root.words.bindPool pool)
   return loaded.linkPool root pool decls
 
 /-- Parse a program and resolve each library once in dependency order. -/

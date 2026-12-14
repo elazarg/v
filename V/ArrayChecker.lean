@@ -524,7 +524,11 @@ private def linkUsing (inlineCalls : Bool) (p : Pool) (rule : Option LoopRule)
   for f in p.owners do
     if p.functions.any (·.name == f.name) then
       throw (f.source.addContext s!"duplicate function '{f.name}'")
-  let mut previous : Table := { types := p.types, dispatch := if inlineCalls then 0 else 1 }
+  unless p.words.isEmpty do throw "unresolved word functions, load the source file first"
+  for (name, _) in p.wordPrices do
+    if p.functions.any (·.name == name) || p.owners.any (·.name == name) then
+      throw s!"duplicate function '{name}'"
+  let mut previous : Table := { types := p.types, words := p.wordPrices, dispatch := if inlineCalls then 0 else 1 }
   for f in p.functions do
     let body := if inlineCalls then { f with budget := none } else f
     let context := fun (msg : String) => f.source.addContext s!"in {f.name}: {msg}"

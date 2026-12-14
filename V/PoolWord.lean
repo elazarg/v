@@ -26,6 +26,7 @@ private def poolContext (s : Store) : ScalarContext Nat Word where
   binary op x y := (op.evalWord x y).val
   compare op x y := (op.evalWord x y).val
   select c x y := (Word.select c x y).val
+  invoke code args := (code.read args).val
 
 def Expr.evalPool (s : Store) (expr : Expr) : Except String Nat :=
   expr.scalar (poolContext s)
@@ -95,14 +96,19 @@ def assignWord (s : Store) (name : String) (expr : Expr) : Except String (Transf
 
 /-- Immediate equality is the original exact count test. A computed
     condition evaluates a word and tests it for nonzero. -/
+def conditionCost : Expr → Nat
+  | .compare .eq lhs (.lit _) => lhs.cost + 1
+  | test => test.cost + 1
+
 def testCondition (s : Store) (test : Expr) : Except String (Transfer s) := do
-  let (hit, cost, description) ← match test with
+  let cost := conditionCost test
+  let (hit, description) ← match test with
     | .compare .eq lhs (.lit value) => do
       let n ← lhs.evalPool s
-      pure (n == value, lhs.cost + 1, s!"{n} == {value}")
+      pure (n == value, s!"{n} == {value}")
     | _ => do
       let w ← test.toWord s
-      pure (w.val != 0, test.cost + 1, s!"{w.val} != 0")
+      pure (w.val != 0, s!"{w.val} != 0")
   return {
     after := s
     need := cost, give := 0, work := cost

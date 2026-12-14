@@ -57,6 +57,14 @@ All pool array calls use one argument, delivery and recovery path. The underlyin
 
 A stream's leading guard can also read a field. If it needs the private frame, V initializes that frame before the tests. The caller can rely on the published ceiling. A private index cannot be used as a public argument position. A capped append contract names an incoming word and requires evidence about preallocation and refusal. A two-reader report loan requires a write on every success. An early return can skip that write, so a guarded report can be called directly but cannot supply that loan.
 
+### What changes when a word expression becomes a function?
+
+[Named word functions](Language.md#word-functions) share a [closed evaluator](../V/WordLink.lean) in all three contexts. The caller resolves each argument before entering the function. The callee sees only a vector of words. The checked cost theorem adds the function's ceiling to the argument prices for any argument list. The same body can run with zero pool frames or as part of an existing visit.
+
+Extraction can change the price. `double(x + 1)` costs seven with the four-step definition in the reference. Writing `(x + 1) + (x + 1)` also costs seven, for a different reason. An unused argument still contributes its evaluation cost. A returned value can lose a tighter symbolic range that an owning expression had before extraction.
+
+[Pool preflight](../V/Transfer.lean) first checks that the operand work fits, then reads the values to quote the dependent call. The combined call gate still includes those reads. Only the final receipt charges them. [Tests](../tests/word_functions.py) cover a deep chain, a skipped pool arm with an invalid call, an unused count that cannot fit a word and a private dependency with the same name as a client function.
+
 ### Did the report get written?
 
 The [heartbeat scanner](../examples/library/heartbeat.vlib) merges two readers and writes four fields into an existing report. Suppose an enable flag can skip the scan. A leading return in the stream yields `ok`. This can happen even when the report has no initialized fields. The [owning policy](../examples/library/heartbeat-policy.vlib) tests the flag first and borrows the unguarded scanner only when enabled. It exposes the decision with ordinary named exits.

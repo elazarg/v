@@ -553,11 +553,11 @@ A file may end with one pool or one [terminal](Terminal.md#syntax). `check` vali
 
 ```text
 file        ::= declaration+ | declaration* (pool | terminal)
-library     ::= import* [exports] (owndecl | arrayfn)*
+library     ::= import* [exports] (wordfn | owndecl | arrayfn)*
 exports     ::= "export" name ("," name)* ";"
 import      ::= "use" quoted-relative-vlib-path ";"
 pool        ::= "pool" "steps" natural "cells" natural "slots" natural
-                "frames" natural "{" import* (owndecl | arrayfn)* (operation ";")* "}"
+                "frames" natural "{" import* (wordfn | owndecl | arrayfn)* (operation ";")* "}"
 operation   ::= "draw" natural | "release" natural | "burn" natural
               | "queue" name | "array" name | "push" name natural | "pop" name
               | "read" name natural | "write" name natural natural
@@ -603,6 +603,8 @@ ownstmt     ::= ("reserve" ownarg | "fill" ownarg | "cancel" | "start") ";"
               | "commit" "(" ownarg ("," ownarg)* ")" ";"
               | ("first" | "second") ownblock
               | "match" ("first" | "second")? "{" (name ownblock)+ "}"
+wordfn      ::= "fn" name "(" ("word" name ("," "word" name)*)? ")" "returns" "word"
+                "steps" ("infer" | "at_most" natural) "{" "return" wordexpr ";" "}"
 arrayfn     ::= head ("infer" | "at_most" expression) "{" local* arraystmt* "}"
               | "contract" head "at_most" expression "frames" natural
                 "append" "capped" name "on" "full" "steps" "at_most" natural "=" name ";"
@@ -639,6 +641,7 @@ wordexpr    ::= wordsum (("==" | "!=" | "<" | "<=" | ">" | ">=") wordsum)?
 wordsum     ::= wordproduct (("+" | "-") wordproduct)*
 wordproduct ::= wordatom (("*" | "/" | "%") wordatom)*
 wordatom    ::= natural | wordref | "(" wordexpr ")"
+              | name "(" (wordexpr ("," wordexpr)*)? ")"
               | "select" "(" wordexpr "," wordexpr "," wordexpr ")"
 declaration ::= "fn" name "(" "n" ")" "steps" contract ("frames" natural)?
                 ("spent" cases)? block

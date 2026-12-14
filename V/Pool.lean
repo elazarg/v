@@ -453,7 +453,7 @@ private theorem requireClosed_withoutTrace (a b : Plan p) (same : a = b.withoutT
 
 private def conflictingName (env : List Entry) (p : Pool) : Option String :=
   (env.find? fun entry =>
-    p.functions.any (·.name == entry.name) || p.owners.any (·.name == entry.name)).map (·.name)
+    p.wordPrices.any (·.1 == entry.name) || p.functions.any (·.name == entry.name) || p.owners.any (·.name == entry.name)).map (·.name)
 
 private def prepareWith (record : Bool) (env : List Entry) (p : Pool) :
     Except String {plan : Plan p // (record = true → Linked env plan) ∧ plan.state.store.live = []} := do

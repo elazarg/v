@@ -166,8 +166,11 @@ private def withArguments (s : Store) (args : List Expr)
     (preflight : Nat → Nat → Except String Unit)
     (run : List Nat → (Nat → Nat → Except String Unit) → Except String (Transfer s)) :
     Except String (Transfer s) := do
-  let values ← args.mapM (Expr.readArg s)
   let reads := (args.map Expr.readCost).sum
+  -- Quoting a call needs its argument values. Gate their work first,
+  -- since even a compact expression can invoke a large computation.
+  preflight reads 0
+  let values ← args.mapM (Expr.readArg s)
   let t ← run values (fun need frames => preflight (reads + need) frames)
   return t.withReads reads
 
@@ -180,12 +183,14 @@ private theorem argument_resources {s : Store} {args : List Expr}
       run values (fun need frames => preflight (reads + need) frames) = .ok loan ∧
       t = loan.withReads reads := by
   let reads := (args.map Expr.readCost).sum
+  cases hp : preflight (args.map Expr.readCost).sum 0
+  · simp [withArguments, hp, Bind.bind, Except.bind] at h
   cases hv : args.mapM (Expr.readArg s) with
-  | error => simp [withArguments, hv, Bind.bind, Except.bind] at h
+  | error => simp [withArguments, hp, hv, Bind.bind, Except.bind] at h
   | ok values =>
     let check := fun need frames => preflight (reads + need) frames
     have eq : (run values check >>= fun loan => pure (loan.withReads reads)) = .ok t := by
-      simpa [withArguments, hv, check, reads, Bind.bind, Except.bind] using h
+      simpa [withArguments, hp, hv, check, reads, Bind.bind, Except.bind] using h
     cases hq : run values check with
     | error => simp [hq, Bind.bind, Except.bind] at eq
     | ok loan =>
@@ -198,9 +203,15 @@ def quote (env : List Entry) (s : Store) (op : Op)
     (table : Borrow.Table := {}) (space : Nat := 0)
     (preflight : Nat → Nat → Except String Unit := fun _ _ => .ok ()) : Except String (Transfer s) := do
   match op with
-  | .word name expr => bindWord s name (← expr.toWord s) (expr.cost + 1)
-  | .assign name expr => assignWord s name expr
-  | .branch test _ _ => testCondition s test
+  | .word name expr =>
+    preflight (expr.cost + 1) 0
+    bindWord s name (← expr.toWord s) (expr.cost + 1)
+  | .assign name expr =>
+    preflight (expr.cost + 1) 0
+    assignWord s name expr
+  | .branch test _ _ =>
+    preflight (conditionCost test) 0
+    testCondition s test
   | .apply fn name inputs args _ _ _ =>
     withArguments s args preflight fun values check =>
       if inputs.isEmpty then invoke table s space fn name values check

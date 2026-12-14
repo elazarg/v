@@ -52,6 +52,7 @@ private def frameContext {α : Type} (resolve : String → Except String (α →
   binary op x y env := op.evalWord (x env) (y env)
   compare op x y env := op.evalWord (x env) (y env)
   select c x y env := Word.select (c env) (x env) (y env)
+  invoke code args env := code.read (args.map (· env))
 
 def formula (resolve : String → Except String (α → Word)) (e : Expr) :
     Except String (Formula α) := do

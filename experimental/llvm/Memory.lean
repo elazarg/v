@@ -112,7 +112,7 @@ def check : (twice : Bool) → (f : ArrayFn) →
   | _, _ => .error "unexpected checked update"
 
 def parse (twice : Bool) (text : String) : Except String ArrayFn := do
-  let ⟨[], none, [], [], [f]⟩ ← parseModuleSource text
+  let ⟨[], none, [], [], [f], []⟩ ← parseModuleSource text
     | throw "expected a single function without imports or exports"
   let _ ← check twice f
   return f
