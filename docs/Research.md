@@ -24,7 +24,7 @@
 
 A useful public signature answers four questions. What may the function access? What must already be true? What changes on each exit? What work and temporary capacity must be supplied? Start with a small grammar, explicit units, canonical arithmetic, and one unambiguous place to look for each answer.
 
-This sketch is prospective. Only the syntax shown in [the README](../README.md) parses today.
+This sketch is prospective. See the [programming guide](Guide.md#language) for the implemented syntax.
 
 ```text
 fn find(xs: read Slice<T, n>, key: T) -> Option<Index<n>>
