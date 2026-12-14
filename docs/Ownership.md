@@ -645,7 +645,7 @@ The two functions make different promises.
 | `order(array, word width)` | `on Ready measure width >= width;` | The returned ticket covers at least the requested number of slots. The right side names the word argument. |
 | `releaseTicket(Ticket)` | `spare >= input.width;` | The returned array has at least the incoming ticket's width available in place. |
 
-The [client](../examples/library/booking.v) can now prove a fact about the result of both calls. It never opens a ticket.
+The [adapter](../examples/library/prepare.vlib) proves a fact about the result of both calls. It exports `Room` and `prepare`, so its [client](../examples/library/booking.v) needs no ticket type.
 
 ```v
 own fn prepare(array, word width) returns Room

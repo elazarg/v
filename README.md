@@ -53,9 +53,12 @@ The trace accounts for all 27 steps. The encoder spends 19, dispatch costs one, 
 
 ## What can a library promise?
 
-A function can take ownership of an array and make a different promise on each exit. This [client](examples/library/booking.v) reserves space through a private ticket, then cancels the reservation.
+A function can take ownership of an array and make a different promise on each exit. This [library](examples/library/prepare.vlib) reserves space through a private ticket, then cancels the reservation. Its [client](examples/library/booking.v) only sees the two exported names.
 
 ```v
+use "booking.vlib";
+export Room, prepare;
+
 exits Room { Reserved(array); Full(array); }
 
 own fn prepare(array, word width) returns Room

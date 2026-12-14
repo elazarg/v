@@ -4,7 +4,19 @@ The checked library language consists of array functions, owning functions and f
 
 ## Files and checking
 
-A `.vlib` file contains imports followed by library declarations. A pool in a `.v` file puts those same imports and declarations inside `pool steps K cells C slots S frames F { ... }`, before any operations. The library declarations are `fn`, `contract fn`, `own fn`, `linear` and `exits`. Use `use "path.vlib";` with a path relative to the importing file. Imports bring transitive names into scope without qualification. The loader resolves a canonical file once, rejects import cycles and checks each library against its own imports. Linked types and library functions need unique names in their respective namespaces.
+A `.vlib` file contains imports, an optional export list and library declarations. A pool in a `.v` file puts those same imports and declarations inside `pool steps K cells C slots S frames F { ... }`, before any operations. The library declarations are `fn`, `contract fn`, `own fn`, `linear` and `exits`. Use `use "path.vlib";` with a path relative to the importing file. Imports bring public names into scope without qualification. The loader resolves a canonical file once, rejects import cycles and checks each library against its own imports.
+
+```v
+use "booking.vlib";
+export Room, prepare;
+```
+
+The [preparation library](../examples/library/prepare.vlib) can call `order` from its dependency. A client importing just this file can use `Room` and `prepare`. Without an export list a library publishes all its local and imported public names, as before.
+
+- Write at most one nonempty list in a library, after imports and before declarations. It can select imported names for re-export. Unknown, repeated or ambiguous names are errors.
+- A type and a function have separate namespaces. Each visible name must be unique within its namespace in one scope. Two libraries can each use a private helper called `install`. Importing the same definition along two paths shares it.
+- Export every named type used in an exported signature or constructor payload, including types nested in products. This rule also applies to opaque types because replacement currently checks their complete type graph. Exporting a `linear` type keeps its cases private.
+- The checker verifies private definitions too. An independent direct import of the provider still makes its public declarations available. See [module boundaries](Modularity.md#choosing-a-boundary-when-a-representation-changes).
 
 Types, array helpers (including stream contracts) and owning functions each resolve dependencies in declaration order. The linker processes types and array helpers before owning bodies, so an owning function can borrow a helper declared below it. Array functions cannot call owning functions. The call graph is acyclic. Names begin with a letter or underscore and can then include digits. Numbers are decimal and `//` starts a line comment.
 

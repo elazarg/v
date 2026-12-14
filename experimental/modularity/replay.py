@@ -19,17 +19,22 @@ def replay(cli, directory):
         return result
 
     old, new = directory / 'pending', directory / 'spare'
-    for folder, source in ((old, LIBRARY / 'booking.vlib'), (new, HERE / 'provider.vlib')):
+    fixtures = ROOT / 'tests' / 'modules'
+    # Recreate the open surface used in the original experiment.
+    adapter_text = (LIBRARY / 'prepare.vlib').read_text().replace('export Room, prepare;', '')
+    for folder, source in ((old, LIBRARY / 'booking.vlib'), (new, fixtures / 'provider.vlib')):
         folder.mkdir()
-        shutil.copyfile(source, folder / 'provider.vlib')
-        for name in ('adapter.vlib', 'client.v', 'probe.v', 'funding.v'):
-            shutil.copyfile(HERE / name, folder / name)
+        shutil.copyfile(source, folder / 'booking.vlib')
+        (folder / 'prepare.vlib').write_text(adapter_text)
+        shutil.copyfile(LIBRARY / 'booking.v', folder / 'client.v')
+        shutil.copyfile(fixtures / 'probe.v', folder / 'probe.v')
+        shutil.copyfile(HERE / 'funding.v', folder / 'funding.v')
 
-    provider, adapter = new / 'provider.vlib', new / 'adapter.vlib'
-    compare = ('--against', old / 'adapter.vlib', 'prepare')
-    require(check(provider) == check(old / 'provider.vlib'), 'provider summaries differ')
+    provider, adapter = new / 'booking.vlib', new / 'prepare.vlib'
+    compare = ('--against', old / 'prepare.vlib', 'prepare')
+    require(check(provider) == check(old / 'booking.vlib'), 'provider summaries differ')
     for name in ('order', 'releaseTicket'):
-        check(provider, '--against', old / 'provider.vlib', name,
+        check(provider, '--against', old / 'booking.vlib', name,
               error="changed constructors or payloads for 'Ticket'")
     print('Identical summaries. Direct replacement rejected for both Ticket operations.')
     print(check(adapter, *compare).strip())
@@ -91,11 +96,11 @@ def replay(cli, directory):
     extra = new / 'extra.vlib'
     for operation in ('peek(Ticket) returns array { match { Space {} } }',
                       'forge(array) returns Ticket { wrap Ticket.Space; }'):
-        extra.write_text(f'use "adapter.vlib";\nown fn {operation}\n')
+        extra.write_text(f'use "prepare.vlib";\nown fn {operation}\n')
         check(extra, error="constructors of 'Ticket' are private")
 
     # This client names width directly. The adapter only composes inequalities.
-    extra.write_text('''use "adapter.vlib";
+    extra.write_text('''use "prepare.vlib";
 own fn useWidth(Ticket) returns array
 prove { spare >= input.width; } { call contract releaseTicket(); }
 ''')

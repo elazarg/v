@@ -179,7 +179,10 @@ def Table.summaries (t : Table) : List String :=
     if f.progress.isNone then some f.decl.name else none)
   let aliases := Std.HashSet.ofList (t.streams.filterMap fun f =>
     f.decl.contract.map fun _ => f.decl.name)
-  t.types.map typeSummary ++ t.functions.map Function.summary ++ t.streams.map StreamFn.summary ++
-    t.owners.map (·.summary t.types linkedProgress aliases)
+  (t.types.filter fun d => !ModuleName.isPrivate d.name).map typeSummary ++
+    (t.functions.filter fun f => !ModuleName.isPrivate f.decl.name).map Function.summary ++
+    (t.streams.filter fun f => !ModuleName.isPrivate f.decl.name).map StreamFn.summary ++
+    (t.owners.filter fun f => !ModuleName.isPrivate f.decl.name).map
+      (·.summary t.types linkedProgress aliases)
 
 end V.Borrow

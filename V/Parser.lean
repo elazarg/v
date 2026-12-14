@@ -58,13 +58,19 @@ def parsePool (src : String) : Except String (List Decl × Pool) := do
     | .error "expected a pool declaration"
   return (decls, pool)
 
-/-- Parse a library's imports and declarations without a pool wrapper. -/
+/-- Read the library surface as well as its implementation. -/
+def parseModuleSource (src : String) : Except String Preamble := do
+  let tokens ← tokenize src.toList 1 []
+  let (source, rest) ← parsePreamble tokens true
+  let _ ← expect .eof rest
+  return source
+
+/-- Inspect all declarations, including private definitions. Linking
+    uses parseModuleSource to retain the export list. -/
 def parseModule (src : String) :
     Except String (List String × List LinearType × List OwnFn × List ArrayFn) := do
-  let tokens ← tokenize src.toList 1 []
-  let (imports, types, owners, functions, rest) ← parsePreamble tokens
-  let _ ← expect .eof rest
-  return (imports, types, owners, functions)
+  let m ← parseModuleSource src
+  return (m.imports, m.types, m.owners, m.functions)
 
 /-- Parse a library's imports and array functions without a pool wrapper. -/
 def parseLibrary (src : String) : Except String (List String × List ArrayFn) := do

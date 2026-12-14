@@ -68,6 +68,7 @@ def Price.quote (p : Price) (len capacity : Nat) (readers : List Nat)
 
 private def find (table : Borrow.Table) (name : String) (inlineCalls : Bool)
     (allVisits : Bool := false) : Except String Price := do
+  if ModuleName.isPrivate name then throw s!"unknown array function: {name}"
   if let some f := table.functions.find? (·.decl.name == name) then
     return ⟨.array f, inlineCalls, allVisits⟩
   if let some f := table.streams.find? (·.decl.name == name) then

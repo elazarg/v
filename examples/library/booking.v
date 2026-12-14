@@ -1,20 +1,5 @@
-// The caller has no access to the private constructor of Ticket.
 pool steps 64 cells 4 slots 0 frames 3 {
-  use "booking.vlib";
-  exits Room { Reserved(array); Full(array); }
-
-  own fn prepare(array, word width) returns Room
-  prove {
-    progress with 0 free_cells;
-    grant <= capacity + width + 11, extra_cells <= 2*capacity + width, frames <= 2;
-    on Reserved spare >= width;
-  } {
-    call contract order(width);
-    match {
-      Ready { call contract releaseTicket(); wrap Room.Reserved; }
-      Refused { wrap Room.Full; }
-    }
-  }
+  use "prepare.vlib";
 
   own fn install(array, word width, word value) returns array
   prove { grant <= capacity + 2*width + 16, extra_cells <= 2*capacity + width, frames <= 3; } {

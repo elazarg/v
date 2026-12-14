@@ -47,7 +47,7 @@ For example, `let (a, b) = call exchange(a, b);` can reuse both names because tr
 
 ## Words and declarations
 
-Put `use` imports at the top of a library file. In a pool program put them **inside** the pool block, before its declarations. A pool or library can then interleave types, owning functions, array functions and stream contracts. Pool operations follow the declarations. Define dependencies first within each family. Array helpers are checked before owning bodies, so an owning function can borrow a helper written on either side of it. This ordering keeps the call graph acyclic.
+Put `use` imports at the top of a library file. In a pool program put them **inside** the pool block, before its declarations. An optional [export list](Language.md#files-and-checking) in a library comes immediately after its imports. A pool or library can then interleave types, owning functions, array functions and stream contracts. Pool operations follow the declarations. Define dependencies first within each family. Array helpers are checked before owning bodies, so an owning function can borrow a helper written on either side of it. This ordering keeps the call graph acyclic.
 
 Array word parameters are private copies. A `let` or a `state` field adds a mutable word to the frame, initialized in declaration order. Grouping words under a name adds no allocation. A scan item, search variable or index cursor cannot hide an array, a word or a group of fields. A visit limit may read a field such as `scan.count`. Changing it inside the loop affects subsequent reads of that word and leaves the current scan's endpoint fixed.
 
