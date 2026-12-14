@@ -1,0 +1,28 @@
+name: Check V
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  language:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install the toolchain from lean-toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y elan
+          elan toolchain install "$(cat lean-toolchain)"
+          lake --version
+      - name: Build and identify the checker
+        run: |
+          lake build
+          git rev-parse HEAD
+          sha256sum .lake/build/bin/v
+      - name: Check proofs, examples, documentation and provider substitutions
+        run: lake test
+      - name: Replay the archived library trials
+        run: bash tests/replay.sh

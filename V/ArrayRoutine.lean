@@ -174,7 +174,10 @@ private def typeSummary (d : LinearType) : String :=
     String.intercalate "\n" (s!"linear {d.name} (opaque)" :: names)
 
 def Table.summaries (t : Table) : List String :=
+  -- A contract without a progress clause exports receipt bounds only.
+  let linkedProgress := Std.HashSet.ofList (t.owners.filterMap fun f =>
+    if f.progress.isNone then some f.decl.name else none)
   t.types.map typeSummary ++ t.functions.map Function.summary ++ t.streams.map StreamFn.summary ++
-    t.owners.map (·.summary t.types)
+    t.owners.map (·.summary t.types linkedProgress)
 
 end V.Borrow

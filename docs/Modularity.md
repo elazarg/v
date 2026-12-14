@@ -139,7 +139,26 @@ The allowance accepts the same nonnegative affine expressions as `extra_cells`, 
 
 [`Interface.Conforms`](../V/LinearContract.lean) combines receipt coverage with evidence of progress at the declared allowance. [`PortableAt.link`](../V/LinearComposition.lean) establishes a shared allowance and flow for two conforming providers. A wrapper can use `PortableAt.publish` to prove its own contract once for both implementations. [The nested proof](../Workloads/Linear.lean) checks the adapter's receipt bounds on just the first composition. [`PortableAt.certified`](../V/LinearAdmission.lean) reuses the original grant certificate and [`State.portable_callWithSpace`](../V/Pool.lean) connects the allowance to the pool gate. The earlier `Portable` relation is the zero-allowance case.
 
-**Omitting the clause** keeps existing code working. Receipt bounds at a contract call still come from the declared interface. The compiler takes progress evidence from the selected provider, so replacing it can change the caller's allowance. [`Ready.substitute`](../V/LinearAdmission.lean) covers this case when the flows agree and the caller separately funds the larger of the two requirements. The checker currently loads both source and contracts together. Comparing a candidate against a separately frozen interface remains open.
+**Omitting the clause** keeps existing code working. Receipt bounds at a contract call still come from the declared interface. The compiler takes progress evidence from the selected provider, so replacing it can change the caller's allowance. [`Ready.substitute`](../V/LinearAdmission.lean) covers this case when the flows agree and the caller separately funds the larger of the two requirements. The checker reports `progress from linked implementation of f` under such a dependency, even when this particular implementation needs zero free cells.
+
+## Checking a replacement
+
+Keep a reference library and its dependencies fixed. Choose the owning functions the client will use. Before compiling any client, compare a candidate with the reference.
+
+```sh
+lake exe v check examples/library/sample-log-buffered.vlib --against examples/library/sample-log.vlib appendSamples
+```
+
+Both providers publish `progress with 1 free_cells;`. The [direct implementation](../examples/library/sample-log.vlib) can start with no free cells. The [buffered implementation](../examples/library/sample-log-buffered.vlib) saves the sample in a cell across the reservation and takes it back on either exit. Removing the progress clause or raising the allowance to two in a copy still passes ordinary checking. It fails the comparison, even in the absence of a client.
+
+The comparison checks each whole library independently, then compares only the functions named after the reference path. Supply several names to check a group. Keep the reference source and imports separate from the paths being edited. Both libraries need valid implementations. There is no separate interface file format.
+
+* Word arguments are positional. Parameter names may change. Typed input and output ports, including payloads and the order of constructors, must match. The checker also follows nested types to preserve constructor visibility and named measures. A renamed measure can resolve to the same field and still break client code.
+* Both sides must publish progress. The candidate may promise a smaller sufficient allowance if coefficient comparison proves it. Neither side can substitute the checker's private estimate for a public promise.
+* Compiled receipt clauses must agree, including exit budgets, implications and measure bounds. Normalized affine expressions can coincide despite different spelling. This conservative check can reject reordered facts or tighter budgets. It does not try to prove general logical implication.
+* [`Replacement.portable`](../V/Replacement.lean) derives the existing `PortableAt` relation from two proofs against one reference contract. This establishes the same caller flow and a common sufficient allowance at that call. It does not guarantee the same exit, output data, actual bill or success of the rest of a concrete pool. Name collisions with unrelated imports and linked calls still require checking the client.
+
+Try the [two-array client](../examples/library/sample-log-pair.v) with each provider. At nine cells the direct version appends four samples and removes the scratch item. The buffered one returns `Full`, then appends a single sample on retry and leaves the scratch item intact. See the [full experiment](Evaluation.md#writing-a-client-from-the-public-contract).
 
 ### Evidence from audited reports
 

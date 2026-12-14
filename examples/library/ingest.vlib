@@ -14,6 +14,7 @@ fn relayReading(mut array log, word sample) returns word steps infer {
 
 own fn tryReading(array, word sample) returns loan(array)
 prove {
+  progress with 0 free_cells;
   grant <= capacity + 14, extra_cells <= 2*capacity + 1, frames <= 2;
   on full extra_cells <= 0, growth <= 0;
 } {

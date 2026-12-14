@@ -6,19 +6,19 @@
 
 **Precision is best effort.** An upper bound must be sound. It can be loose. Improve inference when a practical client exposes an obstruction. A tighter estimate by itself is insufficient reason for a new construct or a special case.
 
-## 0.1 · A language you can show and change
+## 0.1 · One library language
 
-A visitor should be able to run a real program, predict the effect of an edit, explain a surprising result and repair a rejected contract using the examples and diagnostics. Syntax, costs and interfaces can still change. The version in [Lake](../lakefile.toml) is package metadata.
+An author publishes a checked array library. Another author can call it in a finite pool, handle refusal, retry and cleanup, then replace the provider while keeping the published resource proof. The experiment succeeds when they can predict what happens across those boundaries and explain a rejection without inspecting the compiler. Syntax and costs can change as we learn.
 
-Start with [one sample, three budgets](../examples/README.md). The same program leaves a packet pending, delivers its sample on retry or delivers it immediately. Two outcomes cost exactly the same. The [CLI tests](../tests/explore.py) compare the runs with actual edits, check the data and receipts, and exercise a repair in an imported library.
+| Commitment | What counts as evidence | Status |
+| --- | --- | --- |
+| 1. Define a coherent language | A single [library reference](Language.md) covers words, arrays, owners, loans, exits, imports, pool calls and resource clauses. Check each interaction across callers. Explain restrictions, fix accidental differences and isolate special cases that have no general rule. | First reference and [interaction audit](Interactions.md) in place. Carrying a scalar through a fallible loan remains open. |
+| 2. Check provider replacement | Pick an interface before testing the candidate. Prove both implementations conform to it. Reject a weakened promise even when the current client would still work. | [Milestone 21](#milestone-21-results) covers selected owning functions with unchanged typed ports and explicit progress. |
+| 3. Make failures actionable | Distinguish a charged refusal from an underfunded call and an invalid library promise. Show which operation or declaration failed, where it came from, and how to repair it. | The [walkthrough](../examples/README.md) and [tests](../tests/explore.py) cover these cases. Some errors still point at an entire function or pool. |
+| 4. Test the public workflow | Give an independent author a fixed interface and docs. Check the first submission under both providers, including data, charges and cleanup. Record every dependency on hidden details. | [Two-array client](Evaluation.md#writing-a-client-from-the-public-contract) passed on the first attempt within the promised space. A run below it exposed a real difference. Repeat on a less familiar task. |
+| 5. Make experiments reproducible | Verify a clean build from the pinned toolchain, run the suite and archived trials automatically, identify the checker used for each result and publish limitations alongside it. | [CI](../.github/workflows/check.yml) records the revision, toolchain and executable digest before testing. Local [trial snapshots](Evaluation.md) pin experiment inputs. Standalone version reporting, release notes and the project license decision remain open. |
 
-| Next question | How to find out |
-| --- | --- |
-| Can a new author make a useful change? | Give someone the walkthrough and [guide](Guide.md). Ask them to change the retry policy, exercise both outcomes and repair an underfunded call. Record where they guess, read compiler code or need help. Fix the repeated obstacles first. |
-| Can they predict which rules apply? | Follow one request through an array function, a loan, an owning wrapper and the pool. Keep the [interaction guide](Interactions.md) and executable examples in agreement about what moves, when the checks happen and what each caller can observe. |
-| Can they replace a library on purpose? | Try two providers under one public contract and a third that weakens a promise. Use milestone 21 to test whether V can explain the difference before checking a client. Check data as well as costs. |
-
-Keep the first tour small. Link to games, scheduling, resumable work and optimizer experiments when they answer a question the example raises. Grow automation where it makes a result easier to reproduce or protects a useful interaction. The [proof boundaries](Review.md#open-proof-obligation) still matter when selecting which optimizations to enable.
+Keep the first tour focused on library code. Register programs, terminals, scheduling and optimizer studies remain useful experiments. Higher-order contracts, general recursion, arbitrary stack suspension, physical deadlines and whole-program correctness lie outside this milestone. Keep the [proof boundaries](Review.md#open-proof-obligation) visible when changing the compiler.
 
 ## Delivery order
 
@@ -51,7 +51,8 @@ Keep the first tour small. Link to games, scheduling, resumable work and optimiz
 | 18b. Test an unseen library with two authors | Complete | Both [stock transfer libraries](../trials/09-stock/REPORT.md) passed all 25 schedules. A separate client checks all three calls through their public resource contracts. |
 | 19. Compose mandatory storage requirements | Complete for sufficient entry allowances | Taking a cell funds its replacement. Both resumable libraries can advance at zero free cells. A second unfunded save fails. Fallible operations retain charged refusal. |
 | 20. Preserve a storage guarantee across providers | Complete for explicit allowances | A nested client uses one checked progress promise across providers. A replacement that needs more space fails even when it meets every receipt ceiling. |
-| 21. Check replacements against a frozen interface | Next | Check a candidate against a previously chosen public contract. Detect a missing or weakened promise before rechecking clients. Start with unchanged typed ports and exercise two implementations with different storage needs. |
+| 21. Check replacements against a frozen interface | Complete for selected owning functions | Check a candidate against a previously chosen public contract. Detect a missing or weakened promise before rechecking clients. Start with unchanged typed ports and exercise two implementations with different storage needs. |
+| 22. Preserve a result through a fallible loan | Next | Use the same growing, word-returning helper from an array function, an owning function and a pool. Bind its word only on success. Keep both owners and account for the call and cleanup on refusal. Reject a use of the result on the wrong arm. |
 
 Advance by demonstrated capability. If an experiment exposes a more basic obstruction, record the failing case and change the next milestone explicitly. Replays of known tasks remain development evidence.
 
@@ -161,7 +162,15 @@ The [stock trial](../trials/09-stock/REPORT.md) exercised opaque pairs, reorderi
 
 The [delta block example](../examples/library/delta-block.v) uses contract calls throughout. Two free cells fund opening, four advances and closing. The [trace](../examples/library/delta-block.out) returns both cells and spends the entire 197-credit call budget. Both resumable libraries publish allowances for starting, advancing and finishing. Existing providers can omit the clause. Their progress evidence remains specific to the linked implementation.
 
-A provider can currently edit its declaration along with its implementation. A weaker promise may still satisfy a particular client. Detecting that interface change independently of which clients happen to run is the next modularity test.
+At this milestone a provider could edit its declaration along with its implementation. A weaker promise might still satisfy a particular client.
+
+## Milestone 21 results
+
+[Checking a replacement](Modularity.md#checking-a-replacement) uses the public contract of a separate reference library. The same Lean interface used at `call contract` now certifies both providers. A replacement may publish a smaller sufficient allowance. The first rule conservatively fixes the compiled receipt clauses. It checks the visibility of nested constructors and the names and projections of opaque measures, which are missing from the typed ports alone.
+
+A [direct append](../examples/library/sample-log.vlib) and a [buffered append](../examples/library/sample-log-buffered.vlib) satisfy one contract. With 13 pool cells the [first client](../examples/library/sample-log.v) records ten readings with one and a single fallback reading with the other. Both meet the same resource bounds. The [second client](../examples/library/sample-log-pair.v) makes a change to a sibling conditional on first-attempt success. Both the log and its sibling can therefore differ under replacement. [Tests](../tests/provider_example.py) check the data, work, inferred bounds and cleanup.
+
+The next inconsistency is in what an owning caller can observe. A growing helper can already return a scalar to an array caller or a pool. An owning caller can observe the exit but loses the scalar. Start with the existing [ingestion helper](../examples/library/ingest.vlib), which can return zero successfully or refuse without producing a word. A default word on refusal would conflate these cases. Use the existing exit and lexical scope rules as the starting point.
 
 ## Generalization
 

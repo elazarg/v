@@ -10,8 +10,11 @@
         "own recordedMove(((array, array), array), word sku, word amount, word reverse) returns ((array, array), array) grant at_most 298 extra_cells at_most 0 frames 5",
         "  all inputs grant at_most 298 extra_cells at_most 0 frames 5 verified grant <= 298, extra_cells <= 0, frames <= 5",
         "  uses contract stockOpen",
+        "    progress from linked implementation of stockOpen",
         "  uses contract stockMove",
-        "  uses contract stockClose"
+        "    progress from linked implementation of stockMove",
+        "  uses contract stockClose",
+        "    progress from linked implementation of stockClose"
       ]
     },
     "faulty": {
@@ -47,8 +50,11 @@
         "own recordedMove(((array, array), array), word sku, word amount, word reverse) returns ((array, array), array) grant at_most 298 extra_cells at_most 0 frames 5",
         "  all inputs grant at_most 298 extra_cells at_most 0 frames 5 verified grant <= 298, extra_cells <= 0, frames <= 5",
         "  uses contract stockOpen",
+        "    progress from linked implementation of stockOpen",
         "  uses contract stockMove",
-        "  uses contract stockClose"
+        "    progress from linked implementation of stockMove",
+        "  uses contract stockClose",
+        "    progress from linked implementation of stockClose"
       ]
     }
   },
@@ -198,8 +204,11 @@
         "own recordedMove(((array, array), array), word sku, word amount, word reverse) returns ((array, array), array) grant at_most 298 extra_cells at_most 0 frames 5",
         "  all inputs grant at_most 298 extra_cells at_most 0 frames 5 verified grant <= 298, extra_cells <= 0, frames <= 5",
         "  uses contract stockOpen",
+        "    progress from linked implementation of stockOpen",
         "  uses contract stockMove",
-        "  uses contract stockClose"
+        "    progress from linked implementation of stockMove",
+        "  uses contract stockClose",
+        "    progress from linked implementation of stockClose"
       ]
     },
     "B": {
@@ -303,8 +312,11 @@
         "own recordedMove(((array, array), array), word sku, word amount, word reverse) returns ((array, array), array) grant at_most 298 extra_cells at_most 0 frames 5",
         "  all inputs grant at_most 298 extra_cells at_most 0 frames 5 verified grant <= 298, extra_cells <= 0, frames <= 5",
         "  uses contract stockOpen",
+        "    progress from linked implementation of stockOpen",
         "  uses contract stockMove",
-        "  uses contract stockClose"
+        "    progress from linked implementation of stockMove",
+        "  uses contract stockClose",
+        "    progress from linked implementation of stockClose"
       ]
     }
   }

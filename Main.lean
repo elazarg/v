@@ -28,6 +28,13 @@ private def checked (path : String) (source : List Decl × Driver)
     pure (Driver.pool (← Experiment.configure pool settings))
   return (entries, ← checkDriver entries driver)
 
+private def checkedLibrary (path : String) : IO Borrow.Table := do
+  unless (System.FilePath.mk path).extension == some "vlib" do
+    throw (IO.userError s!"{path}: --against requires two .vlib libraries")
+  readSource path fun source => do
+    let (_, .pool pool) := source | throw "expected a library"
+    Borrow.link pool
+
 private def readNat (label value : String) : IO Nat :=
   match value.toNat? with
   | some number => pure number
@@ -248,6 +255,8 @@ private def usage := String.intercalate "\n" [
   "V checks resource budgets and runs programs on an abstract machine.",
   "",
   "  v check FILE                     Check a program or .vlib library",
+  "  v check CANDIDATE.vlib --against REFERENCE.vlib NAME [NAME ...]",
+  "                                   Check published owning contracts before linking clients",
   "  v trace FILE                     Run a pool with the full resource ledger",
   "  v trace-index FILE               Also log indexed array accesses to stderr",
   "  v funding FILE                   Show the minimum opening draw for an admitted pool",
@@ -266,6 +275,11 @@ private def usage := String.intercalate "\n" [
 
 private def dispatch : List String → IO Unit
   | ["--help"] | ["-h"] | ["help"] => IO.println usage
+  | "check" :: path :: "--against" :: reference :: names => do
+    let spec ← checkedLibrary reference
+    let candidate ← checkedLibrary path
+    for line in ← sourceResult s!"{path} against {reference}" (spec.replacements candidate names) do
+      IO.println line
   | "check" :: path :: args => do
     let settings ← sourceResult path (Experiment.single args)
     let (entries, driverLines) ← readSource path fun source => checked path source settings

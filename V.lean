@@ -13,4 +13,5 @@ import V.PairEquivalence
 import V.ReverseProof
 import V.SelectionBound
 import V.Substitution
+import V.Replacement
 import V.NestedSubstitution

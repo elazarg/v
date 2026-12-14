@@ -9,7 +9,7 @@ Run the commands below from the repository root.
 - [Games and algorithms](#play-a-game-or-try-an-algorithm) include interactive terminals and recorded sessions.
 - [Checking and running](#check-a-program-and-run-it) covers fuel and frame limits. [Pricing a lowering](#price-a-lowering) compares implementation costs.
 - [Pool budgets](#budget-a-pool) cover credit, allocation, borrowing and results.
-- [Language reference](#language) gives the grammar and explains receipts.
+- [Library language reference](Language.md) explains which forms compose. The [grammar](#language) gives the syntax and receipt formats.
 - [Owning functions](#return-an-owner-with-unfinished-work) cover linear tickets, suspension, scratch space and multi-array reports.
 
 ## Build and test
@@ -21,7 +21,7 @@ lake build
 lake test
 ```
 
-The tests discover the programs under [examples](../examples), compare direct and inline execution of register and array functions, compare command sessions and pool traces with saved output, and check that the examples cover the language's syntax. See [how to add a workload](workloads.md#adding-an-example).
+The [clean build](../.github/workflows/check.yml) records the revision, Lean toolchain and checker digest. The tests compile the V snippets from the README, walkthrough and library reference. They discover the programs under [examples](../examples), compare direct and inline execution of register and array functions, compare command sessions and pool traces with saved output, and check that the examples cover the language's syntax. See [how to add a workload](workloads.md#adding-an-example).
 
 For the longer checks, `bash tests/replay.sh` reproduces the development reports and compares them byte for byte. On Linux with GNU time, `python3 tests/pool_memory.py .lake/build/bin/v --check` runs the [pool memory regression](Resources.md#checker-memory).
 

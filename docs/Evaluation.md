@@ -101,3 +101,24 @@ The first rehearsal suggested that passing a scalar between calls would be a lim
 The third rehearsal combined a word result with fallible growth. In the journal, an earlier restriction forced every client to pass the initial sum. A forwarding wrapper now supplies that default. Its refusal costs six steps instead of the underlying two. A client still owns the policy of which storage to release and when to retry. See the [workload measurements](workloads.md#append-to-a-journal-and-return-a-checksum).
 
 The next rehearsal exercised [continuation, concatenation and framing](workloads.md#continuation-concatenation-and-framing). Two issues surfaced. Charging every loop for all input words inflated the concatenation bound to `43*n + 15`. Grouping rates by formal reduced it to `21*n + 15`. Placing the end marker in the client could leave an incomplete frame if the last resize failed. A stream can now include the marker in its checked operation.
+
+## Writing a client from the public contract
+
+This was a development exercise on a known task. A fresh Sol session received the signature, resource clauses and behavior of `appendSamples`, plus the project documentation. It could run its own client against two fixed providers but could not inspect either provider, existing client files, compiler sources or tests. The author used the [ingestion walkthrough](../examples/README.md) for the product match and trim, the [reference](Language.md) for pools and exits, and the [guide](Guide.md) and [modularity notes](Modularity.md) to interpret results. No implementation detail or follow-up help was requested.
+
+The first submission checked against both providers unchanged. The [saved client](../examples/library/sample-log-pair.v) differs only in the import filename so it can sit beside both libraries. It starts with a log containing 41 and a scratch array containing 9. It requests four copies of 52 and trims the scratch item only if the first request succeeds. On refusal it retries with one copy. Both arrays must survive every path and be dropped at the end.
+
+| Cells | Direct provider | Buffered provider | Work, direct / buffered |
+| ---: | --- | --- | ---: |
+| 4 | Both refused | Cannot start | 23 / — |
+| 5 | Both refused | Both refused | 23 / 31 |
+| 6 | Retry succeeds | Both refused | 25 / 31 |
+| 7–8 | Retry succeeds | Retry succeeds | 25 / 33 |
+| 9 | First succeeds | Retry succeeds | 26 / 33 |
+| 10–12 | First succeeds | First succeeds | 26 / 30 |
+
+Four cells are already occupied. The buffered provider needs a fifth cell to save its argument. Both providers guarantee a response with one free cell per call. At nine cells both providers can start, yet only the direct provider can both start and allocate the five-slot replacement. The direct result is `[41, 52, 52, 52, 52]` with empty scratch. The buffered result is `[41, 52]` with scratch `[9]`.
+
+Both versions of the two-array wrapper infer a grant of `capacity + 26`, peak extra cells of `2*capacity + 7` and two frames. The inferred sufficient free space for the wrapper is `2*capacity + 8`. This is conservative. The provider's one-cell promise covers one call, while the wrapper may call it twice. A concrete run below the inferred allowance can still be admitted by preflight.
+
+Run `python3 -B tests/provider_example.py` to replay all nine sizes with each provider and check data, work and cleanup. The same test covers a [second policy](../examples/library/sample-log.v) that performs the retry itself. This exercise tests documentation and library composition. Its close resemblance to the walkthrough limits what it tells us about new algorithms or human usability.

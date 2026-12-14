@@ -1,0 +1,15 @@
+exits SampleAppend { Appended(array); Full(array); }
+
+// Append a run of identical readings. If it will not fit, return the log intact.
+own fn appendSamples(array, word count, word sample) returns SampleAppend
+prove {
+  grant <= capacity + count + 10, extra_cells <= 2*capacity + count + 3, frames <= 1;
+  on Full extra_cells <= 1, net_debit <= 9, growth <= 1;
+  progress with 1 free_cells;
+} {
+  reserve count;
+  match {
+    ready { fill sample; wrap SampleAppend.Appended; }
+    refused { wrap SampleAppend.Full; }
+  }
+}

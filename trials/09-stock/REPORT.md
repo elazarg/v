@@ -44,6 +44,8 @@ Both authors initially put a pool import at file scope. B also tried `array fn` 
 
 A [second client](client.vlib) opens, moves, records the exit and closes on every invocation. It uses `call contract` for all three library calls. The [replay](modular.py) passed all 24 nonempty schedules with each unchanged provider, keeping only arrays between invocations. Both checks gave the same 298-step grant, zero extra cells and five frames. The grant includes 288 steps from the three public ceilings and ten client steps. Across the 92 invocations A spent 43–122 steps and B spent 46–116.
 
+The follow-up summary now identifies the linked source of progress at all three calls. These providers publish receipt ceilings without a free-cell allowance. The data, costs and original trial scores are unchanged. The [replacement check](../../docs/Modularity.md#checking-a-replacement) requires an explicit allowance to certify progress independently.
+
 A [negative control](modular.json) changes A's subtraction to `count - 0` in a temporary copy. Ask to move one unit from 11 to 0.
 
 | Provider | Exit | Sender | Receiver | Client spent | Client grant |

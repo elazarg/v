@@ -60,6 +60,7 @@ exits Room { Reserved(array); Full(array); }
 
 own fn prepare(array, word width) returns Room
 prove {
+  progress with 0 free_cells;
   grant <= capacity + width + 11, extra_cells <= 2*capacity + width, frames <= 2;
   on Reserved spare >= width;
 } {
@@ -77,7 +78,7 @@ Why cancel? The array keeps the extra capacity. On `Reserved`, the caller can ap
 
 Lean proofs connect the checker to V's abstract machine. Steps measure work on that machine. Bounds can be conservative, and resource proofs alone don't establish that an algorithm computes the right answer.
 
-- [Programming guide](docs/Guide.md) · [Resource accounting](docs/Resources.md) · [Ownership](docs/Ownership.md)
+- [Language reference](docs/Language.md) · [Programming guide](docs/Guide.md) · [Resource accounting](docs/Resources.md) · [Ownership](docs/Ownership.md)
 - [Resume an encoder in a full pool](examples/library/delta-block.v) · [Search a sorted array](examples/library/search.vlib) · [Play a terminal game](docs/Guide.md#play-a-game-or-try-an-algorithm)
 - [How contracts compose](docs/Modularity.md) · [Independent library trials](docs/Evaluation.md) · [Roadmap](docs/Roadmap.md)
 

@@ -5,6 +5,7 @@ pool steps 64 cells 4 slots 0 frames 3 {
 
   own fn prepare(array, word width) returns Room
   prove {
+    progress with 0 free_cells;
     grant <= capacity + width + 11, extra_cells <= 2*capacity + width, frames <= 2;
     on Reserved spare >= width;
   } {

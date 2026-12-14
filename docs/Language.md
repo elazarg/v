@@ -1,0 +1,123 @@
+# V 0.1 language reference
+
+The checked library language consists of array functions, owning functions and finite pool programs. A library can edit arrays, return owners and unfinished work, and publish bounds a client can use at a call. The bounds measure steps, live cells and call depth on V's abstract machine. A resource contract leaves the meaning of the returned data to the library. Document and test data semantics such as ordering, rollback and which records are kept.
+
+## Files and checking
+
+A `.vlib` file contains imports followed by library declarations. A pool in a `.v` file puts those same imports and declarations inside `pool steps K cells C slots S frames F { ... }`, before any operations. The library declarations are `fn`, `contract fn`, `own fn`, `linear` and `exits`. Use `use "path.vlib";` with a path relative to the importing file. Imports bring transitive names into scope without qualification. The loader resolves a canonical file once, rejects import cycles and checks each library against its own imports. Linked types and library functions need unique names in their respective namespaces.
+
+Types, array helpers (including stream contracts) and owning functions each resolve dependencies in declaration order. The linker processes types and array helpers before owning bodies, so an owning function can borrow a helper declared below it. Array functions cannot call owning functions. The call graph is acyclic. Names begin with a letter or underscore and can then include digits. Numbers are decimal and `//` starts a line comment.
+
+| Stage | What it checks |
+| --- | --- |
+| Parse and link | Syntax, import visibility, declarations and call sites. Even in skipped pool blocks, calls must name a known function, pass the correct arity and literal word ranges, respect aliasing and use the correct owner pattern or result delivery form. |
+| Check a definition | All functions, including unused ones, and all arms of a library body. Word and owner scopes, bounded traversal, array access and the advertised resource clauses must have proofs. |
+| Preflight a closed pool | The selected path must have live handles of the required types, fresh destinations, valid word conversions and enough liquid credits, cells and frames for its operations. Preflight computes concrete values and exits while accounting conservatively for charges at public boundaries. Skipped pool blocks need no live handles or funding. |
+| Run an admitted pool | Execute the selected operations and report actual work, refunds, occupied cells and held credits. Return owners and settle each loan before starting its continuation. |
+
+Use `v check library.vlib` to see inferred prices and verified promises. Use `v check client.v` to check a closed pool and `v trace client.v` to see its ledger. The guide covers building the executable and [quoting individual array calls](Guide.md#quote-a-call-before-executing-it).
+
+## Words, addresses and lengths
+
+| Context | Values, expressions and lifetime |
+| --- | --- |
+| Array function | A `word` is an unsigned 32-bit value. Each arithmetic operation wraps modulo 2³². Division rounds down, with `x / 0` equal to zero and `x % 0` equal to `x`. Comparisons yield zero or one. `select(test, yes, no)` selects on a nonzero test and charges for all operands. Word parameters are private mutable copies. `let x = expr;` and `state s { x = expr; }` at function entry add mutable frame words. Initializers can read earlier words. Refer to a field as `s.x`. |
+| Owning function | Word parameters and local bindings are immutable. `word count = min(limit, len(first) / 2);` evaluates a natural count and snapshots it in the current block. Use `len(self)` on an array and `len(first.second)` to follow visible products. Count expressions use literals, word reads, lengths, `min` and division by a positive literal. The checker needs a word-sized ceiling at the binding. Use `min(4294967295, len(self))` to clip a length explicitly. Owning calls and loans take literals or word names. |
+| Pool | `word k = count;` allocates one cell. `set k = count;` reuses it and `drop k;` frees it. Count syntax uses the same natural arithmetic, with `len(handle)` for length. Bindings and assignments check the final count fits a word on the selected path. In a call use `word k` to pass the value without consuming the cell. Literal call operands must fit in a word at link time. |
+| Array address | Checked positions are scoped to the successful check or traversal. In `if index i = offset in a`, `offset` is a word expression and can wrap before the range check. Counted and tree traversal addresses use checked natural arithmetic over cursors and lengths. The checker proves safety in the initialized prefix. An index binder cannot be used as a word or escape its scope. |
+
+Length counts initialized words. Capacity includes unused slots, which cannot be read. An array uses one header cell plus its capacity. A full array may need room for a whole replacement block while the old block is still live. Removing initialized words leaves capacity allocated.
+
+## Array functions
+
+`fn f(mut array a, array src, word x) returns word steps infer { ... }` lends `a` exclusively, lends any readers jointly and passes words by value. Omit readers for a single-array function and omit `returns word` for a void function. Readers may alias each other in a pool call. The mutable argument must have a different handle. Borrowed arrays and frame words cannot escape the call.
+
+An ordinary `return;` or `return expr;` succeeds and keeps completed writes. A void function can also fall through. A word function must explicitly return a word on every successful path, including when a loop runs zero times. Allocation refusal returns the original array and no word. A committing cursor can also refuse on a short initialized prefix.
+
+| Form | Supported composition |
+| --- | --- |
+| Single-array edit | Use element scans such as `for x in reverse a limit count { ... }`, checked single-position edits, counted index loops, logarithmic `descend` and `ascend` traversals, or shrinking prefixes. A scan snapshots its visit limit at entry and can stop with an early return. An element loan excludes nested traversal or a second loan of the whole array. Use `partition` for binary search over a true prefix. The checker bounds the search. The library supplies any sortedness or monotonicity invariant. |
+| Single-array call | A fixed-length helper can run between edits. `call f(a, expr) into w;` writes a returned word to an existing slot after evaluating the arguments. `return call f(a, expr);` forwards a word. A growing helper can be forwarded at entry or used with `try call ... else return;` at entry followed by fixed-length work. A chain of read-only equality guards can precede these fallible operations. |
+| Single append | `try reserve a else return;` at entry secures one `push a w;`. A possible refusal must precede writes. The checker admits one such reservation, possibly after read-only early-return guards. The successful continuation can edit the extended array. |
+| Stream | A function with readers has a checked traversal form. It can scan readers to update private words and emit, or use a two-reader cursor with a preference expression and an optional final commit. A one-reader batch may run one void helper per visit, optionally branching below and at an incoming word limit, followed by at most one fixed void pass with no word operands. The full branch must preserve length. The batch reserves sufficient storage before editing. |
+
+These forms have different bodies. An array scan does not acquire arbitrary nested blocks. A stream batch cannot mix a destination call with more statements in its visit. A two-reader commit writes specified fields into the initialized prefix, preserving the suffix. A guard may return successfully before a commit. See the [checked access and traversal rules](Resources.md#checking-one-position) and [stream forms and pricing](Resources.md#variable-length-output).
+
+## Owners and loans
+
+An `own fn` consumes one ownership context and returns its successor. For example, `own fn f(array, array, word width) returns (array, array)` takes two simultaneous array owners. Products are binary and may be nested with explicit parentheses. An empty block passes its owner through. `first { ... }` and `second { ... }` run a block on one component while its sibling stays live, including any private credits. `reorder (a, (b, c)) to ((c, a), b);` rearranges those owners using each leaf exactly once. Names in a permutation are local to that instruction.
+
+`linear Ticket { Held(pending); }` declares a nominal type with private cases. `exits Attempt { Ready(Ticket); Full(array); }` publishes its cases for external matching. Only the declaring file can `wrap` either kind. `match` is exhaustive and passes each arm its payload. `match first` or `match second` matches a product component and keeps the sibling in place. All arms must produce the same owner shape. An owning `if wordName == 0 { ... } else { ... }` has the same join rule. Neither block-local words nor internal payloads become pool bindings automatically.
+
+| Operation | Result and obligations |
+| --- | --- |
+| `reserve n;` | Returns `reservation` with `ready(pending)` or `refused(array)`. The successful owner holds credits for `fill x;` or `cancel;`. Both close the obligation. Cancellation keeps the initialized prefix and any acquired capacity. Refusal returns the original array. |
+| `commit(x, y);` or `trim n;` | Returns `patch`, with `ok(array)` or `short(array)`. Commit replaces a prefix and trim removes a suffix. Both check initialized length before editing and leave the array intact on `short`. |
+| `scratch { ... } else { ... }` | Acquires a header when a cell fits. The success block receives `(array, A)` and returns `(array, B)`. Scope exit drops the leading array and returns `B`. The fallback takes `A` directly to `B`. The release follows the returned position, so reordering can intentionally return a replacement array. |
+| `save x;` and `take x;` | Save adds a leading `cell` to the current owner and funds its later consumption. Take consumes that cell and binds its word in the rest of the block. Save is mandatory and insufficient storage is a preflight error. Taking an old word first can fund a replacement cell in the same call. |
+| `start;`, `advance item = expr;`, `cancel;` | A built-in walk can save one position and a cleanup credit, yield after one edit and be cancelled with the edits so far. Libraries can also represent resumable work with ordinary private types and saved cells. |
+
+An owning `call f(args);` transfers the entire context to an earlier owning function. `borrow f(args);` lends the array or product for one array call and returns the owners to the context.
+
+| Borrowed helper | Input | Result |
+| --- | --- | --- |
+| Fixed single-array | `array` | `array`. `borrow f(args) into x;` needs a word-returning helper and binds a fresh immutable word for the remainder of the block. `borrow first.second.f(args) into x;` restores the focused owner and binds in the surrounding block. |
+| Growing single-array | `array` | `loan(array)` with `ok(array)` or `full(array)`. The bare loan discards a scalar result. |
+| Preallocated one-reader stream | `(array, array)` | `loan(array, array)` (also spelled `loan`) with `ok` or `full`, each carrying the pair in its original order. The checker requires a preallocation certificate and a growth bound of at most one word per visit with no extra emits. Checked capped stream contracts can be borrowed in this form. |
+| Committing two-reader cursor | `(array, (array, array))` | `commit` with `ok` or `short`, each carrying all three arrays in order. The current checker requires an unguarded cursor ending in a commit. |
+
+Refused loans keep the destination intact, and shared readers are returned unchanged on either exit. These built-in result tags can be matched but cannot be forged with `wrap`. Even a loan that returns a word at a pool or array call cannot bind it in an owning function if the helper can grow. This is a gap in the result forms. Likewise, direct streams accept some safe traversals that the current loan forms cannot express, including guarded reports and multiple emitting readers. A direct call or a helper with the supported loan shape is an option when the algorithm permits it. See [ownership and loan examples](Ownership.md#borrowing-an-array-function).
+
+## Pools, exits and credit
+
+`steps` in the pool header starts in the host balance. `draw K;` moves credits into the liquid balance, `release K;` moves them back, and `burn K;` destroys liquid credits. Pool operations run in order. Arrays and word cells must be dropped or consumed before exit. A wrapped owner, reservation, walk or saved cell has to be resolved by a library call.
+
+`array a;` creates an empty owner. `push a 7;`, `pop a;`, `read a 0;` and `write a 0 7;` operate on it directly. Each costs one step before resize costs. Growth on push needs an additional setup step, one step per copied word and space for the replacement block. `move a b;` transfers the live owner to a fresh name and `drop b;` releases the array's storage. Both cost one step. A direct pool push that cannot allocate is a preflight error. Use a fallible library call to branch on a failed allocation.
+
+- `call f(log, src, word amount) then word status { ... } else { ... };` borrows arrays. On success the loans end and the returned word becomes a new pool cell. The binding lasts until it is consumed or dropped. Use `then { ... }` for a success continuation without a binding, or `then push log` to append a scalar result at the ordinary push cost after the loan settles. On refusal only the fallback runs. A selected refusal without an `else` rejects the pool.
+- `let (a, b) = call f(a, b, word amount);` moves owners. Inputs and outputs each use pairwise distinct names. The outputs may reuse consumed names and must otherwise be fresh. A pool can bind a named exit as an owner. Case analysis runs inside an owning function, which can return the arrays or another owner. Pool `if count == literal { ... } else { ... };` compares natural counts and does not inspect a tag.
+- A charged refusal is a normal result of a fallible allocation or short report. A stale handle, invalid call, insufficient grant or insufficient frames is a checking error. A fallback cannot repair a failed entry gate. An unprovable published bound rejects the library before the pool is evaluated. The [ingestion walkthrough](../examples/README.md) follows these cases through refusal, cleanup and retry.
+
+An array call reserves its body grant plus one dispatch step and any reads of named pool words. Owning grants include dispatch. Nested calls add frames and sequential calls reuse them. Focus, match, wrap and reorder each have a step charge. Words stored in a frame require no pool cells. Cells saved across calls and arrays in scratch scopes do. Credits held in an owner can pay its operations. Only liquid credits and guaranteed immediate refunds can fund the next liquid gate.
+
+## Publishing a resource contract
+
+An array `steps at_most E` checks and advertises a body ceiling. Expressions use naturals, `+`, `*`, `n` and `bits(n)` or `bits(n+offset)`. Here `n` sums initialized array lengths at entry, counting each formal input position. An inferred direct reservation can use concrete lengths, spare capacity or an entry guard. An explicit ceiling fixes the advertised reservation.
+
+A `contract fn` alias publishes a checked body ceiling, frame cap and refusal-step cap for a one-reader stream. Write `append capped count on full steps at_most R = provider;` after the step and frame caps. With entry destination length `d`, reader length `m` and an incoming limit `k` in the designated word position, the contract caps growth at `a = min(m, max(0, k-d))`. If the destination has fewer than `a` spare slots, preallocation needs `d+a` free cells for the replacement. The alias adds no dispatch step. The caller can use a guaranteed refusal refund based on `R`, and preflight charges the full body ceiling on success. See [capped stream contracts](Resources.md#capped-stream-contracts).
+
+Owning functions can add `prove { ... }` between their result and body. For example, this checked adapter publishes the resource behavior of a fallible append.
+
+```v
+fn appendSample(mut array log, word sample) steps infer {
+  try reserve log else return;
+  push log sample;
+}
+
+own fn trySample(array, word sample) returns loan(array)
+prove {
+  grant <= capacity + 5, extra_cells <= 2*capacity + 1, frames <= 2;
+  progress with 0 free_cells;
+  on full extra_cells <= 0, growth <= 0;
+} {
+  borrow appendSample(sample);
+}
+```
+
+| Clause | What the caller can rely on |
+| --- | --- |
+| `grant <= G`, `frames <= F` | Sufficient liquid credits at entry and a bound on simultaneous frames. Grant includes dispatch and may exceed actual work. |
+| `extra_cells <= P` | Peak increase above entry occupancy, including copy overlap and temporary storage. |
+| `net_debit <= D`, `growth <= R` | Bounds on the liquid grant less immediate refund and the footprint increase still present on return. These let a following call reuse credits or cells. They default to grant and peak at a contract boundary. |
+| `progress with W free_cells;` | Sufficient unallocated cells at entry when grant and frames are funded. A normal refusal qualifies. An execution can sometimes return below the allowance, depending on the path. |
+| `on Tag ...` | Public top-level exit caps, or `on Tag implies width == 0;` and `on Tag implies width > 0;` for word facts. The proof must cover every compatible path to that exit. |
+| `spare first >= width;`, `on Ready measure allowance >= width;` | Minimum spare capacity on a particular array or a named amount on an opaque owner. A measure projects spare slots or reserved width from a single private constructor. Bounds can refer to a literal, a word parameter or an input observation such as `input.allowance`. These facts follow the owner through products and permutations. |
+| `when width == 0 ...`, `when a == b infer;` | Checks a bound for a word equality case or displays the inferred price for that case. Proof clauses impose no runtime assertions. |
+
+Owning prices use `capacity` for the entire incoming footprint minus one. This is the capacity of a single array. On a product it includes all but one header along with both arrays' slots, so the bound for a focus can be loose. The time caps accept nonnegative quadratic expressions in `capacity` and word parameters. Storage bounds and the progress allowance are nonnegative affine expressions, and frames are a natural literal. An inconclusive coefficient comparison can reject a valid bound.
+
+An owning `call contract f(...);` uses explicit unconditional grant, extra-cell and frame caps and the published exit facts. Without a progress clause it still depends on the linked provider's space requirement. For replaceable providers publish progress and keep the typed ports fixed. Ordinary `call` can use facts from the linked implementation. Both execute the selected provider. The checker still uses concrete data to preflight the rest of a closed pool, so a replacement that meets the library contract may take a different path and require the rest of the schedule to be checked again. See [provider conformance and substitution](Modularity.md) and [resource sequencing](ResourceFlow.md#the-common-rules).
+
+## Scope limits
+
+0.1 covers the library checker and the closed-pool interpreter. Register workers, queues and task slots also exist in the executable, along with [terminals](Terminal.md) and optimizer and scheduler studies. For library-only pools use `slots 0`. The library language has no general recursion, higher-order contracts or arbitrary continuation capture. The checked promises concern abstract receipts and admission. Physical memory, deadlines, host I/O and whole-program functional correctness are outside them. See the [proof boundaries](Review.md#open-proof-obligation).

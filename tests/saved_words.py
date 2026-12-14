@@ -94,6 +94,7 @@ own fn paired(array, array) returns (array, array) {
         checked = invoke(cli, 'check', path)
         for name in ('store', 'direct', 'viaContract', 'guarded', 'paired'):
             check_requirement(checked, name, 1 if body else 0)
+        require('progress from linked implementation of store' in checked, checked)
         summaries.append([row for row in owner_summary(checked, 'viaContract')
                           if not row.startswith(PROGRESS)])
         fixture(path, defs, run, cells=1, frames=3)
@@ -136,6 +137,7 @@ def check_published_progress(cli, path):
     for implementation, needed in ((cheap, 0), (costly, 1)):
         fixture(path, implementation + clients, run, cells=2, frames=3)
         checked = invoke(cli, 'check', path)
+        require('progress from linked implementation' not in checked, checked)
         check_progress_promise(checked, 'store', 1)
         check_requirement(checked, 'store', needed)
         check_requirement(checked, 'direct', needed)

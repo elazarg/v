@@ -1,0 +1,9 @@
+draw 200 | work=0 host=0 free=200 held=0 cells=0 slots=0 burned=0
+array log length=0 capacity=0 words=[] | work=1 host=0 free=199 held=0 cells=1 slots=0 burned=0
+push log 41 length=1 capacity=1 words=[41] | work=2 host=0 free=197 held=0 cells=2 slots=0 burned=0
+array scratch length=0 capacity=0 words=[] | work=1 host=0 free=196 held=0 cells=3 slots=0 burned=0
+push scratch 9 length=1 capacity=1 words=[9] | work=2 host=0 free=194 held=0 cells=4 slots=0 burned=0
+call submitSamples((log, scratch)) -> (log, scratch) (array, array) need=22 spent=22 returned=0 held=0 | work=22 host=0 free=172 held=0 cells=8 during=10 slots=0 burned=0
+drop log length=5 capacity=5 words=[41, 52, 52, 52, 52] | work=1 host=0 free=171 held=0 cells=2 slots=0 burned=0
+drop scratch length=0 capacity=1 words=[] | work=1 host=0 free=170 held=0 cells=0 slots=0 burned=0
+total host=0 free=170 work=30 burned=0
