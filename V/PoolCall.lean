@@ -3,15 +3,13 @@ import V.PoolSyntax
 namespace V
 
 /-- A call's normal path follows result delivery. The other path is
-    entered only on allocation refusal. A comparison selects by equality. -/
+    entered only on allocation refusal. A condition selects by truth. -/
 def Op.continuation (op : Op) (alternate : Bool) : List Op :=
   match op, alternate with
-  | .branch _ _ yes _, false => yes
-  | .branch _ _ _ no, true => no
+  | .branch _ yes _, false => yes
+  | .branch _ _ no, true => no
   | .apply _ _ _ _ _ success _, false => success
-  | .apply _ _ _ _ _ _ (some fallback), true
-  | .invoke _ _ _ (some fallback) _, true
-  | .stream _ _ _ _ (some fallback) _, true => fallback
+  | .apply _ _ _ _ _ _ (some fallback), true => fallback
   | _, _ => []
 
 theorem Op.continuation_smaller {op child : Op} {alternate : Bool}
@@ -28,18 +26,13 @@ theorem Op.child_smaller {op child : Op} (h : child ∈ op.children) :
   rcases List.mem_append.mp h with h | h <;> exact continuation_smaller h
 
 /-- Static linking checks literal ranges and arity even on untaken paths. -/
-def PoolArg.literalOrZero : PoolArg → Nat
+def Expr.literalOrZero : Expr → Nat
   | .lit n => n
-  | .word _ => 0
+  | _ => 0
 
-/-- Each live argument requires one read before the loan starts. -/
-def PoolArg.readCost : PoolArg → Nat
+/-- Immediate arguments are free. Evaluate other expressions once before transfer. -/
+def Expr.readCost : Expr → Nat
   | .lit _ => 0
-  | .word _ => 1
-
-def PoolExpr.cost : PoolExpr → Nat
-  | .lit _ | .var _ | .length _ => 1
-  | .div value _ => value.cost + 2
-  | .min left right => left.cost + right.cost + 1
+  | e => e.cost
 
 end V

@@ -1,0 +1,9 @@
+draw 24 | work=0 host=3 free=24 held=0 cells=0 slots=0 burned=0
+array frame length=0 capacity=0 words=[] | work=1 host=3 free=23 held=0 cells=1 slots=0 burned=0
+push frame 11 length=1 capacity=1 words=[11] | work=2 host=3 free=21 held=0 cells=2 slots=0 burned=0
+push frame 19 length=2 capacity=2 words=[11, 19] | work=3 host=3 free=18 held=0 cells=3 during=4 slots=0 burned=0
+call completeFrame(frame, 4, 4294967295) -> result SampleAppend need=18 spent=18 returned=0 held=0 | work=18 host=3 free=0 held=0 cells=5 during=7 slots=0 burned=0
+draw 3 | work=0 host=0 free=3 held=0 cells=5 slots=0 burned=0
+call releaseFrame(result) -> frame array need=2 spent=2 returned=0 held=0 | work=2 host=0 free=1 held=0 cells=5 slots=0 burned=0
+drop frame length=4 capacity=4 words=[11, 19, 4294967295, 4294967295] | work=1 host=0 free=0 held=0 cells=0 slots=0 burned=0
+total host=0 free=0 work=27 burned=0

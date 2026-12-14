@@ -131,7 +131,7 @@ def readers (s : Store) (names : List String) : Except String (List Buffer) :=
     let .buffer b := t.asset | throw s!"'{key}' is not an array"
     return b
 
-private def stream (table : Borrow.Table) (s : Store) (space : Nat) (fn name : String)
+def stream (table : Borrow.Table) (s : Store) (space : Nat) (fn name : String)
     (names : List String) (args : List Nat) (preflight : Nat → Nat → Except String Unit) :
     Except String (Transfer s) := do
   let ⟨f, words⟩ ← Borrow.resolveStream table fn name names args
@@ -148,7 +148,7 @@ private def stream (table : Borrow.Table) (s : Store) (space : Nat) (fn name : S
       out.result out.after debit out.scratch out.work valid.1 valid.2
   | _ => throw s!"'{name}' is not an array"
 
-private def invoke (table : Borrow.Table) (s : Store) (space : Nat) (fn name : String)
+def invoke (table : Borrow.Table) (s : Store) (space : Nat) (fn name : String)
     (args : List Nat) (preflight : Nat → Nat → Except String Unit) : Except String (Transfer s) := do
   let ⟨f, words⟩ ← Borrow.resolve table fn args
   let owner ← s.take name
@@ -162,25 +162,25 @@ private def invoke (table : Borrow.Table) (s : Store) (space : Nat) (fn name : S
 
 /-- Resolve all word arguments before transferring owners. Charge reads
     at each admission check and once in the final receipt. -/
-private def withArguments (s : Store) (args : List PoolArg)
+private def withArguments (s : Store) (args : List Expr)
     (preflight : Nat → Nat → Except String Unit)
     (run : List Nat → (Nat → Nat → Except String Unit) → Except String (Transfer s)) :
     Except String (Transfer s) := do
-  let values ← args.mapM (PoolArg.read s)
-  let reads := (args.map PoolArg.readCost).sum
+  let values ← args.mapM (Expr.readArg s)
+  let reads := (args.map Expr.readCost).sum
   let t ← run values (fun need frames => preflight (reads + need) frames)
   return t.withReads reads
 
-private theorem argument_resources {s : Store} {args : List PoolArg}
+private theorem argument_resources {s : Store} {args : List Expr}
     {preflight : Nat → Nat → Except String Unit}
     {run : List Nat → (Nat → Nat → Except String Unit) → Except String (Transfer s)}
     {t : Transfer s} (h : withArguments s args preflight run = .ok t) :
-    let reads := (args.map PoolArg.readCost).sum
-    ∃ values loan, args.mapM (PoolArg.read s) = .ok values ∧
+    let reads := (args.map Expr.readCost).sum
+    ∃ values loan, args.mapM (Expr.readArg s) = .ok values ∧
       run values (fun need frames => preflight (reads + need) frames) = .ok loan ∧
       t = loan.withReads reads := by
-  let reads := (args.map PoolArg.readCost).sum
-  cases hv : args.mapM (PoolArg.read s) with
+  let reads := (args.map Expr.readCost).sum
+  cases hv : args.mapM (Expr.readArg s) with
   | error => simp [withArguments, hv, Bind.bind, Except.bind] at h
   | ok values =>
     let check := fun need frames => preflight (reads + need) frames
@@ -200,15 +200,13 @@ def quote (env : List Entry) (s : Store) (op : Op)
   match op with
   | .word name expr => bindWord s name (← expr.toWord s) (expr.cost + 1)
   | .assign name expr => assignWord s name expr
-  | .branch test value _ _ => compareCount s test value
+  | .branch test _ _ => testCondition s test
   | .apply fn name inputs args _ _ _ =>
     withArguments s args preflight fun values check =>
       if inputs.isEmpty then invoke table s space fn name values check
       else stream table s space fn name inputs values check
   | .bindOwner dest fn source args =>
     withArguments s args preflight (bindOwner table.owners s space dest fn source)
-  | .stream fn name inputs args _ _ => stream table s space fn name inputs args preflight
-  | .invoke fn name args _ _ => invoke table s space fn name args preflight
   | .draw k => return boundary s k 0 0 s!"draw {k}"
   | .release k => return boundary s 0 k 0 s!"release {k}"
   | .burn k => return boundary s 0 0 k s!"burn {k}"
@@ -358,11 +356,11 @@ def quote (env : List Entry) (s : Store) (op : Op)
 /-- Either exit pays the same dispatch tick and returns every unused step
     of the selected entry grant. Failure also preserves the entire store,
     including every unrelated owner, in its original order. -/
-theorem invoke_resources {env : List Entry} {s : Store} {fn name : String}
-    {args : List Nat} {fallback : Option (List Op)} {pushTo : Option String} {table : Borrow.Table}
+theorem invoke_resources {s : Store} {fn name : String}
+    {args : List Nat} {table : Borrow.Table}
     {space : Nat} {t : Transfer s}
     {preflight : Nat → Nat → Except String Unit}
-    (h : quote env s (.invoke fn name args fallback pushTo) table space preflight = .ok t) :
+    (h : invoke table s space fn name args preflight = .ok t) :
     1 ≤ t.frames ∧ t.need = t.work + t.give ∧ (t.settle ()).spent = t.work ∧
     (t.full = true → t.after = s ∧ t.scratch = 0) ∧
     ∃ (owner : Store.Taken s name) (b : Buffer) (f : Borrow.Function)
@@ -375,13 +373,13 @@ theorem invoke_resources {env : List Entry} {s : Store} {fn name : String}
       t.frames = 1 + f.code.depth ∧ 1 + out.peak.val ≤ t.frames ∧
       (t.full = false → t.after.live = (name, .buffer out.after) :: owner.rest.live) := by
   cases hr : Borrow.resolve table fn args with
-  | error => simp [quote, invoke, Bind.bind, Except.bind, hr] at h
+  | error => simp [invoke, Bind.bind, Except.bind, hr] at h
   | ok args' =>
     obtain ⟨f, words⟩ := args'
     cases ht : s.take name with
-    | error => simp [quote, invoke, Bind.bind, Except.bind, hr, ht] at h
+    | error => simp [invoke, Bind.bind, Except.bind, hr, ht] at h
     | ok owner =>
-      simp only [quote, invoke, Bind.bind, Except.bind, hr, ht] at h
+      simp only [invoke, Bind.bind, Except.bind, hr, ht] at h
       split at h
       · rename_i b hb
         cases hp : preflight (1 + f.entryCost b.data.size b.capacity words) (1 + f.code.depth) <;>
@@ -406,11 +404,11 @@ theorem invoke_resources {env : List Entry} {s : Store} {fn name : String}
 
 /-- The stream reads only the residual store, refunds unused work, and
     commits a single replacement of the output owner on success. -/
-theorem stream_resources {env : List Entry} {s : Store} {fn name : String}
-    {names : List String} {args : List Nat} {fallback : Option (List Op)}
-    {pushTo : Option String} {table : Borrow.Table} {space : Nat} {t : Transfer s}
+theorem stream_resources {s : Store} {fn name : String}
+    {names : List String} {args : List Nat}
+    {table : Borrow.Table} {space : Nat} {t : Transfer s}
     {preflight : Nat → Nat → Except String Unit}
-    (h : quote env s (.stream fn name names args fallback pushTo) table space preflight = .ok t) :
+    (h : stream table s space fn name names args preflight = .ok t) :
     1 ≤ t.frames ∧ t.need = t.work + t.give ∧ (t.settle ()).spent ≤ t.work ∧
     (t.full = true → t.after = s ∧ t.scratch = 0) ∧
     ∃ (owner : Store.Taken s name) (b : Buffer) (f : Borrow.StreamFn)
@@ -425,13 +423,13 @@ theorem stream_resources {env : List Entry} {s : Store} {fn name : String}
       t.scratch = out.scratch ∧ out.after.capacity + t.scratch ≤ b.capacity + space ∧
       (t.full = false → t.after.live = (name, .buffer out.after) :: owner.rest.live) := by
   cases hr : Borrow.resolveStream table fn name names args with
-  | error => simp [quote, stream, Bind.bind, Except.bind, hr] at h
+  | error => simp [stream, Bind.bind, Except.bind, hr] at h
   | ok args' =>
     obtain ⟨f, words⟩ := args'
     cases ht : s.take name with
-    | error => simp [quote, stream, Bind.bind, Except.bind, hr, ht] at h
+    | error => simp [stream, Bind.bind, Except.bind, hr, ht] at h
     | ok owner =>
-      simp only [quote, stream, Bind.bind, Except.bind, hr, ht] at h
+      simp only [stream, Bind.bind, Except.bind, hr, ht] at h
       split at h
       · rename_i b hb
         cases hi : readers owner.rest names with
@@ -459,30 +457,29 @@ theorem stream_resources {env : List Entry} {s : Store} {fn name : String}
     literal call. Preflight includes every argument read before entry.
     Both exits inherit the loan's refund and preservation guarantees. -/
 theorem apply_resources {env : List Entry} {s : Store} {fn name : String}
-    {inputs : List String} {args : List PoolArg} {delivery : Delivery}
+    {inputs : List String} {args : List Expr} {delivery : Delivery}
     {success : List Op} {fallback : Option (List Op)} {table : Borrow.Table}
     {space : Nat} {t : Transfer s} {preflight : Nat → Nat → Except String Unit}
     (h : quote env s (.apply fn name inputs args delivery success fallback)
       table space preflight = .ok t) :
-    let reads := (args.map PoolArg.readCost).sum
-    ∃ values loan, args.mapM (PoolArg.read s) = .ok values ∧
-      quote env s (if inputs.isEmpty then .invoke fn name values none none
-                   else .stream fn name inputs values none none) table space
-        (fun need frames => preflight (reads + need) frames) = .ok loan ∧
-      t = loan.withReads reads := by
-  have proof := argument_resources (args := args) (preflight := preflight) (run := fun values check =>
+    let reads := (args.map Expr.readCost).sum
+    ∃ values loan, args.mapM (Expr.readArg s) = .ok values ∧
+      (let check := fun need frames => preflight (reads + need) frames
+       if inputs.isEmpty then invoke table s space fn name values check
+       else stream table s space fn name inputs values check) = .ok loan ∧
+      t = loan.withReads reads :=
+  argument_resources (run := fun values check =>
     if inputs.isEmpty then invoke table s space fn name values check
     else stream table s space fn name inputs values check) h
-  cases inputs <;> exact proof
 
 /-- The owned call observes exactly the same read surcharge as an array
     call, including when it returns an owner with outstanding credits. -/
 theorem bindOwner_resources {env : List Entry} {s : Store} {fn : String}
-    {dest source : OwnShape} {args : List PoolArg} {table : Borrow.Table}
+    {dest source : OwnShape} {args : List Expr} {table : Borrow.Table}
     {space : Nat} {t : Transfer s} {preflight : Nat → Nat → Except String Unit}
     (h : quote env s (.bindOwner dest fn source args) table space preflight = .ok t) :
-    let reads := (args.map PoolArg.readCost).sum
-    ∃ values loan, args.mapM (PoolArg.read s) = .ok values ∧
+    let reads := (args.map Expr.readCost).sum
+    ∃ values loan, args.mapM (Expr.readArg s) = .ok values ∧
       bindOwner table.owners s space dest fn source values
         (fun need frames => preflight (reads + need) frames) = .ok loan ∧
       t = loan.withReads reads :=

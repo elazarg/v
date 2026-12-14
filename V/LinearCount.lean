@@ -87,44 +87,26 @@ private def Count.select (c y n : LocalWord k p) : Count k p :=
       · exact Nat.le_trans (n.bound xs x) (read_le h xs))
   else .word read
 
-/-- Natural intermediates need no range check. A minimum can establish
-    the missing word bound on either side of a length expression. -/
-private def compileCount (params : List String) (p : Port)
+private def ownerContext (params : List String) (p : Port)
     (fullRange : Operand params.length → Bool) :
-    Expr → Except String (Count params.length p)
-  | .var name => return .operand (← Operand.compile params (.var name))
-  | .lit n => match Word.ofNat? n with
+    ScalarContext (Count params.length p) (LocalWord params.length p) where
+  variableRef name := return .operand (← Operand.compile params (.var name))
+  literal n := match Word.ofNat? n with
     | some w => .ok (.operand (.lit w))
     | none => .ok ⟨fun _ _ => n, Count.zero, fun _ _ => Nat.zero_le _, none⟩
-  | .length path => do
+  length path := do
     let read ← lengthAt p (if path == "self" then [] else path.splitOn ".")
     return ⟨fun _ x => read x, Count.zero, fun _ _ => Nat.zero_le _, none⟩
-  | .bin .div a (.lit (d + 1)) => do
-    let d := d + 1
-    let l ← compileCount params p fullRange a
+  quotient l d := do
     if d == 1 then return l
     return ⟨fun xs x => l.read xs x / d, Count.zero, fun _ _ => Nat.zero_le _, l.ceiling.map fun c =>
       ⟨c.val, fun xs x => Nat.le_trans (Nat.div_le_self _ _) (c.property xs x)⟩⟩
-  | .bin op a b => do
-    let left ← compileCount params p fullRange a
-    if let (.div, .lit 0, none) := (op, b, left.ceiling) then
-      throw "count division requires a positive natural number divisor"
-    let l ← left.asWord
-    let r ← (← compileCount params p fullRange b).asWord
-    return .word fun xs x => op.evalWord (l.read xs x) (r.read xs x)
-  | .compare op a b => do
-    let l ← (← compileCount params p fullRange a).asWord
-    let r ← (← compileCount params p fullRange b).asWord
-    return .word (fun xs x => op.evalWord (l.read xs x) (r.read xs x))
-      (.lit ⟨1, by decide⟩) (fun _ _ => op.evalWord_le _ _)
-  | .select c yes no => do
-    let test ← (← compileCount params p fullRange c).asWord
-    let y ← (← compileCount params p fullRange yes).asWord
-    let n ← (← compileCount params p fullRange no).asWord
-    return .select test y n
-  | .min a b => do
-    let l ← compileCount params p fullRange a
-    let r ← compileCount params p fullRange b
+  asWord c := c.asWord
+  binary op l r := .word fun xs x => op.evalWord (l.read xs x) (r.read xs x)
+  compare op l r := .word (fun xs x => op.evalWord (l.read xs x) (r.read xs x))
+    (.lit ⟨1, by decide⟩) (fun _ _ => op.evalWord_le _ _)
+  select := Count.select
+  minimum l r :=
     let read := fun xs x => Nat.min (l.read xs x) (r.read xs x)
     -- Both candidates come with a proof. Prefer an informative ceiling
     -- over the whole word range, regardless of operand order.
@@ -135,13 +117,13 @@ private def compileCount (params : List String) (p : Port)
       r.ceiling.map fun c =>
         ⟨c.val, fun xs x => Nat.le_trans (Nat.min_le_right _ _) (c.property xs x)⟩
     let lower := l.common r
-    return ⟨read, lower.val, lower.property, match left, right with
+    ⟨read, lower.val, lower.property, match left, right with
       | some u, some v => if fullRange u.val then some v else some u
       | _, _ => left.or right⟩
 
 def LocalWord.compile (params : List String) (p : Port) (expr : Expr)
     (fullRange : Operand params.length → Bool) :
     Except String (LocalWord params.length p) := do
-  (← compileCount params p fullRange expr).asWord "local count"
+  (← expr.scalar (ownerContext params p fullRange)).asWord "local count"
 
 end V.Linear

@@ -151,15 +151,19 @@ def State.admit (s : State p) (t : Transfer s.store) :
 /-- Admission checks the complete reservation against the caller's liquid
     balance. Its continuation immediately sees the exact unused amount. -/
 theorem State.invoke_balance (s : State p) {env : List Entry} {fn name : String}
-    {args : List Nat} {fallback : Option (List Op)} {pushTo : Option String} {table : Borrow.Table}
+    {args : List Expr} {fallback : Option (List Op)} {delivery : Delivery} {success : List Op} {table : Borrow.Table}
     {t : Transfer s.store}
     {preflight : Nat → Nat → Except String Unit}
-    (q : quote env s.store (.invoke fn name args fallback pushTo) table (p.cells - s.store.cells) preflight = .ok t)
+    (q : quote env s.store (.apply fn name [] args delivery success fallback) table (p.cells - s.store.cells) preflight = .ok t)
     {next} (_admitted : s.admit t = .ok next) :
     t.need ≤ s.free ∧ next.val.free + (t.settle ()).spent = s.free := by
-  obtain ⟨_, cost, paid, _⟩ := invoke_resources q
+  obtain ⟨values, loan, _, call, rfl⟩ := apply_resources q
+  simp only [List.isEmpty_nil, ite_true] at call
+  obtain ⟨_, cost, paid, _⟩ := invoke_resources call
   obtain ⟨_, _, funded, returned, _⟩ := next.property
-  exact ⟨funded, by omega⟩
+  refine ⟨funded, ?_⟩
+  simp only [Transfer.withReads] at returned ⊢
+  omega
 
 /-- Keep the operation and its ledger separate so a comparison can
     display selected observations without parsing a rendered trace. -/
@@ -229,14 +233,13 @@ private def route (env : List Entry) (op : Op) (s : Store) (full : Bool)
     (result : Option Word) : Except String (Bool × Option (Transfer s)) := do
   if full then
     match op with
-    | .invoke _ _ _ (some _) _ | .stream _ _ _ _ (some _) _ | .apply _ _ _ _ _ _ (some _) =>
+    | .apply _ _ _ _ _ _ (some _) =>
       return (true, none)
-    | .invoke fn _ _ none _ | .stream fn _ _ _ none _ | .apply fn _ _ _ _ _ none =>
+    | .apply fn _ _ _ _ _ none =>
       throw s!"'{fn}' could not reserve space, missing else block"
     | _ => throw "unhandled allocation failure"
   match op with
   | .branch .. => return (result.map Fin.val != some 1, none)
-  | .invoke fn _ _ _ (some dest) | .stream fn _ _ _ _ (some dest)
   | .apply fn _ _ _ (.push dest) _ _ =>
     let some word := result | throw s!"'{fn}' did not return a word"
     return (false, some (← quote env s (.push dest word.val)))

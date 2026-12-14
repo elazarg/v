@@ -59,7 +59,7 @@ private def single (pool : Pool) (table : Borrow.Table) (inlineCalls : Bool) : I
       let body := if keepPadding then 40 else if b.capacity == 3 then 2 else 4
       let quote ← checked (price.quote 2 b.capacity [])
       let s := Store.empty.put "a" (.buffer b) (by decide)
-      let t ← checked (Pool.quote [] s (.invoke name "a" [1] none none) table space)
+      let t ← checked (Pool.quote [] s (.apply name "a" [] [.lit 1] .discard [] none) table space)
       ensure (quote == body && t.need == 1 + body && t.give == body - work)
         s!"{price.mode} {name} grant and refund at capacity {b.capacity} with {space} free cells"
 

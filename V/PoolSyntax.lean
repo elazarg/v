@@ -155,15 +155,6 @@ def OwnShape.names : OwnShape → List String
   | .name value => [value]
   | .pair left right => left.names ++ right.names
 
-/-- Lengths and their quotients stay natural until a word is stored. -/
-inductive PoolExpr where
-  | lit (value : Nat)
-  | var (name : String)
-  | length (array : String)
-  | min (left right : PoolExpr)
-  | div (value : PoolExpr) (divisor : Nat)
-  deriving Repr, Inhabited
-
 inductive CallMode where
   | linked
   | contract
@@ -289,11 +280,6 @@ structure OwnFn where
   source : SourceLocation := {}
   deriving Repr, Inhabited
 
-inductive PoolArg where
-  | lit (value : Nat)
-  | word (name : String)
-  deriving Repr, Inhabited
-
 inductive Delivery where
   | discard
   | push (dest : String)
@@ -302,10 +288,10 @@ inductive Delivery where
 
 /-- Commands at the host boundary. A pool is a finite, closed ownership scope. -/
 inductive Op where
-  | word (name : String) (value : PoolExpr)
-  | assign (name : String) (value : PoolExpr)
-  | branch (test : PoolExpr) (value : Nat) (yes no : List Op)
-  | apply (fn array : String) (inputs : List String) (args : List PoolArg)
+  | word (name : String) (value : Expr)
+  | assign (name : String) (value : Expr)
+  | branch (test : Expr) (yes no : List Op)
+  | apply (fn array : String) (inputs : List String) (args : List Expr)
       (delivery : Delivery) (success : List Op) (fallback : Option (List Op))
   | draw (amount : Nat)
   | release (amount : Nat)
@@ -324,11 +310,7 @@ inductive Op where
   | grant (name : String) (amount : Nat)
   | dispatch (name : String)
   | cancel (name : String)
-  | invoke (fn array : String) (args : List Nat) (fallback : Option (List Op))
-      (pushTo : Option String)
-  | stream (fn array : String) (inputs : List String) (args : List Nat)
-      (fallback : Option (List Op)) (pushTo : Option String)
-  | bindOwner (dest : OwnShape) (fn : String) (source : OwnShape) (args : List PoolArg)
+  | bindOwner (dest : OwnShape) (fn : String) (source : OwnShape) (args : List Expr)
   deriving Repr, Inhabited
 
 /-- A short source description, independent of the execution trace. -/
@@ -336,7 +318,7 @@ def Op.label : Op → String
   | .word name _ => s!"word {name}"
   | .assign name _ => s!"set {name}"
   | .branch .. => "if"
-  | .invoke fn .. | .stream fn .. | .apply fn .. | .bindOwner _ fn .. => s!"call {fn}"
+  | .apply fn .. | .bindOwner _ fn .. => s!"call {fn}"
   | .draw n => s!"draw {n}"
   | .release n => s!"release {n}"
   | .burn n => s!"burn {n}"

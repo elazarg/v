@@ -29,4 +29,44 @@ theorem Bin.div_val (x y : Word) : (Bin.div.evalWord x y).val = x.val / y.val :=
 
 theorem Word.min_val (x y : Word) : (min x y).val = Nat.min x.val y.val := rfl
 
+/-- A scalar context supplies the meaning of a count and the evidence
+    needed to use it as a word. In an array frame both are already words.
+    Ownership carries symbolic bounds. A pool has concrete values. -/
+structure ScalarContext (C W : Type) where
+  literal : Nat → Except String C
+  variableRef : String → Except String C
+  length : String → Except String C
+  minimum : C → C → C
+  quotient : C → Nat → Except String C
+  asWord : C → Except String W
+  binary : Bin → W → W → C
+  compare : Cmp → W → W → C
+  select : W → W → W → C
+
+/-- Only minima and positive literal quotients can consume counts
+    directly. Check word operands eagerly, even in an unselected arm. -/
+def Expr.scalar (ctx : ScalarContext C W) : Expr → Except String C
+  | .lit n => ctx.literal n
+  | .var name => ctx.variableRef name
+  | .length path => ctx.length path
+  | .min a b => return ctx.minimum (← a.scalar ctx) (← b.scalar ctx)
+  | .bin .div a (.lit (d + 1)) => do ctx.quotient (← a.scalar ctx) (d + 1)
+  | .bin op a b => do
+    let left ← a.scalar ctx
+    let x ← (ctx.asWord left).mapError fun msg =>
+      match op, b with
+      | .div, .lit 0 => s!"{msg}. Count division requires a positive natural number divisor"
+      | _, _ => msg
+    let y ← ctx.asWord (← b.scalar ctx)
+    return ctx.binary op x y
+  | .compare op a b => do
+    let x ← ctx.asWord (← a.scalar ctx)
+    let y ← ctx.asWord (← b.scalar ctx)
+    return ctx.compare op x y
+  | .select c a b => do
+    let test ← ctx.asWord (← c.scalar ctx)
+    let yes ← ctx.asWord (← a.scalar ctx)
+    let no ← ctx.asWord (← b.scalar ctx)
+    return ctx.select test yes no
+
 end V
