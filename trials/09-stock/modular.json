@@ -1,0 +1,311 @@
+{
+  "control": {
+    "A": {
+      "cases": 1,
+      "costs": [
+        120
+      ],
+      "failed": [],
+      "summary": [
+        "own recordedMove(((array, array), array), word sku, word amount, word reverse) returns ((array, array), array) grant at_most 298 extra_cells at_most 0 frames 5",
+        "  all inputs grant at_most 298 extra_cells at_most 0 frames 5 verified grant <= 298, extra_cells <= 0, frames <= 5",
+        "  uses contract stockOpen",
+        "  uses contract stockMove",
+        "  uses contract stockClose"
+      ]
+    },
+    "faulty": {
+      "cases": 1,
+      "costs": [
+        120
+      ],
+      "failed": [
+        {
+          "name": "debit",
+          "observed": {
+            "exits": [
+              "Moved"
+            ],
+            "pairs": [
+              {
+                "capacities": [
+                  1,
+                  1
+                ],
+                "left": [
+                  11
+                ],
+                "right": [
+                  1
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "summary": [
+        "own recordedMove(((array, array), array), word sku, word amount, word reverse) returns ((array, array), array) grant at_most 298 extra_cells at_most 0 frames 5",
+        "  all inputs grant at_most 298 extra_cells at_most 0 frames 5 verified grant <= 298, extra_cells <= 0, frames <= 5",
+        "  uses contract stockOpen",
+        "  uses contract stockMove",
+        "  uses contract stockClose"
+      ]
+    }
+  },
+  "probe": {
+    "expected": {
+      "exits": [
+        "Moved"
+      ],
+      "pairs": [
+        {
+          "capacities": [
+            1,
+            1
+          ],
+          "left": [
+            10
+          ],
+          "right": [
+            1
+          ]
+        }
+      ]
+    },
+    "moves": [
+      {
+        "amount": 1,
+        "pair": 0,
+        "reverse": 0,
+        "sku": 0
+      }
+    ],
+    "name": "debit",
+    "pairs": [
+      {
+        "capacities": [
+          1,
+          1
+        ],
+        "left": [
+          11
+        ],
+        "right": [
+          0
+        ]
+      }
+    ]
+  },
+  "providers": {
+    "A": {
+      "cases": 24,
+      "costs": [
+        43,
+        45,
+        48,
+        45,
+        46,
+        47,
+        46,
+        120,
+        47,
+        120,
+        48,
+        45,
+        120,
+        122,
+        120,
+        122,
+        122,
+        120,
+        120,
+        68,
+        122,
+        70,
+        120,
+        68,
+        122,
+        68,
+        70,
+        120,
+        43,
+        45,
+        120,
+        120,
+        90,
+        122,
+        120,
+        92,
+        122,
+        120,
+        122,
+        68,
+        90,
+        43,
+        120,
+        120,
+        122,
+        120,
+        90,
+        122,
+        120,
+        122,
+        122,
+        120,
+        68,
+        120,
+        120,
+        122,
+        43,
+        122,
+        46,
+        45,
+        122,
+        90,
+        122,
+        90,
+        120,
+        122,
+        70,
+        70,
+        122,
+        120,
+        120,
+        122,
+        122,
+        92,
+        46,
+        120,
+        120,
+        122,
+        70,
+        120,
+        45,
+        122,
+        122,
+        120,
+        122,
+        48,
+        122,
+        48,
+        120,
+        120,
+        120,
+        122
+      ],
+      "failed": [],
+      "summary": [
+        "own recordedMove(((array, array), array), word sku, word amount, word reverse) returns ((array, array), array) grant at_most 298 extra_cells at_most 0 frames 5",
+        "  all inputs grant at_most 298 extra_cells at_most 0 frames 5 verified grant <= 298, extra_cells <= 0, frames <= 5",
+        "  uses contract stockOpen",
+        "  uses contract stockMove",
+        "  uses contract stockClose"
+      ]
+    },
+    "B": {
+      "cases": 24,
+      "costs": [
+        46,
+        48,
+        50,
+        48,
+        48,
+        50,
+        48,
+        114,
+        50,
+        114,
+        50,
+        48,
+        114,
+        116,
+        114,
+        116,
+        116,
+        114,
+        114,
+        66,
+        116,
+        68,
+        114,
+        66,
+        116,
+        66,
+        68,
+        114,
+        46,
+        48,
+        114,
+        114,
+        84,
+        116,
+        114,
+        86,
+        116,
+        114,
+        116,
+        66,
+        84,
+        46,
+        114,
+        114,
+        116,
+        114,
+        84,
+        116,
+        114,
+        116,
+        116,
+        114,
+        66,
+        114,
+        114,
+        116,
+        46,
+        116,
+        48,
+        48,
+        116,
+        84,
+        116,
+        84,
+        114,
+        116,
+        68,
+        68,
+        116,
+        114,
+        114,
+        116,
+        116,
+        86,
+        48,
+        114,
+        114,
+        116,
+        68,
+        114,
+        48,
+        116,
+        116,
+        114,
+        116,
+        50,
+        116,
+        50,
+        114,
+        114,
+        114,
+        116
+      ],
+      "failed": [],
+      "summary": [
+        "own recordedMove(((array, array), array), word sku, word amount, word reverse) returns ((array, array), array) grant at_most 298 extra_cells at_most 0 frames 5",
+        "  all inputs grant at_most 298 extra_cells at_most 0 frames 5 verified grant <= 298, extra_cells <= 0, frames <= 5",
+        "  uses contract stockOpen",
+        "  uses contract stockMove",
+        "  uses contract stockClose"
+      ]
+    }
+  }
+}

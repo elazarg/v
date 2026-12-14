@@ -41,7 +41,20 @@ lake exe v trace examples/library/counter.v
 lake exe v trace examples/library/accelerometer.v
 ```
 
-In a pool, place `use "codec.vlib";` before local functions and operations. After imports, both pools and libraries can interleave linear types, ownership functions, array functions and stream contracts. Imports resolve relative to the importing file. V loads each canonical path once, rejects cycles and duplicate function names, and checks each library against its own dependencies. Types and functions have separate namespaces. Each name must be unique within its namespace across the linked program. A library can use earlier declarations and its transitive dependencies. Ownership functions may also borrow local array functions declared later in the same file. The linker checks the array functions first.
+In a `.v` pool program, put `use` **inside the braces**, before any local declarations or operations. Save this client next to `codec.vlib`. The trace shows a single delta of 3.
+
+```v
+pool steps 32 cells 2 slots 0 frames 1 {
+  use "codec.vlib";
+  draw 32;
+  array samples;
+  push samples 11;
+  call encode(samples, 8);
+  drop samples;
+}
+```
+
+In a `.vlib` library, imports go at the top of the file. After imports, both pools and libraries can interleave linear types, ownership functions, array functions and stream contracts. Imports resolve relative to the importing file. V loads each canonical path once, rejects cycles and duplicate function names, and checks each library against its own dependencies. Types and functions have separate namespaces. Each name must be unique within its namespace across the linked program. A library can use earlier declarations and its transitive dependencies. Ownership functions may also borrow local array functions declared later in the same file. The linker checks the array functions first.
 
 ### Switch implementations under one contract
 
@@ -140,6 +153,7 @@ All example libraries are development workloads. The [evaluation protocol](docs/
 * [Resumable telemetry](trials/06-telemetry/REPORT.md) tested a new library behind an opaque owner. Both submissions returned all 20 arrays correctly and released all resources. **Neither met the full specification.** One reread consumed readings. The other scanned during close and exceeded its grant in 15 cases. A later [development replay](trials/06-telemetry/private/README.md) keeps two private words and exercises all 238 prefixes with the original input layout.
 * [Offline parcel intake](trials/07-intake/REPORT.md) staged all 22 initial batches correctly with either provider. Only 3/23 complete scenarios passed. An owning function could find a provisional record but could not remove it in place. The [development replay](trials/07-intake/development/README.md) now passes 23/23 with each provider using [suffix removal](examples/library/rollback.vlib), [projected loans and reverse scans](examples/library/backfill.vlib). Using a [visit limit](trials/07-intake/development/README.md#limiting-the-numbering-scan) reduced the direct grant for finishing five tickets after 1,025 words from 15,508 to 123.
 * [Audited reports](trials/08-reports/REPORT.md) passed 18/18 cases with each provider. The client records receipt, tries to update history and logs a loss if history growth fails. A local copy in the second provider costs two steps per invocation. Both give the same caller bounds.
+* [Stock transfers](trials/09-stock/REPORT.md) passed 25/25 cases with each of two independently written libraries. Both moved stock between two owned arrays with zero free cells. A follow-up client proved the same resource bounds even with a deliberately faulty provider that created stock.
 
 A separate [settlement experiment](docs/Ownership.md#settlement-and-the-next-request) shows why a caller may need a guarantee about a particular owner. Two executions finish with the same data and resource totals. Only one can repeat a reservation on the first array. An [owning library](examples/library/spare-retry.vlib) can publish `on Kept spare first >= 3;` in its proof block to identify the array that can retry. The [client](examples/library/spare-retry.v) exercises both acquisition orders with zero free cells. See [spare capacity on a public exit](docs/Ownership.md#spare-capacity-on-a-public-exit).
 

@@ -1,0 +1,2015 @@
+[
+  {
+    "name": "unused-buffers",
+    "pairs": [
+      {
+        "left": [
+          1,
+          2
+        ],
+        "right": [
+          6
+        ],
+        "capacities": [
+          6,
+          1
+        ]
+      }
+    ],
+    "moves": [],
+    "expected": {
+      "exits": [],
+      "pairs": [
+        {
+          "left": [
+            1,
+            2
+          ],
+          "right": [
+            6
+          ],
+          "capacities": [
+            6,
+            1
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "empty-buffers",
+    "pairs": [
+      {
+        "left": [],
+        "right": [],
+        "capacities": [
+          0,
+          0
+        ]
+      }
+    ],
+    "moves": [
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 0,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 4294967295,
+        "amount": 4294967295,
+        "reverse": 4294967295
+      }
+    ],
+    "expected": {
+      "exits": [
+        "Missing",
+        "Missing"
+      ],
+      "pairs": [
+        {
+          "left": [],
+          "right": [],
+          "capacities": [
+            0,
+            0
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "empty-left",
+    "pairs": [
+      {
+        "left": [],
+        "right": [
+          7
+        ],
+        "capacities": [
+          6,
+          5
+        ]
+      }
+    ],
+    "moves": [
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 1,
+        "reverse": 1
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 0,
+        "reverse": 0
+      }
+    ],
+    "expected": {
+      "exits": [
+        "Missing",
+        "Missing"
+      ],
+      "pairs": [
+        {
+          "left": [],
+          "right": [
+            7
+          ],
+          "capacities": [
+            6,
+            5
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "empty-right",
+    "pairs": [
+      {
+        "left": [
+          9
+        ],
+        "right": [],
+        "capacities": [
+          1,
+          2
+        ]
+      }
+    ],
+    "moves": [
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 1,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 1,
+        "reverse": 1
+      }
+    ],
+    "expected": {
+      "exits": [
+        "Missing",
+        "Missing"
+      ],
+      "pairs": [
+        {
+          "left": [
+            9
+          ],
+          "right": [],
+          "capacities": [
+            1,
+            2
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "edge-of-shorter",
+    "pairs": [
+      {
+        "left": [
+          7,
+          8,
+          9
+        ],
+        "right": [
+          1,
+          2
+        ],
+        "capacities": [
+          3,
+          5
+        ]
+      }
+    ],
+    "moves": [
+      {
+        "pair": 0,
+        "sku": 2,
+        "amount": 1,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 1,
+        "amount": 3,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 2,
+        "amount": 0,
+        "reverse": 1
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 1,
+        "reverse": 0
+      }
+    ],
+    "expected": {
+      "exits": [
+        "Missing",
+        "Moved",
+        "Missing",
+        "Moved"
+      ],
+      "pairs": [
+        {
+          "left": [
+            6,
+            5,
+            9
+          ],
+          "right": [
+            2,
+            5
+          ],
+          "capacities": [
+            3,
+            5
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "other-shorter",
+    "pairs": [
+      {
+        "left": [
+          4
+        ],
+        "right": [
+          0,
+          6,
+          8
+        ],
+        "capacities": [
+          4,
+          3
+        ]
+      }
+    ],
+    "moves": [
+      {
+        "pair": 0,
+        "sku": 2,
+        "amount": 7,
+        "reverse": 1
+      },
+      {
+        "pair": 0,
+        "sku": 1,
+        "amount": 1,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 4,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 4,
+        "reverse": 7
+      }
+    ],
+    "expected": {
+      "exits": [
+        "Missing",
+        "Missing",
+        "Moved",
+        "Moved"
+      ],
+      "pairs": [
+        {
+          "left": [
+            4
+          ],
+          "right": [
+            0,
+            6,
+            8
+          ],
+          "capacities": [
+            4,
+            3
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "settles-in-both-directions",
+    "pairs": [
+      {
+        "left": [
+          9,
+          2
+        ],
+        "right": [
+          1,
+          4
+        ],
+        "capacities": [
+          2,
+          2
+        ]
+      }
+    ],
+    "moves": [
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 5,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 1,
+        "amount": 3,
+        "reverse": 1
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 4,
+        "reverse": 1
+      },
+      {
+        "pair": 0,
+        "sku": 1,
+        "amount": 2,
+        "reverse": 0
+      }
+    ],
+    "expected": {
+      "exits": [
+        "Moved",
+        "Moved",
+        "Moved",
+        "Moved"
+      ],
+      "pairs": [
+        {
+          "left": [
+            8,
+            3
+          ],
+          "right": [
+            2,
+            3
+          ],
+          "capacities": [
+            2,
+            2
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "drains-and-refills",
+    "pairs": [
+      {
+        "left": [
+          13
+        ],
+        "right": [
+          0
+        ],
+        "capacities": [
+          1,
+          1
+        ]
+      }
+    ],
+    "moves": [
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 13,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 1,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 13,
+        "reverse": 1
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 1,
+        "reverse": 1
+      }
+    ],
+    "expected": {
+      "exits": [
+        "Moved",
+        "Insufficient",
+        "Moved",
+        "Insufficient"
+      ],
+      "pairs": [
+        {
+          "left": [
+            13
+          ],
+          "right": [
+            0
+          ],
+          "capacities": [
+            1,
+            1
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "unsigned-full-word",
+    "pairs": [
+      {
+        "left": [
+          4294967295
+        ],
+        "right": [
+          0
+        ],
+        "capacities": [
+          1,
+          1
+        ]
+      }
+    ],
+    "moves": [
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 4294967295,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 4294967295,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 4294967295,
+        "reverse": 4294967295
+      }
+    ],
+    "expected": {
+      "exits": [
+        "Moved",
+        "Insufficient",
+        "Moved"
+      ],
+      "pairs": [
+        {
+          "left": [
+            4294967295
+          ],
+          "right": [
+            0
+          ],
+          "capacities": [
+            1,
+            1
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "unsigned-amount",
+    "pairs": [
+      {
+        "left": [
+          1
+        ],
+        "right": [
+          1
+        ],
+        "capacities": [
+          1,
+          1
+        ]
+      }
+    ],
+    "moves": [
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 2147483648,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 4294967295,
+        "reverse": 1
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 1,
+        "reverse": 0
+      }
+    ],
+    "expected": {
+      "exits": [
+        "Insufficient",
+        "Insufficient",
+        "Moved"
+      ],
+      "pairs": [
+        {
+          "left": [
+            0
+          ],
+          "right": [
+            2
+          ],
+          "capacities": [
+            1,
+            1
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "unsigned-index",
+    "pairs": [
+      {
+        "left": [
+          4,
+          5
+        ],
+        "right": [
+          6,
+          7
+        ],
+        "capacities": [
+          4,
+          5
+        ]
+      }
+    ],
+    "moves": [
+      {
+        "pair": 0,
+        "sku": 2147483648,
+        "amount": 1,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 4294967295,
+        "amount": 1,
+        "reverse": 1
+      },
+      {
+        "pair": 0,
+        "sku": 1,
+        "amount": 5,
+        "reverse": 0
+      }
+    ],
+    "expected": {
+      "exits": [
+        "Missing",
+        "Missing",
+        "Moved"
+      ],
+      "pairs": [
+        {
+          "left": [
+            4,
+            0
+          ],
+          "right": [
+            6,
+            12
+          ],
+          "capacities": [
+            4,
+            5
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "sum-exactly-max",
+    "pairs": [
+      {
+        "left": [
+          94
+        ],
+        "right": [
+          4294967205
+        ],
+        "capacities": [
+          1,
+          1
+        ]
+      }
+    ],
+    "moves": [
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 90,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 1,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 1,
+        "reverse": 1
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 1,
+        "reverse": 0
+      }
+    ],
+    "expected": {
+      "exits": [
+        "Moved",
+        "Overflow",
+        "Moved",
+        "Moved"
+      ],
+      "pairs": [
+        {
+          "left": [
+            4
+          ],
+          "right": [
+            4294967295
+          ],
+          "capacities": [
+            1,
+            1
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "reverse-overflow",
+    "pairs": [
+      {
+        "left": [
+          4294967293
+        ],
+        "right": [
+          20
+        ],
+        "capacities": [
+          1,
+          1
+        ]
+      }
+    ],
+    "moves": [
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 3,
+        "reverse": 1
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 2,
+        "reverse": 1
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 4,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 4,
+        "reverse": 1
+      }
+    ],
+    "expected": {
+      "exits": [
+        "Overflow",
+        "Moved",
+        "Moved",
+        "Moved"
+      ],
+      "pairs": [
+        {
+          "left": [
+            4294967295
+          ],
+          "right": [
+            18
+          ],
+          "capacities": [
+            1,
+            1
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "refusal-priority",
+    "pairs": [
+      {
+        "left": [
+          2
+        ],
+        "right": [
+          4294967294
+        ],
+        "capacities": [
+          1,
+          1
+        ]
+      }
+    ],
+    "moves": [
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 3,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 2,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 1,
+        "amount": 4,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 1,
+        "reverse": 0
+      }
+    ],
+    "expected": {
+      "exits": [
+        "Insufficient",
+        "Overflow",
+        "Missing",
+        "Moved"
+      ],
+      "pairs": [
+        {
+          "left": [
+            1
+          ],
+          "right": [
+            4294967295
+          ],
+          "capacities": [
+            1,
+            1
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "zero-on-extremes",
+    "pairs": [
+      {
+        "left": [
+          0,
+          4294967295,
+          4294967295
+        ],
+        "right": [
+          4294967295,
+          0,
+          4294967295
+        ],
+        "capacities": [
+          3,
+          3
+        ]
+      }
+    ],
+    "moves": [
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 0,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 1,
+        "amount": 0,
+        "reverse": 1
+      },
+      {
+        "pair": 0,
+        "sku": 2,
+        "amount": 0,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 2,
+        "amount": 1,
+        "reverse": 0
+      }
+    ],
+    "expected": {
+      "exits": [
+        "Moved",
+        "Moved",
+        "Moved",
+        "Overflow"
+      ],
+      "pairs": [
+        {
+          "left": [
+            0,
+            4294967295,
+            4294967295
+          ],
+          "right": [
+            4294967295,
+            0,
+            4294967295
+          ],
+          "capacities": [
+            3,
+            3
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "direction-is-not-parity",
+    "pairs": [
+      {
+        "left": [
+          2
+        ],
+        "right": [
+          12
+        ],
+        "capacities": [
+          1,
+          1
+        ]
+      }
+    ],
+    "moves": [
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 6,
+        "reverse": 2
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 6,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 4,
+        "reverse": 2147483648
+      }
+    ],
+    "expected": {
+      "exits": [
+        "Moved",
+        "Moved",
+        "Moved"
+      ],
+      "pairs": [
+        {
+          "left": [
+            6
+          ],
+          "right": [
+            8
+          ],
+          "capacities": [
+            1,
+            1
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "distinct-unmodified-slots",
+    "pairs": [
+      {
+        "left": [
+          3,
+          8,
+          17,
+          25
+        ],
+        "right": [
+          55,
+          100,
+          1,
+          0
+        ],
+        "capacities": [
+          7,
+          12
+        ]
+      }
+    ],
+    "moves": [
+      {
+        "pair": 0,
+        "sku": 1,
+        "amount": 17,
+        "reverse": 1
+      },
+      {
+        "pair": 0,
+        "sku": 3,
+        "amount": 19,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 1,
+        "amount": 26,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 2,
+        "amount": 15,
+        "reverse": 0
+      }
+    ],
+    "expected": {
+      "exits": [
+        "Moved",
+        "Moved",
+        "Insufficient",
+        "Moved"
+      ],
+      "pairs": [
+        {
+          "left": [
+            3,
+            25,
+            2,
+            6
+          ],
+          "right": [
+            55,
+            83,
+            16,
+            19
+          ],
+          "capacities": [
+            7,
+            12
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "late-slot",
+    "pairs": [
+      {
+        "left": [
+          0,
+          3,
+          6,
+          9,
+          12,
+          15,
+          18,
+          21,
+          24,
+          27,
+          30,
+          33,
+          36,
+          39,
+          42,
+          45,
+          48,
+          51,
+          54,
+          57,
+          60,
+          63,
+          66,
+          69,
+          72,
+          75,
+          78,
+          81,
+          84,
+          87,
+          90,
+          93,
+          96,
+          99,
+          102,
+          105,
+          108,
+          111,
+          114,
+          117,
+          120,
+          123,
+          126,
+          129,
+          132,
+          135,
+          138,
+          141,
+          144,
+          147,
+          150,
+          153,
+          156,
+          159,
+          162,
+          165,
+          168,
+          171,
+          174,
+          177,
+          180,
+          183,
+          186,
+          189,
+          192,
+          195,
+          198,
+          201,
+          204,
+          207,
+          210,
+          213,
+          216
+        ],
+        "right": [
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          48,
+          49,
+          50,
+          51,
+          52,
+          53,
+          54,
+          55,
+          56,
+          57,
+          58,
+          59,
+          60,
+          61,
+          62,
+          63,
+          64,
+          65,
+          66,
+          67,
+          68,
+          69,
+          70,
+          71,
+          72,
+          73,
+          74,
+          75,
+          76,
+          77,
+          78,
+          79,
+          80,
+          81,
+          82
+        ],
+        "capacities": [
+          73,
+          73
+        ]
+      }
+    ],
+    "moves": [
+      {
+        "pair": 0,
+        "sku": 72,
+        "amount": 121,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 31,
+        "amount": 31,
+        "reverse": 1
+      },
+      {
+        "pair": 0,
+        "sku": 73,
+        "amount": 1,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 72,
+        "amount": 12,
+        "reverse": 1
+      }
+    ],
+    "expected": {
+      "exits": [
+        "Moved",
+        "Moved",
+        "Missing",
+        "Moved"
+      ],
+      "pairs": [
+        {
+          "left": [
+            0,
+            3,
+            6,
+            9,
+            12,
+            15,
+            18,
+            21,
+            24,
+            27,
+            30,
+            33,
+            36,
+            39,
+            42,
+            45,
+            48,
+            51,
+            54,
+            57,
+            60,
+            63,
+            66,
+            69,
+            72,
+            75,
+            78,
+            81,
+            84,
+            87,
+            90,
+            124,
+            96,
+            99,
+            102,
+            105,
+            108,
+            111,
+            114,
+            117,
+            120,
+            123,
+            126,
+            129,
+            132,
+            135,
+            138,
+            141,
+            144,
+            147,
+            150,
+            153,
+            156,
+            159,
+            162,
+            165,
+            168,
+            171,
+            174,
+            177,
+            180,
+            183,
+            186,
+            189,
+            192,
+            195,
+            198,
+            201,
+            204,
+            207,
+            210,
+            213,
+            107
+          ],
+          "right": [
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30,
+            31,
+            32,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            39,
+            40,
+            10,
+            42,
+            43,
+            44,
+            45,
+            46,
+            47,
+            48,
+            49,
+            50,
+            51,
+            52,
+            53,
+            54,
+            55,
+            56,
+            57,
+            58,
+            59,
+            60,
+            61,
+            62,
+            63,
+            64,
+            65,
+            66,
+            67,
+            68,
+            69,
+            70,
+            71,
+            72,
+            73,
+            74,
+            75,
+            76,
+            77,
+            78,
+            79,
+            80,
+            81,
+            191
+          ],
+          "capacities": [
+            73,
+            73
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "spare-is-not-stock",
+    "pairs": [
+      {
+        "left": [
+          8,
+          4294967295
+        ],
+        "right": [
+          7
+        ],
+        "capacities": [
+          14,
+          16
+        ]
+      }
+    ],
+    "moves": [
+      {
+        "pair": 0,
+        "sku": 1,
+        "amount": 4294967295,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 7,
+        "amount": 0,
+        "reverse": 1
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 5,
+        "reverse": 1
+      }
+    ],
+    "expected": {
+      "exits": [
+        "Missing",
+        "Missing",
+        "Moved"
+      ],
+      "pairs": [
+        {
+          "left": [
+            13,
+            4294967295
+          ],
+          "right": [
+            2
+          ],
+          "capacities": [
+            14,
+            16
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "after-overflow",
+    "pairs": [
+      {
+        "left": [
+          18
+        ],
+        "right": [
+          4294967295
+        ],
+        "capacities": [
+          1,
+          1
+        ]
+      }
+    ],
+    "moves": [
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 1,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 10,
+        "reverse": 1
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 11,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 10,
+        "reverse": 0
+      }
+    ],
+    "expected": {
+      "exits": [
+        "Overflow",
+        "Moved",
+        "Overflow",
+        "Moved"
+      ],
+      "pairs": [
+        {
+          "left": [
+            18
+          ],
+          "right": [
+            4294967295
+          ],
+          "capacities": [
+            1,
+            1
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "zero-and-reverse-insufficient",
+    "pairs": [
+      {
+        "left": [
+          10,
+          20
+        ],
+        "right": [
+          0,
+          2
+        ],
+        "capacities": [
+          2,
+          2
+        ]
+      }
+    ],
+    "moves": [
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 0,
+        "reverse": 1
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 1,
+        "reverse": 1
+      },
+      {
+        "pair": 0,
+        "sku": 1,
+        "amount": 3,
+        "reverse": 1
+      },
+      {
+        "pair": 0,
+        "sku": 1,
+        "amount": 2,
+        "reverse": 1
+      }
+    ],
+    "expected": {
+      "exits": [
+        "Moved",
+        "Insufficient",
+        "Insufficient",
+        "Moved"
+      ],
+      "pairs": [
+        {
+          "left": [
+            10,
+            22
+          ],
+          "right": [
+            0,
+            0
+          ],
+          "capacities": [
+            2,
+            2
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "independent-updates",
+    "pairs": [
+      {
+        "left": [
+          8
+        ],
+        "right": [
+          1
+        ],
+        "capacities": [
+          1,
+          1
+        ]
+      },
+      {
+        "left": [
+          8
+        ],
+        "right": [
+          1
+        ],
+        "capacities": [
+          1,
+          1
+        ]
+      }
+    ],
+    "moves": [
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 7,
+        "reverse": 0
+      },
+      {
+        "pair": 1,
+        "sku": 0,
+        "amount": 7,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 3,
+        "reverse": 1
+      },
+      {
+        "pair": 1,
+        "sku": 0,
+        "amount": 2,
+        "reverse": 1
+      }
+    ],
+    "expected": {
+      "exits": [
+        "Moved",
+        "Moved",
+        "Moved",
+        "Moved"
+      ],
+      "pairs": [
+        {
+          "left": [
+            4
+          ],
+          "right": [
+            5
+          ],
+          "capacities": [
+            1,
+            1
+          ]
+        },
+        {
+          "left": [
+            3
+          ],
+          "right": [
+            6
+          ],
+          "capacities": [
+            1,
+            1
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "interleaved-refusals",
+    "pairs": [
+      {
+        "left": [
+          4294967295
+        ],
+        "right": [
+          9
+        ],
+        "capacities": [
+          1,
+          1
+        ]
+      },
+      {
+        "left": [
+          8,
+          99
+        ],
+        "right": [
+          2
+        ],
+        "capacities": [
+          4,
+          5
+        ]
+      }
+    ],
+    "moves": [
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 3,
+        "reverse": 1
+      },
+      {
+        "pair": 1,
+        "sku": 1,
+        "amount": 3,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 3,
+        "reverse": 0
+      },
+      {
+        "pair": 1,
+        "sku": 0,
+        "amount": 5,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 2,
+        "reverse": 1
+      },
+      {
+        "pair": 1,
+        "sku": 0,
+        "amount": 10,
+        "reverse": 1
+      }
+    ],
+    "expected": {
+      "exits": [
+        "Overflow",
+        "Missing",
+        "Moved",
+        "Moved",
+        "Moved",
+        "Insufficient"
+      ],
+      "pairs": [
+        {
+          "left": [
+            4294967294
+          ],
+          "right": [
+            10
+          ],
+          "capacities": [
+            1,
+            1
+          ]
+        },
+        {
+          "left": [
+            3,
+            99
+          ],
+          "right": [
+            7
+          ],
+          "capacities": [
+            4,
+            5
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "three-pair-rotation",
+    "pairs": [
+      {
+        "left": [
+          7,
+          0
+        ],
+        "right": [
+          0,
+          4294967295
+        ],
+        "capacities": [
+          2,
+          2
+        ]
+      },
+      {
+        "left": [],
+        "right": [
+          8
+        ],
+        "capacities": [
+          0,
+          1
+        ]
+      },
+      {
+        "left": [
+          1
+        ],
+        "right": [
+          3
+        ],
+        "capacities": [
+          1,
+          1
+        ]
+      }
+    ],
+    "moves": [
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 7,
+        "reverse": 0
+      },
+      {
+        "pair": 1,
+        "sku": 0,
+        "amount": 0,
+        "reverse": 0
+      },
+      {
+        "pair": 2,
+        "sku": 0,
+        "amount": 3,
+        "reverse": 4294967295
+      },
+      {
+        "pair": 0,
+        "sku": 1,
+        "amount": 7,
+        "reverse": 1
+      },
+      {
+        "pair": 2,
+        "sku": 0,
+        "amount": 4,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 4,
+        "reverse": 1
+      },
+      {
+        "pair": 1,
+        "sku": 0,
+        "amount": 1,
+        "reverse": 1
+      }
+    ],
+    "expected": {
+      "exits": [
+        "Moved",
+        "Missing",
+        "Moved",
+        "Moved",
+        "Moved",
+        "Moved",
+        "Missing"
+      ],
+      "pairs": [
+        {
+          "left": [
+            4,
+            7
+          ],
+          "right": [
+            3,
+            4294967288
+          ],
+          "capacities": [
+            2,
+            2
+          ]
+        },
+        {
+          "left": [],
+          "right": [
+            8
+          ],
+          "capacities": [
+            0,
+            1
+          ]
+        },
+        {
+          "left": [
+            0
+          ],
+          "right": [
+            4
+          ],
+          "capacities": [
+            1,
+            1
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "different-capacities",
+    "pairs": [
+      {
+        "left": [
+          0,
+          4
+        ],
+        "right": [
+          6,
+          1
+        ],
+        "capacities": [
+          4,
+          2
+        ]
+      },
+      {
+        "left": [
+          2
+        ],
+        "right": [
+          0,
+          7
+        ],
+        "capacities": [
+          1,
+          10
+        ]
+      }
+    ],
+    "moves": [
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 5,
+        "reverse": 1
+      },
+      {
+        "pair": 1,
+        "sku": 1,
+        "amount": 0,
+        "reverse": 1
+      },
+      {
+        "pair": 0,
+        "sku": 1,
+        "amount": 1,
+        "reverse": 0
+      },
+      {
+        "pair": 1,
+        "sku": 0,
+        "amount": 2,
+        "reverse": 0
+      },
+      {
+        "pair": 0,
+        "sku": 0,
+        "amount": 5,
+        "reverse": 0
+      },
+      {
+        "pair": 1,
+        "sku": 0,
+        "amount": 1,
+        "reverse": 1
+      }
+    ],
+    "expected": {
+      "exits": [
+        "Moved",
+        "Missing",
+        "Moved",
+        "Moved",
+        "Moved",
+        "Moved"
+      ],
+      "pairs": [
+        {
+          "left": [
+            0,
+            3
+          ],
+          "right": [
+            6,
+            2
+          ],
+          "capacities": [
+            4,
+            2
+          ]
+        },
+        {
+          "left": [
+            1
+          ],
+          "right": [
+            1,
+            7
+          ],
+          "capacities": [
+            1,
+            10
+          ]
+        }
+      ]
+    }
+  }
+]

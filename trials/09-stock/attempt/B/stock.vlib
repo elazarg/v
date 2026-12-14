@@ -1,0 +1,103 @@
+linear StockPair { Buffers(array, array); }
+
+exits StockMove {
+  Moved(StockPair);
+  Missing(StockPair);
+  Insufficient(StockPair);
+  Overflow(StockPair);
+}
+
+fn stockPresent(mut array buf, word sku) returns word steps infer {
+  let present = 0;
+  if index slot = sku in buf {
+    set present = 1;
+  } else {}
+  return present;
+}
+
+fn stockCanDebit(mut array buf, word sku, word amount) returns word steps infer {
+  let count = 0;
+  if index slot = sku in buf {
+    load buf[slot] into count;
+  } else {}
+  return amount <= count;
+}
+
+fn stockCanCredit(mut array buf, word sku, word amount) returns word steps infer {
+  let count = 0;
+  if index slot = sku in buf {
+    load buf[slot] into count;
+  } else {}
+  // Compare against the available room before doing word addition.
+  return amount <= 4294967295 - count;
+}
+
+fn stockDebit(mut array buf, word sku, word amount) steps infer {
+  let count = 0;
+  if index slot = sku in buf {
+    load buf[slot] into count;
+    store buf[slot] count - amount;
+  } else {}
+}
+
+fn stockCredit(mut array buf, word sku, word amount) steps infer {
+  let count = 0;
+  if index slot = sku in buf {
+    load buf[slot] into count;
+    store buf[slot] count + amount;
+  } else {}
+}
+
+own fn stockOpen(array, array) returns StockPair
+prove { grant <= 16, extra_cells <= 0, frames <= 4; } {
+  wrap StockPair.Buffers;
+}
+
+own fn stockClose(StockPair) returns (array, array)
+prove { grant <= 16, extra_cells <= 0, frames <= 4; } {
+  match { Buffers {} }
+}
+
+// Restore the original (left, right) order before wrapping a result.
+own fn stockRestore(array, array, word reverse) returns StockPair {
+  if reverse == 0 {} else {
+    reorder (source, destination) to (destination, source);
+  }
+  wrap StockPair.Buffers;
+}
+
+own fn stockMove(StockPair, word sku, word amount, word reverse) returns StockMove
+prove { grant <= 256, extra_cells <= 0, frames <= 4; } {
+  match {
+    Buffers {
+      if reverse == 0 {} else {
+        reorder (left, right) to (right, left);
+      }
+      // Check both initialized prefixes before inspecting the counts.
+      borrow first.stockPresent(sku) into sourcePresent;
+      borrow second.stockPresent(sku) into destinationPresent;
+      word bothPresent = min(sourcePresent, destinationPresent);
+      if bothPresent == 0 {
+        call stockRestore(reverse);
+        wrap StockMove.Missing;
+      } else {
+        borrow first.stockCanDebit(sku, amount) into canDebit;
+        if canDebit == 0 {
+          call stockRestore(reverse);
+          wrap StockMove.Insufficient;
+        } else {
+          borrow second.stockCanCredit(sku, amount) into canCredit;
+          if canCredit == 0 {
+            call stockRestore(reverse);
+            wrap StockMove.Overflow;
+          } else {
+            first { borrow stockDebit(sku, amount); }
+            second { borrow stockCredit(sku, amount); }
+            call stockRestore(reverse);
+            wrap StockMove.Moved;
+          }
+        }
+      }
+    }
+  }
+}

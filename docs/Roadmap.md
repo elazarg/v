@@ -34,6 +34,7 @@
 | 17. Prove that funding survives provider substitution | Complete for typed compositions | Reuse a caller certificate through nested calls, branches and products. Establish progress at the pool gate and exercise the proof on the trial client. |
 | 18. Carry progress proofs through elaboration | Complete for arbitrary free space without mandatory saves | The checker proves progress on the actual bodies and flags direct and transitive saves. The report test consumes the compiled providers and their proofs. |
 | 18a. Publish a property of an opaque owner | Complete for projected amounts | Prove that ordering and cancelling an opaque ticket preserves the requested room across both contract calls. Exercise a second resource source and product permutation. |
+| 18b. Test an unseen library with two authors | Complete | Both [stock transfer libraries](../trials/09-stock/REPORT.md) passed all 25 schedules. A separate client checks all three calls through their public resource contracts. |
 | 19. Compose mandatory storage requirements | Next | Prove that taking a cell can fund its replacement. Cover both resumable libraries, distinguish opening from resuming, and reject a second save without funding. Keep charged refusal available to fallible operations. |
 
 Advance by demonstrated capability. If an experiment exposes a more basic obstruction, record the failing case and change the next milestone explicitly. Replays of known tasks remain development evidence.
@@ -127,6 +128,10 @@ The [readiness study](../experimental/continuations/README.md) supplied a genera
 ## Milestone 18a results
 
 The LAS ticket experiment exposed an interface that could be satisfied by reserving zero slots. [Named measures](Ownership.md#named-measures-on-opaque-owners) now reject that replacement and prove the retry using only the published contracts. The [second client](../examples/library/allowance.v) tracks spare capacity in an array across a private pair and a permutation. The [proof](Modularity.md#how-a-measure-crosses-an-opaque-boundary) supports word-sized lower bounds on existing resources. A representation-independent interface and arbitrary library invariants remain open.
+
+## Milestone 18b results
+
+The [stock trial](../trials/09-stock/REPORT.md) exercised opaque pairs, reordering, projected loans and refusal with zero free cells. Both authors independently chose almost the same representation and algorithm. Neither needed a named measure or an allocation. The [control](../trials/09-stock/modular.json) shows that even identical work and a correct exit tag can hide a wrong update. Keep functional checks independent of the resource proof. This trial leaves the storage question in milestone 19 open.
 
 ## Generalization
 

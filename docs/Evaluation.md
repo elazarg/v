@@ -1,6 +1,6 @@
 # Evaluating V on an unseen library
 
-**Eight trials completed.** Separate Sol sessions proposed tasks without project history. The main session implemented the first two. Fresh Sol sessions wrote the remaining submissions using public documentation. The main session evaluated all eight. These are tests of the language on unseen tasks. Human usability remains unmeasured.
+**Nine trials completed.** Separate Sol sessions proposed tasks without project history. The main session implemented the first two. Fresh Sol sessions wrote the remaining submissions using public documentation. The main session evaluated all nine. These are tests of the language on unseen tasks. Human usability remains unmeasured.
 
 | Trial | Frozen result | Development result |
 | --- | --- | --- |
@@ -12,8 +12,9 @@
 | [Resumable telemetry](../trials/06-telemetry/REPORT.md) | **Both partial.** Both returned 20/20 correct arrays with cleanup. One reread consumed data. The other scanned at close and exceeded its grant in 15 cases. | A [prefix probe](../trials/06-telemetry/contrast.json) distinguishes sessions which agree if closed immediately. [Scalar loans](Ownership.md#keeping-a-returned-word) now resolve the first diagnostic. A [changed layout](../trials/06-telemetry/development/README.md) matched all 238 prefix runs but needed too much space in three fixtures. A [private-state replay](../trials/06-telemetry/private/README.md) passed all 238 prefixes with the original layout and limits. It checked indexed access sequences independently of returned values. |
 | [Offline parcel intake](../trials/07-intake/REPORT.md) | 3/23 complete cases with each provider. All 22 initial stages passed. The client could not remove a provisional record without replacing the array. | [Development](../trials/07-intake/development/README.md) passes all 49 prefixes per provider. [Provider controls](../trials/07-intake/CONTROL.md) isolate dependence on inferred prices and hidden branches. |
 | [Audited reports](../trials/08-reports/REPORT.md) | 18/18 with each provider, including retries under shared space pressure. The optional smoke program misplaced an import. | [Typed client proof and 378 comparisons](Modularity.md#evidence-from-audited-reports) against the compiled submission. |
+| [Stock transfers](../trials/09-stock/REPORT.md) | Two submissions each scored 100/100. Both passed all 25 schedules with zero free cells and all 92 prefix checks. | A client using three contract calls verified the same bound with both libraries and a faulty control. Only the behavioral test detected the missing debit. |
 
-All [example libraries](../examples/library) and all eight trials now count as development material. Future trials must use fresh material. The prediction below records the state before the first trial.
+All [example libraries](../examples/library) and all nine trials now count as development material. Future trials must use fresh material. The prediction below records the state before the first trial.
 
 ## Question and prediction
 

@@ -63,3 +63,17 @@ printf 'Limited intake scans and admission boundaries reproduced.\n'
 python3 -B trials/08-reports/score.py "$v" >"$scratch/reports.json"
 diff -u trials/08-reports/results.json "$scratch/reports.json"
 printf 'Audited device reports matched both providers and all shared-space outcomes.\n'
+stock=trials/09-stock
+(
+  cd "$stock"
+  sha256sum --quiet -c protocol.sha256 hidden/task.sha256 scorer.sha256 submission.sha256 audit.sha256 results.sha256
+  python3 -B hidden/oracle.py | cmp - hidden/cases.json
+)
+python3 -B "$stock/score.py" "$v" >"$scratch/stock.json"
+diff -u "$stock/results.json" "$scratch/stock.json"
+for test in audit modular; do
+  python3 -B "$stock/$test.py" "$v" >"$scratch/$test.json"
+done
+diff -u "$stock/prefixes.json" "$scratch/audit.json"
+diff -u "$stock/modular.json" "$scratch/modular.json"
+printf 'Stock transfers matched both submissions, all prefixes and the contract control.\n'
