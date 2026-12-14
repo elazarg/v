@@ -1,0 +1,10 @@
+// Double one initialized word and return its old value. A miss returns fallback.
+fn doubleAt(mut array data, word x, word fallback) returns word steps at_most 11 {
+  if index position = x in data {
+    load data[position] into fallback;
+    load data[position] into x;
+    store data[position] fallback + x;
+  } else {
+  }
+  return fallback;
+}
