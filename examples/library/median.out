@@ -1,0 +1,22 @@
+draw 3000 | work=0 host=0 free=3000 held=0 cells=0 slots=0 burned=0
+array low length=0 capacity=0 words=[] | work=1 host=0 free=2999 held=0 cells=1 slots=0 burned=0
+array high length=0 capacity=0 words=[] | work=1 host=0 free=2998 held=0 cells=2 slots=0 burned=0
+array report length=0 capacity=0 words=[] | work=1 host=0 free=2997 held=0 cells=3 slots=0 burned=0
+push report 0 length=1 capacity=1 words=[0] | work=2 host=0 free=2995 held=0 cells=4 slots=0 burned=0
+push report 0 length=2 capacity=2 words=[0, 0] | work=3 host=0 free=2992 held=0 cells=5 during=6 slots=0 burned=0
+array staging length=0 capacity=0 words=[] | work=1 host=0 free=2991 held=0 cells=6 slots=0 burned=0
+push staging 0 length=1 capacity=1 words=[0] | work=2 host=0 free=2989 held=0 cells=7 slots=0 burned=0
+call openMedian((low, high)) -> feed Feed need=12 spent=12 returned=0 held=0 | work=12 host=0 free=2977 held=0 cells=7 slots=0 burned=0
+call sample(feed, 8) -> feed Feed need=49 spent=42 returned=7 held=0 | work=42 host=0 free=2935 held=0 cells=8 slots=0 burned=0
+call sample(feed, 2) -> feed Feed need=105 spent=81 returned=24 held=0 | work=81 host=0 free=2854 held=0 cells=9 slots=0 burned=0
+call sample(feed, 17) -> feed Feed need=124 spent=100 returned=24 held=0 | work=100 host=0 free=2754 held=0 cells=10 during=11 slots=0 burned=0
+call sample(feed, 5) -> feed Feed need=171 spent=117 returned=54 held=0 | work=117 host=0 free=2637 held=0 cells=11 during=12 slots=0 burned=0
+call sample(feed, 11) -> feed Feed need=169 spent=115 returned=54 held=0 | work=115 host=0 free=2522 held=0 cells=13 during=15 slots=0 burned=0
+call sample(feed, 7) -> feed Feed need=77 spent=29 returned=48 held=0 | work=29 host=0 free=2493 held=0 cells=13 slots=0 burned=0
+drop staging length=1 capacity=1 words=[0] | work=1 host=0 free=2492 held=0 cells=11 slots=0 burned=0
+call retryMedian(feed, 7) -> feed Feed need=172 spent=124 returned=48 held=0 | work=124 host=0 free=2368 held=0 cells=13 during=15 slots=0 burned=0
+call summarize((feed, report)) -> ((low, high), report) ((array, array), array) need=48 spent=48 returned=0 held=0 | work=48 host=0 free=2320 held=0 cells=13 slots=0 burned=0
+drop report length=2 capacity=2 words=[7, 8] | work=1 host=0 free=2319 held=0 cells=10 slots=0 burned=0
+drop low length=3 capacity=4 words=[7, 2, 5] | work=1 host=0 free=2318 held=0 cells=5 slots=0 burned=0
+drop high length=3 capacity=4 words=[8, 17, 11] | work=1 host=0 free=2317 held=0 cells=0 slots=0 burned=0
+total host=0 free=2317 work=683 burned=0
