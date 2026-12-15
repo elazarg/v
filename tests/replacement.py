@@ -43,7 +43,7 @@ def changes(cli, directory):
         compare(cli, original, candidate, 'appendSamples', error=error)
     compare(cli, original, original, error='select at least one')
     compare(cli, original, original, 'appendSamples', 'appendSamples', error='duplicate function')
-    compare(cli, original, original, 'appendSamples', 'lost', error="reference has no owning function")
+    compare(cli, original, original, 'appendSamples', 'lost', error="reference has no public function")
     legacy = LIBRARY / 'variable-retry.vlib'
     compare(cli, legacy, legacy, 'prepareCapture', error='reference needs an explicit progress')
 
@@ -125,6 +125,52 @@ def streams(cli, directory):
     compare(cli, pair, candidate, 'stage', error='different cap parameter')
 
 
+def fixed_edits(cli, directory):
+    reference = directory / 'fixed.vlib'
+    candidate = directory / 'other.vlib'
+    public = """
+      fn edit(mut array dst, word amount) steps at_most 8*n + 10 {
+        for x in dst { set x = x + amount; }
+      }
+    """
+    reference.write_text(public)
+    for body, error in (
+        ('for v in dst { set v = v - amount; }', None),
+        ('try reserve dst else return; push dst amount;', 'may grow or refuse'),
+        ('call helper(dst);', 'needs 2 frames'),
+    ):
+        candidate.write_text('fn helper(mut array a) steps infer {}\n' +
+                             f'fn edit(mut array dst, word amount) steps infer {{ {body} }}')
+        compare(cli, reference, candidate, 'edit', error=error)
+
+    # A client that needs the word-dependent price cannot rely on the
+    # larger length-only bound. Publishing a uniform cap is explicit.
+    limited = public.replace('at_most 8*n + 10', 'infer').replace('in dst', 'in dst limit amount')
+    reference.write_text(limited)
+    compare(cli, reference, reference, 'edit', error='word-dependent price')
+
+    reference = LIBRARY / 'gather.vlib'
+    source = reference.read_text()
+    for old, new, error in (
+        ('offsets', 'positions', None),
+        ('array table)', 'array table, array extra)', 'expected 2 shared readers'),
+        ('array table)', 'array table, word extra)', 'expected 0 word parameters'),
+        ('steps infer', 'steps at_most 26*n + 13', 'cannot prove'),
+        ('return written;', 'return 0;', None),
+    ):
+        candidate.write_text(source.replace(old, new))
+        compare(cli, reference, candidate, 'gather', error=error)
+    candidate.write_text(source.replace(' returns word', '').replace('return written;', 'return;'))
+    compare(cli, reference, candidate, 'gather', error='different return types')
+    candidate.write_text("""
+      fn gather(mut array dst, array offsets, array table) returns word steps infer {
+        for v in table { emit dst v; }
+        return 0;
+      }
+    """)
+    compare(cli, reference, candidate, 'gather', error='needs a fixed edit')
+
+
 def shared_types(cli, directory):
     # A tiny source graph represents more than a billion repeated leaves.
     body = []
@@ -142,6 +188,6 @@ def shared_types(cli, directory):
 if __name__ == '__main__':
     cli = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / '.lake/build/bin/v'
     with tempfile.TemporaryDirectory() as tmp:
-        for test in changes, vocabulary, shared_types, streams:
+        for test in changes, vocabulary, shared_types, streams, fixed_edits:
             test(cli, Path(tmp))
-    print('Owning and capped stream interface checks passed.')
+    print('Owning, capped stream and fixed edit interface checks passed.')

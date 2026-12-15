@@ -10,6 +10,9 @@ private def sourceResult (path : String) : Except String α → IO α
 private def readSource (path : String) (process : List Decl × Driver → Except String α) : IO α := do
   sourceResult path (process (← Library.load path))
 
+private def isLibrary (path : String) : Bool :=
+  (System.FilePath.mk path).extension == some "vlib"
+
 private def checkDriver (entries : List Entry) : Driver → Except String (List String)
   | .none => .ok []
   | .pool pool => (Pool.check entries pool).map (fun summary => [summary])
@@ -19,7 +22,7 @@ private def checked (path : String) (source : List Decl × Driver)
     (settings : Experiment.Settings := []) : Except String (List Entry × List String) := do
   let (decls, driver) := source
   let entries ← check decls
-  if (System.FilePath.mk path).extension == some "vlib" then
+  if isLibrary path then
     unless settings.isEmpty do throw "pool options require a .v client"
     let .pool pool := driver | throw "expected library functions"
     return (entries, (← Borrow.link pool).summaries)
@@ -29,7 +32,7 @@ private def checked (path : String) (source : List Decl × Driver)
   return (entries, ← checkDriver entries driver)
 
 private def checkedLibrary (path : String) : IO Borrow.Table := do
-  unless (System.FilePath.mk path).extension == some "vlib" do
+  unless isLibrary path do
     throw (IO.userError s!"{path}: --against requires two .vlib libraries")
   readSource path fun source => do
     let (_, .pool pool) := source | throw "expected a library"
@@ -44,11 +47,12 @@ private def run (path name n register fuel : String) (maxFrames : Option String)
   let source ← Library.load path
   let (entries, _) ← sourceResult path (checked path source)
   let some entry := lookup entries name | do
-    if let .pool p := source.2 then
-      if p.wordPrices.any (·.1 == name) then
-        throw (IO.userError s!"'{name}' is a word function. Use '{name}(...)' in a word expression inside a pool.")
-      if p.functions.any (·.name == name) || p.owners.any (·.name == name) then
-        throw (IO.userError s!"'run' executes register functions. Call '{name}' inside a pool and use 'v trace FILE.v'.")
+    unless ModuleName.isPrivate name do
+      if let .pool p := source.2 then
+        if p.wordPrices.any (·.1 == name) then
+          throw (IO.userError s!"'{name}' is a word function. Use '{name}(...)' in a word expression inside a pool, then run 'v trace FILE.v'.")
+        if p.functions.any (·.name == name) || p.owners.any (·.name == name) then
+          throw (IO.userError s!"'run' executes register functions. Call '{name}' inside a pool and use 'v trace FILE.v'.")
     throw (IO.userError s!"unknown function: {name}")
   let n ← readNat "N" n
   let register ← readNat "REGISTER" register
@@ -121,19 +125,31 @@ private def printArrayPrice (p : ArrayPricing.Price) : IO Unit :=
 private def validateArraySource (path : String) (decls : List Decl) (pool : Pool) : IO Unit := do
   sourceResult path do
     let entries ← check decls
-    unless (System.FilePath.mk path).extension == some "vlib" do
+    unless isLibrary path do
       let _ ← checkDriver entries (.pool pool)
 
 private def inferArray (backend : ArrayPricing.Mode) (pool : Pool) (name : String) :
     Except String ArrayPricing.Price :=
   ArrayPricing.infer pool name backend.inlineCalls backend.allVisits
 
+private def owningBudgetHint (name : String) : String :=
+  s!"'{name}' is an owning function. Use 'v check FILE' to see its grant, extra cells and frame bounds."
+
 private def quoteArray (path name mode len capacity : String) (readers : List String) : IO Unit := do
   let some backend := ArrayPricing.Mode.parse mode
-    | throw (IO.userError "quote expects direct, inline, direct-all, or inline-all")
+    | throw (IO.userError "quote expects direct, inline, direct-all, or inline-all. Use 'v price FILE NAME auto' to select a mode.")
   let (decls, .pool pool) ← Library.load path
-    | throw (IO.userError "quote requires a library or pool")
+    | throw (IO.userError "quote requires a library or pool. Use 'v price FILE NAME MODE' for a register function.")
   validateArraySource path decls pool
+  unless ModuleName.isPrivate name || pool.functions.any (·.name == name) do
+    let isWord := pool.wordPrices.any (·.1 == name)
+    if isWord || pool.owners.any (·.name == name) then
+      if isLibrary path then
+        discard <| sourceResult path (Borrow.link pool)
+      let hint := if isWord then
+        s!"'{name}' is a word function. Use 'v price FILE {name} auto' to see its cost."
+      else owningBudgetHint name
+      throw (IO.userError s!"{path}: quote requires an array function or stream. {hint}")
   let p ← sourceResult path (inferArray backend pool name)
   let d ← readNat "LENGTH" len
   let c ← readNat "CAPACITY" capacity
@@ -186,7 +202,13 @@ private def price (path name mode : String) (maxSteps maxFrames : Option String)
       priceWord path name (decls, driver) code target
     else if pool.functions.any (·.name == name) then
       priceArray path name backend decls pool target frames
-    else priceRegister path name backend decls driver target frames
+    else if decls.any (·.name == name) then
+      priceRegister path name backend decls driver target frames
+    else
+      let _ ← sourceResult path (checked path (decls, driver))
+      if !ModuleName.isPrivate name && pool.owners.any (·.name == name) then
+        throw (IO.userError s!"{path}: {owningBudgetHint name}")
+      throw (IO.userError s!"{path}: unknown function: {name}. Use 'v check FILE' to list available functions.")
   | _ => priceRegister path name backend decls driver target frames
   printStepBudget target
   if let some capacity := frames then
@@ -228,8 +250,8 @@ private def describeSign : Sign → String
   | .unknown => "unknown"
 
 private def readPool (command path : String) : IO (List Entry × Pool) := do
-  if (System.FilePath.mk path).extension == some "vlib" then
-    throw (IO.userError s!"{command} requires a pool client, use check for a library")
+  if isLibrary path then
+    throw (IO.userError s!"{command} requires a pool client. Use 'v check FILE.vlib' to inspect the library, or 'v {command} CLIENT.v' on a pool that imports it.")
   readSource path fun source => do
     let (decls, .pool pool) := source | throw "expected a pool declaration"
     return (← check decls, pool)
@@ -268,10 +290,10 @@ private def explore (path : String) (args : List String) : IO Unit := do
 private def usage := String.intercalate "\n" [
   "V checks resource budgets and runs programs on an abstract machine.",
   "",
-  "  v check FILE                     Check a program or .vlib library",
+  "  v check FILE                     Check a program or .vlib library and show resource bounds",
   "  v check CANDIDATE.vlib --against REFERENCE.vlib NAME [NAME ...]",
-  "                                   Check published owning contracts before linking clients",
-  "  v trace FILE                     Run a pool with the full resource ledger",
+  "                                   Compare owning, word, fixed edit or capped stream contracts",
+  "  v trace CLIENT.v                 Run a pool client with the full resource ledger",
   "  v trace-index FILE               Also log indexed array accesses to stderr",
   "  v funding FILE                   Show the minimum opening draw for an admitted pool",
   "  v explore FILE                   Compare work, peak resources and observable results",
@@ -279,17 +301,25 @@ private def usage := String.intercalate "\n" [
   "Pool options for the commands above: --cells N --draw N --steps N --slots N --frames N",
   "--draw replaces a leading draw. --steps changes the total host budget.",
   "With explore, give one option a comma-separated list to compare runs.",
-  "  v explore examples/library/ingest.v --cells 8,9,11",
   "",
   "  v play FILE [--meter]            Run a terminal session",
   "  v run FILE NAME N REGISTER FUEL [FRAMES]   Run a register function",
   "  v quote FILE NAME MODE LENGTH CAPACITY [INPUT_LENGTH ...] [--words WORD ...]",
+  "                                   Quote an array function or stream at concrete lengths",
   "  v price FILE NAME MODE [MAX_STEPS_EXPR [MAX_FRAMES]]",
-  "Modes: direct, inline, direct-all, inline-all. Price also accepts auto."]
+  "                                   Price a register, array, stream, or word function",
+  "Modes: direct, inline, direct-all, inline-all. Price also accepts auto.",
+  "The -all modes apply to arrays and streams. Word functions always use inline.",
+  "",
+  "Try the sample library and its pool client",
+  "  v check examples/library/ingest.vlib",
+  "  v explore examples/library/ingest.v --cells 8,9,11"]
 
 private def dispatch : List String → IO Unit
   | ["--help"] | ["-h"] | ["help"] => IO.println usage
-  | "check" :: path :: "--against" :: reference :: names => do
+  | "check" :: path :: "--against" :: args => do
+    let reference :: names := args
+      | throw (IO.userError s!"{path}: --against expects REFERENCE.vlib followed by at least one function name")
     let spec ← checkedLibrary reference
     let candidate ← checkedLibrary path
     for line in ← sourceResult s!"{path} against {reference}" (spec.replacements candidate names) do

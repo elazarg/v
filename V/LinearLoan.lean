@@ -115,14 +115,19 @@ theorem Responsive.borrowFixed : (Code.borrowFixed p args price sound).Responsiv
 
 /-- A fixed helper has a single exit. Restore the siblings beside its
     scalar without introducing a match or a new allocation. -/
+def deliverFixedAt (path : List Bool) (a input : Port) {r : Bool} (returns : r = true)
+    (step : WithResult k input input (Borrow.Result r)) (ready : step.Responsive) :
+    Except String {g : Code k a.El (Delivered a.El (Borrow.Result true)) // g.Responsive} := do
+  let loan ← focusLoan input (F := fun p => {g : WithResult k p p (Borrow.Result r) // g.Responsive})
+    ⟨step, ready⟩
+    (fun _ _ sub => ⟨_, sub.property.first.step⟩)
+    (fun _ _ sub => ⟨_, sub.property.second.step⟩) path a
+  return returns ▸ ⟨_, loan.property.deliver⟩
+
 def deliverFixed (path : List Bool) (a : Port) (helper : Borrow.Tail j false true)
     (operands : Vector (Operand k) j) (cost : Time k)
     (covers : ∀ n env, helper.quote n (operands.map (Operand.read env)) ≤ cost.eval n env) :
-    Except String {g : Code k a.El (Delivered a.El (Borrow.Result true)) // g.Responsive} := do
-  let loan ← focusLoan .array (F := fun p => {g : WithResult k p p (Borrow.Result true) // g.Responsive})
-    ⟨_, fixedLoan_responsive helper operands cost covers⟩
-    (fun _ _ sub => ⟨_, sub.property.first.step⟩)
-    (fun _ _ sub => ⟨_, sub.property.second.step⟩) path a
-  return ⟨_, loan.property.deliver⟩
+    Except String {g : Code k a.El (Delivered a.El (Borrow.Result true)) // g.Responsive} :=
+  deliverFixedAt path a .array rfl _ (fixedLoan_responsive helper operands cost covers)
 
 end V.Linear.Code

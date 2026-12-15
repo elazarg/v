@@ -509,6 +509,19 @@ structure Commit (decl : ArrayFn) (plan : Plan) (limit : Option (Fin decl.params
   positive : 0 < width
   sound : ∀ b inputs args space, CommitEffect (run b inputs args space) width
 
+/-- A fixed edit has only a successful exit. This is a guarantee of
+    the execution, independent of any bounds on appends or refusal cost. -/
+structure Fixed (decl : ArrayFn) (plan : Plan) (limit : Option (Fin decl.params.length))
+    (markers : Nat) (emits : List Nat) (depth : Nat)
+    (run : (b : Buffer) → (inputs : List Buffer) → (args : Vector Word decl.params.length) →
+      (space : Nat) → StreamOut b space (plan.eval b inputs args.toList)
+        (growth limit args b.data.size (markers + bill emits inputs)) depth decl.returnsWord) : Type where
+  direct : decl.contract = none
+  sound : ∀ b inputs args space,
+    let out := run b inputs args space
+    out.result.isFull = false ∧ out.after.capacity = b.capacity ∧
+      out.after.data.size = b.data.size ∧ out.scratch = 0
+
 end Stream
 
 structure StreamFn where
@@ -524,6 +537,7 @@ structure StreamFn where
     (space : Nat) → StreamOut b space (plan.eval b inputs args.toList)
       (Stream.growth limit args b.data.size (markers + Stream.bill emits inputs)) depth decl.returnsWord
   admission : Option (Stream.Admission decl plan limit markers emits depth run) := none
+  fixed : Option (Stream.Fixed decl plan limit markers emits depth run) := none
   commit : Option (Stream.Commit decl plan limit markers emits depth run) := none
 
 /-- The materialization pass starts from the original frame. A leading
@@ -589,6 +603,7 @@ def StreamFn.summary (f : StreamFn) : String :=
   let params := ("mut array " ++ f.decl.array) :: (f.decl.inputs.map ("array " ++ ·) ++
     f.decl.params.map ("word " ++ ·))
   let ret := if f.decl.returnsWord then " returns word" else ""
+  let signature := s!"{f.decl.name}({String.intercalate ", " params}){ret} steps at_most {f.bound.pretty} frames {1+f.depth} n=sum of lengths"
   let terms := (f.decl.inputs.zip f.emits).filterMap fun (name, count) =>
     match count with
     | 0 => none
@@ -609,6 +624,7 @@ def StreamFn.summary (f : StreamFn) : String :=
   let refusal := match f.decl.contract, f.admission with
     | some _, some cert => s!" preallocate once on full unchanged steps at_most {cert.refusal}"
     | _, _ => ""
-  s!"{f.decl.name}({String.intercalate ", " params}){ret} steps at_most {f.bound.pretty} frames {1+f.depth} n=sum of lengths append at_most {growth}{commit}{f.plan.describe f.decl}{refusal}"
+  if f.fixed.isSome then s!"{signature} length unchanged capacity unchanged readers unchanged"
+  else s!"{signature} append at_most {growth}{commit}{f.plan.describe f.decl}{refusal}"
 
 end V.Borrow

@@ -38,12 +38,12 @@ def expected (twice : Bool) (b : Buffer) (args : Vector Word 2) : Receipt :=
 open Indexed
 
 def guard (twice : Bool) : Indexed.Guard 2 :=
-  let loc : Indexed.Location (Scope bounded 1) := ⟨1, fun ctx => ctx.bindings 0⟩
-  let write : Path bounded 2 1 :=
+  let loc : Indexed.Location (Scope bounded [.destination]) := ⟨1, fun ctx => ctx.bindings 0⟩
+  let write : Path bounded 2 [.destination] :=
     .step (.store loc (fun v => Bin.add.evalWord v[1] (if twice then v[0] else v[1])) 3)
       Guard.finish
   let body := if twice then Path.step (.load loc 0) write else write
-  .probe ⟨1, fun {n} _ args => probeWord n args[0]⟩ (.step (.load loc 1) body) Guard.finish
+  .probe (d := .destination) ⟨1, fun {n} _ args => probeWord n args[0]⟩ (.step (.load loc 1) body) Guard.finish
 
 def runGuard (twice : Bool) (b : Buffer) (args : Vector Word 2) : Receipt :=
   let out := Guard.eval (guard twice) ⟨b.data.toVector, args⟩
@@ -55,7 +55,7 @@ theorem guard_receipt (twice : Bool) (b : Buffer) (args : Vector Word 2) :
     runGuard twice b args = expected twice b args := by
   cases twice <;> by_cases h : args[0].val < b.data.size <;>
     simp [runGuard, guard, expected, price, Guard.eval, Guard.finish, probeWord, h,
-      Path.step, Path.probe, Path.charge, Action.load, Action.store, Buffer.write] <;> exact ⟨rfl, rfl⟩
+      Scope.extend, Path.step, Path.probe, Path.charge, Action.load, Action.store, Buffer.write] <;> exact ⟨rfl, rfl⟩
 
 /-- Check the actual compiler and executor, including the entire buffer and
     unused credits. Only the original program needs steps infer. -/

@@ -1,6 +1,7 @@
 import V.Limited
 import V.ArrayFrame
-import V.IndexChecker
+import V.IndexedInputs
+import V.ArrayControl
 import V.LinearChecker
 import V.OwnerPattern
 import V.Continuation
@@ -14,15 +15,6 @@ import V.StreamContract
 import V.PoolCall
 
 namespace V.Borrow
-
-private def compileExit (resolve : String → Except String (α → Word)) :
-    (r : Bool) → Option Expr → Except String (Exit α r)
-  | false, none => .ok .bare
-  | true, some expr => do
-    let v ← formula resolve expr
-    return ⟨1 + v.cost, fun vars => .word (v.read vars)⟩
-  | false, some _ => .error "returning a value requires 'returns word'"
-  | true, none => .error "expected a word after 'return'"
 
 private def destination (f : ArrayFn) (name : String) :
     (r : Bool) → Option String → Except String (Tail.Destination f.params.length r)
@@ -48,53 +40,8 @@ private def arguments {α : Type} (resolve : String → Except String (α → Wo
       fun vars => ⟨(values.map (·.read vars)).toArray, by simpa using h⟩)
   else throw s!"'{g.decl.name}' expects {g.decl.params.length} word arguments, got {args.length}"
 
-mutual
-
-/-- Return and forwarding leave the function. A scan can be empty, so
-    a return inside its body cannot by itself close the enclosing path. -/
-private def endsBlock : List ArrayStmt → Bool
-  | [] => false
-  | stmt :: rest => endsStatement stmt || endsBlock rest
-termination_by structural stmts => stmts
-
-private def endsStatement : ArrayStmt → Bool
-  | .ret .. | .forward .. => true
-  | .branch _ yes no => endsBlock yes && endsBlock no
-  | _ => false
-termination_by structural stmt => stmt
-
-end
-
-private def checkReachable (yes no : List ArrayStmt) (last : Bool) : Except String Unit :=
-  if !last && endsBlock yes && endsBlock no then
-    throw "unreachable statement after both arms return"
-  else pure ()
-
-mutual
-
-private def compileBody (f : ArrayFn) (item : String) (r : Bool) (ending : Body f.params.length r) :
-    List ArrayStmt → Except String (Body f.params.length r)
-  | [] => .ok ending
-  | stmt :: rest => compileItem f item r rest.isEmpty
-      (fun _ => compileBody f item r ending rest) stmt
-termination_by structural stmts => stmts
-
-private def compileItem (f : ArrayFn) (item : String) (r last : Bool)
-    (next : Unit → Except String (Body f.params.length r)) :
-    ArrayStmt → Except String (Body f.params.length r)
-  | .ret v => do
-    unless last do throw "return must end its block"
-    return .exit (← compileExit (loopWord f item) r v)
-  | .branch test yes no => do
-    checkReachable yes no last
-    let test ← formula (loopWord f item) test
-    let join ← next ()
-    return .branch test.condition (← compileBody f item r join yes) (← compileBody f item r join no)
-  | .guardEq word value result => do
-    let read ← loopWord f item word
-    let value ← wordLiteral value
-    let ret ← compileExit (loopWord f item) r result
-    return .branch (.eqLit read value) (.exit ret) (← next ())
+private def itemStep (f : ArrayFn) (item : String) (r : Bool) :
+    ArrayStmt → Except String (Body f.params.length r → Body f.params.length r)
   | .mac target factor carry => do
     unless target == item do
       throw s!"mac must write the current loop item '{item}', found '{target}'"
@@ -102,14 +49,14 @@ private def compileItem (f : ArrayFn) (item : String) (r last : Bool)
     let carryIndex ← wordIndex f carry
     if factorIndex == carryIndex then
       throw "mac factor and carry must be distinct word parameters"
-    return .mac factorIndex carryIndex (← next ())
+    return .mac factorIndex carryIndex
   | .set name expr => do
     let v ← formula (loopWord f item) expr
-    let next ← next ()
     if name == item then
-      return .assign (v.cost + 1) (fun d => { d with word := v.read d }) next
+      return .assign (v.cost + 1) (fun d => { d with word := v.read d })
     let i ← wordIndex f name
-    return .assign (v.cost + 1) (fun d => { d with args := d.args.set i.val (v.read d) i.isLt }) next
+    return .assign (v.cost + 1) (fun d => { d with args := d.args.set i.val (v.read d) i.isLt })
+  | .ret .. | .branch .. | .guardEq .. => .error "expected an element operation"
   | .commit .. => .error "commit must follow a two-input cursor loop"
   | .ifLength .. => .error "a length branch requires a batch over a separate input"
   | .emit .. => .error "emit requires a function with a read-only array input"
@@ -120,13 +67,11 @@ private def compileItem (f : ArrayFn) (item : String) (r last : Bool)
   | .indexed .. | .each .. | .drain .. => .error "nested array loops are not allowed"
   | .reserve _ | .push .. =>
     .error "cannot reserve or push while borrowing an array element"
-termination_by structural stmt => stmt
 
-end
-
-private def implicitExit : (r : Bool) → Except String (Exit α r)
-  | false => .ok ⟨0, fun _ => .done⟩
-  | true => .error "word function requires a result on success"
+private def compileBody (f : ArrayFn) (item : String) (r : Bool) :=
+  let rules : BlockRules _ (Body f.params.length r) r :=
+    ⟨loopWord f item, Body.exit, Body.branch, itemStep f item r⟩
+  rules.compile (.ok .finish)
 
 private def forwardCall (fs : Table) (f : ArrayFn) (r : Bool) (name array : String)
     (args : List Expr) : Except String (Routine f.params.length r) := do
@@ -207,8 +152,7 @@ private def compileStatement (rule : LoopRule) (fs : Table) (f : ArrayFn) (room 
     let walk ← compileWalk .down f cursor body
     return .descend walk (← next room)
   | .atIndex cursor array offset hit miss => do
-    checkArray f array
-    let guard ← compileGuard f cursor offset hit miss
+    let guard ← compileGuard f cursor offset hit miss array
     return .atIndex guard (← next room)
   | .indexed cursor array d body => do
     checkArray f array
@@ -225,7 +169,7 @@ private def compileStatement (rule : LoopRule) (fs : Table) (f : ArrayFn) (room 
   | .each item array body reverse limit => do
     checkArray f array
     checkBinder f "loop item" item
-    let body ← compileBody f item r .finish body
+    let body ← compileBody f item r body
     let tail ← next room
     match limit with
     | none => return .each (rule.apply body) tail reverse
@@ -536,6 +480,12 @@ decreasing_by simp [_h]
     the entire guard chain runs inside the initialized frame. Keep the
     public parameter list separate for checking growth contracts. -/
 private def compileStream (fs : Table) (f : ArrayFn) : Except String StreamFn := do
+  -- A fixed edit makes no planning pass. All its conditions, even a
+  -- leading literal guard, run on the same initialized frame.
+  if f.body.all (fun
+      | .atIndex .. | .bounded .. | .branch .. | .set .. | .guardEq .. | .ret .. => true
+      | _ => false) then
+    return ← Indexed.Edit.compile f
   let rec needsFrame : List ArrayStmt → Bool
     | .guardEq name _ _ :: rest => !f.params.contains name || needsFrame rest
     | _ => false

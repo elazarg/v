@@ -1,6 +1,7 @@
 import Init.ShareCommon
 import V.LinearComposition
 import V.CappedReplacement
+import V.FixedReplacement
 
 namespace V.Linear
 
@@ -167,10 +168,18 @@ def replacements (reference candidate : Table) (names : List String) :
       let c ← (Linear.Replacement.check f g reference.types candidate.types).mapError fun err =>
         g.decl.source.addContext s!"in {name}: {err}"
       return s!"{success}, progress with {c.allowance.pretty f.decl.params} free_cells"
+    if let some f := reference.functions.find? (·.decl.name == name) then
+      let some g := candidate.functions.find? (·.decl.name == name)
+        | throw s!"candidate has no single-array function '{name}'"
+      Fixed.checkSingle f g |>.mapError fun err => g.decl.source.addContext s!"in {name}: {err}"
+      return s!"{success}, fixed edit within work and frame bounds"
     let some f := reference.streams.find? (·.decl.name == name)
-      | throw s!"reference has no owning function, word function or capped stream '{name}'"
+      | throw s!"reference has no public function '{name}'"
     let some g := candidate.streams.find? (·.decl.name == name)
-      | throw s!"candidate has no capped stream '{name}'"
+      | throw s!"candidate has no function with shared readers '{name}'"
+    if f.fixed.isSome then
+      Fixed.checkShared f g |>.mapError fun err => g.decl.source.addContext s!"in {name}: {err}"
+      return s!"{success}, fixed edit within work and frame bounds"
     let _ ← (Capped.Replacement.check f g).mapError fun err =>
       g.decl.source.addContext s!"in {name}: {err}"
     return s!"{success}, same capped stream receipt"

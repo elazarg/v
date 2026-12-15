@@ -2,30 +2,79 @@ import V.Descent
 
 namespace V.Borrow.Indexed
 
-/-- Tree walks carry a cursor and a proof of progress on each successor.
-    An explicitly bounded visit needs only a checked address. -/
+/-- The address domain is part of the type of a binding. Two buffers of
+    equal length still do not share checked positions. -/
+inductive Domain where
+  | destination
+  | reader (slot : Nat)
+  deriving DecidableEq, Repr
+
+def readerAt (inputs : List Buffer) (slot : Nat) : Buffer :=
+  inputs[slot]?.getD Buffer.empty
+
+def Domain.length (n : Nat) (inputs : List Buffer) : Domain → Nat
+  | .destination => n
+  | .reader slot => (readerAt inputs slot).data.size
+
+def extent (n : Nat) (inputs : List Buffer) : Nat :=
+  n + (inputs.map fun b => b.data.size).sum
+
+theorem Domain.length_le (d : Domain) (n : Nat) (inputs : List Buffer) :
+    d.length n inputs ≤ extent n inputs := by
+  cases d with
+  | destination => exact Nat.le_add_right ..
+  | reader slot =>
+    apply Nat.le_trans _ (Nat.le_add_left _ _)
+    suffices (readerAt inputs slot).data.size ≤ (inputs.map fun b => b.data.size).sum from this
+    induction inputs generalizing slot with
+    | nil => simp [readerAt, Buffer.empty]
+    | cons b rest ih =>
+      cases slot with
+      | zero => simp [readerAt]
+      | succ i => simpa [readerAt] using Nat.le_trans (ih i) (Nat.le_add_left _ b.data.size)
+
+/-- Bounds use the total initialized length. Iteration always uses the
+    selected buffer's actual length, even when the public ceiling is loose. -/
+structure Limit where
+  domain : Domain
+  bound : Cost
+
+def Limit.count (limit : Limit) (n : Nat) (inputs : List Buffer) :=
+  limit.bound.eval (limit.domain.length n inputs)
+
+theorem Limit.paid (limit : Limit) (n : Nat) (inputs : List Buffer) :
+    limit.count n inputs ≤ limit.bound.eval (extent n inputs) :=
+  Cost.eval_mono _ (limit.domain.length_le n inputs)
+
 structure Rule where
   Base : Nat → Type
-  Binding : {n : Nat} → Base n → Type
+  size : {n : Nat} → Base n → Nat
+  Binding : {n : Nat} → Base n → Domain → Type
   Resume : {n : Nat} → Base n → Type
 
 def tree (dir : Direction) : Rule where
   Base := Fin
-  Binding := Successor dir
+  size {n} _ := n
+  Binding i _ := Successor dir i
   Resume := Successor dir
 
 def bounded : Rule where
-  Base _ := Unit
-  Binding {n} _ := Fin n
+  Base _ := List Buffer
+  size {n} := extent n
+  Binding {n} inputs d := Fin (d.length n inputs)
   Resume _ := Unit
 
-structure Scope (r : Rule) (m n : Nat) where
+structure Scope (r : Rule) (m : List Domain) (n : Nat) where
   base : r.Base n
-  bindings : Fin m → r.Binding base
+  bindings : (i : Fin m.length) → r.Binding base m[i]
 
-structure Probe (r : Rule) (k : Nat) where
+def Scope.extend {r : Rule} {m : List Domain} {n : Nat} (ctx : Scope r m n)
+    {d : Domain} (j : r.Binding ctx.base d) : Scope r (d :: m) n :=
+  ⟨ctx.base, Fin.cases (motive := fun i : Fin (m.length+1) => r.Binding ctx.base (d :: m)[i]) j ctx.bindings⟩
+
+structure Probe (r : Rule) (k : Nat) (d : Domain) where
   cost : Nat
-  check : {n : Nat} → (base : r.Base n) → Vector Word k → Option (r.Binding base)
+  check : {n : Nat} → (base : r.Base n) → Vector Word k → Option (r.Binding base d)
 
 /-- Tree walks and standalone guards have constant prices. A repeat
     visit can include another traversal, whose price depends on length.
@@ -64,14 +113,14 @@ instance : Price Cost where
 
 /-- A path makes one decision and discards its local address scope.
     The price covers every branch including the final decision. -/
-structure Path (r : Rule) (k m : Nat) (α : Type := Nat) [Price α] where
+structure Path (r : Rule) (k : Nat) (m : List Domain) (α : Type := Nat) [Price α] where
   cost : α
   run : {n : Nat} → (ctx : Scope r m n) → State k n →
-    {out : Decision k n (r.Resume ctx.base) // out.work ≤ Price.eval cost n}
+    {out : Decision k n (r.Resume ctx.base) // out.work ≤ Price.eval cost (r.size ctx.base)}
 
 namespace Path
 
-variable {r : Rule} {k m n : Nat}
+variable {r : Rule} {k n : Nat} {m : List Domain} {d : Domain}
 
 def charge {R : Type} {price ceiling : Nat} (amount : Nat)
     (out : {out : Decision k n R // out.work ≤ price}) (h : amount + price ≤ ceiling) :
@@ -110,31 +159,31 @@ def branch (test : Vector Word k → Word) (cost : Nat) (yes no : Path r k m α)
 
 /-- Enter an outer continuation from a successful probe. The path keeps
     its original price and sees precisely the addresses it was checked with. -/
-def weaken (tail : Path r k m α) : Path r k (m+1) α :=
+def weaken (tail : Path r k m α) : Path r k (d :: m) α :=
   ⟨tail.cost, fun ctx => tail.run ⟨ctx.base, fun i => ctx.bindings i.succ⟩⟩
 
-theorem weaken_run (tail : Path r k m α) (ctx : Scope r m n) (j : r.Binding ctx.base)
+theorem weaken_run (tail : Path r k m α) (ctx : Scope r m n) (j : r.Binding ctx.base d)
     (s : State k n) :
-    tail.weaken.run ⟨ctx.base, Fin.cases j ctx.bindings⟩ s = tail.run ctx s := by
-  simp [weaken, Fin.cases_succ]
+    tail.weaken.run (ctx.extend j) s = tail.run ctx s := by
+  rfl
 
-def probe (candidate : Probe r k) (yes : Path r k (m+1) α) (no : Path r k m α) : Path r k m α :=
+def probe (candidate : Probe r k d) (yes : Path r k (d :: m) α) (no : Path r k m α) : Path r k m α :=
   ⟨Price.prepend (candidate.cost + 1) (Price.join yes.cost no.cost), fun ctx s =>
     match candidate.check ctx.base s.vars with
     | none => charge (candidate.cost + 1) (no.run ctx s) (right ..)
     | some j =>
-      let extended : Scope r (m+1) _ := ⟨ctx.base, Fin.cases j ctx.bindings⟩
+      let extended : Scope r (d :: m) _ := (ctx.extend j)
       charge (candidate.cost + 1) (yes.run extended s) (left ..)⟩
 
 /-- After either arm edits the state, a shared tail runs once in the
     original scope. The bound includes the more expensive arm plus a
     single copy of the tail price. Only the chosen arm pays at runtime. -/
-theorem probe_rejoin (p : Probe r k)
-    (hit : Action k (Scope r (m+1))) (miss : Action k (Scope r m))
+theorem probe_rejoin (p : Probe r k d)
+    (hit : Action k (Scope r (d :: m))) (miss : Action k (Scope r m))
     (tail : Path r k m) (ctx : Scope r m n) (s : State k n) :
     let path := probe p (step hit tail.weaken) (step miss tail)
     let arm := match p.check ctx.base s.vars with
-      | some j => (hit.run ⟨ctx.base, Fin.cases j ctx.bindings⟩ s, hit.cost)
+      | some j => (hit.run (ctx.extend j) s, hit.cost)
       | none => (miss.run ctx s, miss.cost)
     let out := (tail.run ctx arm.1).val
     path.cost = p.cost + 1 + (max hit.cost miss.cost + tail.cost) ∧
@@ -144,8 +193,8 @@ theorem probe_rejoin (p : Probe r k)
     simp
   · cases h : p.check ctx.base s.vars <;> simp [probe, step, h, charge, weaken_run]
 
-def close {dir : Direction} (path : Path (tree dir) k 0) : Walk dir k :=
-  ⟨path.cost, fun i s => path.run ⟨i, Fin.elim0⟩ s⟩
+def close {dir : Direction} (path : Path (tree dir) k []) : Walk dir k :=
+  ⟨path.cost, fun i s => path.run ⟨i, fun i => Fin.elim0 i⟩ s⟩
 
 variable (body : Path bounded k m α) (ctx : Scope bounded m n)
 
@@ -159,7 +208,7 @@ private def visit : Traversal.Step (Bool × State k n)
     some ((out.next.isSome, out.state), out.work)
 
 private theorem visit_paid (s t : Bool × State k n) (work : Nat)
-    (h : body.visit ctx s = some (t, work)) : work ≤ Price.eval body.cost n := by
+    (h : body.visit ctx s = some (t, work)) : work ≤ Price.eval body.cost (extent n ctx.base) := by
   rcases s with ⟨_ | _, s⟩
   · contradiction
   · exact Nat.le_trans (Nat.le_of_eq (congrArg Prod.snd (Option.some.inj h)).symm)
@@ -167,19 +216,20 @@ private theorem visit_paid (s t : Bool × State k n) (work : Nat)
 
 /-- Exhaustion is an ordinary loop exit. The body's control decisions
     need no termination proof beyond the explicit visit count. -/
-def scan (limit : Cost) (s : State k n) : State k n × Nat :=
-  let (out, work) := Traversal.run (body.visit ctx) (true, s) 2 (limit.eval n)
+def scan (limit : Limit) (s : State k n) : State k n × Nat :=
+  let (out, work) := Traversal.run (body.visit ctx) (true, s) 2 (limit.count n ctx.base)
   (out.2, work)
 
-theorem scan_paid (limit : Cost) (s : State k n) :
-    (body.scan ctx limit s).2 ≤ 2 + Price.eval body.cost n * limit.eval n :=
-  Traversal.paid (body.visit_paid ctx) (true, s) 2 (limit.eval n)
+theorem scan_paid (limit : Limit) (s : State k n) :
+    (body.scan ctx limit s).2 ≤ 2 + Price.eval body.cost (extent n ctx.base) * limit.bound.eval (extent n ctx.base) :=
+  Nat.le_trans (Traversal.paid (body.visit_paid ctx) (true, s) 2 (limit.count n ctx.base))
+    (Nat.add_le_add_left (Nat.mul_le_mul_left _ (limit.paid ..)) _)
 
-theorem scan_empty (limit : Cost) (s : State k n) (empty : limit.eval n = 0) :
+theorem scan_empty (limit : Limit) (s : State k n) (empty : limit.count n ctx.base = 0) :
     body.scan ctx limit s = (s, 2) := by
   simp [scan, empty, Traversal.run]
 
-theorem scan_break (limit : Cost) (s : State k n) (positive : 0 < limit.eval n)
+theorem scan_break (limit : Limit) (s : State k n) (positive : 0 < limit.count n ctx.base)
     (stop : (body.run ctx s).val.next = none) :
     let out := (body.run ctx s).val
     body.scan ctx limit s = (out.state, 2 + out.work) := by
@@ -188,21 +238,23 @@ theorem scan_break (limit : Cost) (s : State k n) (positive : 0 < limit.eval n)
   simp only [scan, eq, Traversal.run, visit, stop, Option.isSome_none]
   rw [Traversal.stopped (done _)]
 
-def scanCost (limit : Cost) (body : Path bounded k m Cost) : Cost :=
-  .add (.lit 2) (.mul body.cost limit)
+def scanCost (limit : Limit) (body : Path bounded k m Cost) : Cost :=
+  .add (.lit 2) (.mul body.cost limit.bound)
 
 /-- Only the scan consumes the inner decisions. Its final state goes to
     the enclosing path, whose own decision controls the enclosing loop. -/
-def nested (limit : Cost) (body rest : Path bounded k m Cost) : Path bounded k m Cost :=
+def nested (limit : Limit) (body rest : Path bounded k m Cost) : Path bounded k m Cost :=
   ⟨.add (body.scanCost limit) rest.cost, fun ctx s =>
     let result := body.scan ctx limit s
     charge result.2 (rest.run ctx result.1) (Nat.add_le_add_right (body.scan_paid ctx limit s) _)⟩
 
-theorem nested_rejoin (limit : Cost) (body rest : Path bounded k m Cost) (s : State k n) :
+theorem nested_rejoin (limit : Limit) (body rest : Path bounded k m Cost) (s : State k n) :
     let path := nested limit body rest
     let result := body.scan ctx limit s
     let out := (rest.run ctx result.1).val
-    path.cost.eval n = 2 + body.cost.eval n * limit.eval n + rest.cost.eval n ∧
+    path.cost.eval (extent n ctx.base) =
+      2 + body.cost.eval (extent n ctx.base) * limit.bound.eval (extent n ctx.base) +
+      rest.cost.eval (extent n ctx.base) ∧
     (path.run ctx s).val = { out with work := result.2 + out.work } :=
   ⟨rfl, rfl⟩
 
@@ -211,9 +263,9 @@ end V.Borrow.Indexed
 
 namespace V.Borrow
 
-def Tail.bounded {k : Nat} {room r : Bool} (limit : Cost)
-    (body : Indexed.Path Indexed.bounded k 0 Cost) (rest : Tail k room r) : Tail k room r :=
+def Tail.bounded {k : Nat} {room r : Bool} (limit : Indexed.Limit)
+    (body : Indexed.Path Indexed.bounded k [] Cost) (rest : Tail k room r) : Tail k room r :=
   Tail.withIndices (body.scanCost limit)
-    (body.scan ⟨(), Fin.elim0⟩ limit) (body.scan_paid ⟨(), Fin.elim0⟩ limit) rest
+    (body.scan ⟨[], fun i => Fin.elim0 i⟩ limit) (body.scan_paid ⟨[], fun i => Fin.elim0 i⟩ limit) rest
 
 end V.Borrow

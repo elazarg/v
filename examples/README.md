@@ -6,8 +6,11 @@ Run these from the repository root with Lean and Lake installed.
 
 ```sh
 lake build
+lake exe v check examples/library/ingest.vlib
 lake exe v explore examples/library/ingest.v --cells 8,9,11
 ```
+
+`check` prints the resource bounds for the library functions. `explore` runs the pool in `ingest.v`, which imports `ingest.vlib` by a path relative to the pool file. Use `trace` on that same client for the complete ledger of one run.
 
 Each run starts with the same data. Look at the two final `drop` lines in each block. They show the contents of the arrays as the pool releases them.
 
@@ -67,7 +70,14 @@ lake exe v funding examples/library/ingest.v
 
 ## Change the program
 
-Copy [ingest.v](library/ingest.v) and [ingest.vlib](library/ingest.vlib) into the same directory so the relative import still works. In the `if` arm, move `drop decode;` below the retry. Predict what happens with nine cells, then run `lake exe v explore` on the client copy.
+Copy the client and its library to try an edit.
+
+```sh
+trial=$(mktemp -d)
+cp examples/library/ingest.v examples/library/ingest.vlib "$trial/"
+```
+
+In the copy of `ingest.v`, move `drop decode;` below the retry in the `if` arm. Predict what happens with nine cells, then run `lake exe v explore "$trial/ingest.v" --cells 9`.
 
 <details>
 <summary>Why did the program get cheaper?</summary>
