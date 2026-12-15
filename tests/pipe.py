@@ -223,6 +223,15 @@ def check_protocol(cli, directory):
         wire = b'' if old == 'wrap Action.End' else b'x'
         result = invoke_pipe(cli, wire, width=8, service=service, name='invert')
         require(result.returncode != 0 and not result.stdout and message in result.stderr, result)
+    # Dispatch depends on the public labels, even for a smaller reordered row.
+    row = TRANSFORM[TRANSFORM.index('  Read('):TRANSFORM.index('}')]
+    service.write_text(TRANSFORM.replace(row, '  End(array, (array, array));\n'
+                                             '  Write(array, (array, array));\n'))
+    verify(invoke_pipe(cli, b'\x00\xff', service=service, name='invert'), b'\xff\x00')
+    service.write_text(TRANSFORM.replace('Write(', 'Unrecognized(')
+                       .replace('Action.Write', 'Action.Unrecognized'))
+    bad = invoke_pipe(cli, service=service, name='invert')
+    require(b"unexpected pipe exit 'Unrecognized'" in bad.stderr and bad.returncode != 0, bad)
     # A final Write must drain completely before EOF closes the session.
     service.write_text(TRANSFORM.replace('wrap Action.End;', 'wrap Action.Write;'))
     path = save_replay(directory / 'last.replay', ['read 00', 'write 1', 'end', 'wait', 'write 1'])

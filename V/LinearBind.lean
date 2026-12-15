@@ -7,18 +7,6 @@ variable {k : Nat} {A B : Type} [Footprint A] [Footprint B] [Tagged A] [Tagged B
 
 variable {xs ys : Vector Word k}
 
-private theorem Upper.monoWords (u : Upper k) (c : Nat) (h : WordsLE xs ys) :
-    u.eval c xs ≤ u.eval c ys := by
-  let peak := fun (fs : List (Time k)) (ws : Vector Word k) =>
-    fs.foldr (fun f n => max (f.eval c ws) n) 0
-  change peak (u.head :: u.tail) xs ≤ peak (u.head :: u.tail) ys
-  induction u.head :: u.tail with
-  | nil => exact Nat.le_refl _
-  | cons t ts ih =>
-    change max (t.eval c xs) (peak ts xs) ≤ max (t.eval c ys) (peak ts ys)
-    have := t.monoWords c h
-    omega
-
 omit [Tagged A] [Tagged B] in
 private theorem Effect.Covers.monoWords {x : A} {s : Nat} {r : Receipt x B s} {e : Effect k}
     (he : e.Covers xs r) (h : WordsLE xs ys) : e.Covers ys r := by

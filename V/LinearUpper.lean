@@ -36,6 +36,12 @@ private theorem le_eval {u : Upper k} {f : Time k} (h : f ∈ u.forms) (c : Nat)
     (xs : Vector Word k) : f.eval c xs ≤ u.eval c xs :=
   (eval_le u c xs _).mp (Nat.le_refl _) f h
 
+theorem monoWords {xs ys : Vector Word k} (u : Upper k) (c : Nat) (h : WordsLE xs ys) :
+    u.eval c xs ≤ u.eval c ys := by
+  apply (eval_le _ _ _ _).mpr
+  intro f hf
+  exact Nat.le_trans (f.monoWords c h) (le_eval hf c ys)
+
 @[simp] theorem eval_single (f : Time k) (c : Nat) (xs : Vector Word k) :
     (single f).eval c xs = f.eval c xs := by
   simp [eval, forms, evalList, single]

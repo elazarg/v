@@ -1,42 +1,10 @@
 import V.ArrayChecker
 import V.LinearAdmission
 
-/- A host calls one ordinary owning function per input event. The only
-   capabilities of a handler are its three buffers and its return tag. -/
+/- The transport sees a public exit and the two buffers used to write.
+   Only V code can inspect or consume a private continuation. -/
 namespace V.Pipe
-open Linear
-
-abbrev buffers : Port := .pair .array (.pair .array .array)
-
-def actions (name : String) : Port :=
-  .choice name "Read" buffers (.choice name "Write" buffers
-    (.choice name "Reject" buffers (.choice name "End" buffers .void)))
-
-structure Handler where
-  name : String
-  body : Body 1 buffers (actions name)
-  ready : body.Responsive
-
-private def adapt {k : Nat} {a b : Port} (body : Body k a b) (ready : body.Responsive)
-    (name : String) : Except String Handler := do
-  if hk : k = 1 then
-    if ha : a = buffers then
-      if hb : b = actions name then
-        return by subst k a b; exact ⟨name, body, ready⟩
-      throw "pipe requires public exits Read, Write, Reject, End in order, each returning the three arrays"
-    throw "pipe input must be (array, (array, array))"
-  throw "pipe requires one word argument (byte or EOF)"
-
-def link (p : Pool) (name : String) : Except String Handler := do
-  let table ← Borrow.link p
-  let some f := table.owners.find? (·.decl.name == name)
-    | throw s!"unknown owning function '{name}'"
-  if ModuleName.isPrivate name || ModuleName.isPrivate f.output.name ||
-      !f.output.publicExits p.types then
-    throw "pipe requires a public function and public exits"
-  if h : f.mayRequireSpace = false then
-    adapt (f.body.charge 1) ((f.responsive h).charge 1) f.output.name
-  else throw "pipe handler must make progress with zero free cells"
+open Linear Owned
 
 structure Limits where
   width : Nat
@@ -47,131 +15,209 @@ def Limits.gate (l : Limits) (need depth : Nat) : Except String Unit := do
   if need > l.steps then throw s!"pipe needs {need} steps per event, limit {l.steps}"
   if depth > l.frames then throw s!"pipe needs {depth} frames, limit {l.frames}"
 
+/-- The caller supplies a bound on the input footprint and on the arguments.
+    Use the full flow summary so one quote covers even private input tags. -/
+structure Entry (k : Nat) where
+  input : Port
+  output : Port
+  body : Body k input output
+  space : Form k
+  ready : body.Ready space
+
+namespace Entry
+
+def price (f : Entry k) (cap : Nat) (xs : Vector Word k) : Nat :=
+  f.body.flow.summary.grant.eval cap xs
+
+def depth (f : Entry k) := f.body.flow.summary.depth
+
+/-- One admission rule for an input event, a resume or a cancellation.
+    No enumeration of byte values or private variants is needed. -/
+theorem funded (f : Entry k) (l : Limits) (x : f.input.El) (xs top : Vector Word k)
+    (cap free : Nat) (size : cells x - 1 ≤ cap) (args : WordsLE xs top)
+    (space : f.space.eval cap top ≤ free)
+    (grant : f.price cap top ≤ l.steps) (frames : f.depth ≤ l.frames) :
+    ∃ r, f.body.run xs x free (fun n => l.gate n f.depth) = .ok r ∧ r.val.need ≤ l.steps := by
+  have enough := Nat.le_trans (f.space.mono xs size) (Nat.le_trans (f.space.monoWords cap args) space)
+  obtain ⟨r, ok⟩ := f.ready xs x free enough
+  let g := f.body.flow.summary.grant
+  have le := Nat.le_trans r.property.summary.1 (Nat.le_trans (g.mono xs size)
+    (Nat.le_trans (g.monoWords cap args) grant))
+  refine ⟨r, ok _ ?_, le⟩
+  intro n h
+  simp [Limits.gate, Nat.not_lt.mpr (Nat.le_trans h le), Nat.not_lt.mpr frames]
+  rfl
+
+private def checked (k : Nat) (fs : List Linear.Function) (name : String) :
+    Except String (Entry k) := do
+  let some f := fs.find? (·.decl.name == name)
+    | throw s!"unknown owning function '{name}'"
+  if ModuleName.isPrivate name then throw "pipe requires a public function"
+  if h : f.decl.params.length = k then
+    let e : Entry f.decl.params.length :=
+      ⟨f.input, f.output, f.body.charge 1, f.requiredSpace, f.ready.charge 1⟩
+    return h ▸ e
+  throw s!"'{name}' must take {k} word arguments"
+
+end Entry
+
+/-- Existential packaging at the host boundary. Unpacking requires the
+    exact linked port, including its nominal identity. -/
+structure Owner where
+  port : Port
+  value : port.El
+
+def Owner.cells (v : Owner) : Nat := Owned.cells v.value
+def Owner.held (v : Owner) : Nat := Owned.held v.value
+
+structure Transfer where
+  result : Owner
+  before : Nat
+  need : Nat
+  spent : Nat
+  returned : Nat
+  balance : before + need = result.held + spent + returned
+
+/-- Between host turns the pool has settled the real refund, including any
+    extra savings. Only liquid credits can pay for the next dispatch. -/
+def Transfer.credit (t : Transfer) : Credit := ⟨t.need, t.returned⟩
+
+def Entry.call (f : Entry k) (l : Limits) (x : Owner) (args : Vector Word k)
+    (budget : Nat) : Except String Transfer := do
+  if h : x.port = f.input then
+    let v : f.input.El := h ▸ x.value
+    if cells v > budget then throw "owner exceeds pipe storage"
+    let ⟨r, _⟩ ← f.body.run args v (budget - cells v) (fun n => l.gate n f.depth)
+    return ⟨⟨f.output, r.out⟩, held v, r.need, r.spent, r.returned, r.settled⟩
+  else throw s!"expected pipe owner {f.input.name}, got {x.port.name}"
+
+structure Continuation where
+  resume : Entry 0
+  cancel : Entry 0
+
+structure Handler where
+  input : Entry 1
+  continuation : Option Continuation
+
+private def hasOutput : Port → Bool
+  | .pair .array .array | .pair .array (.pair .array _) => true
+  | _ => false
+
+private def casesOf : Port → List (String × Port)
+  | .choice _ label payload rest => (label, payload) :: casesOf rest
+  | _ => []
+
+private def followup (fs : List Linear.Function) (name : String) (a b : Port) :
+    Except String (Entry 0) := do
+  let f ← Entry.checked 0 fs name
+  unless f.input == a && f.output == b do
+    throw s!"'{name}' must take {a.name} and return {b.name}"
+  unless f.space.dominated (.const 0) do
+    throw s!"'{name}' must make progress with zero free cells"
+  return f
+
+def link (p : Pool) (name : String) (resume cancel : Option String) : Except String Handler := do
+  let fs := (← Borrow.link p).owners
+  let f ← Entry.checked 1 fs name
+  unless hasOutput f.input do throw "pipe needs a state array and an output array"
+  if ModuleName.isPrivate f.output.name || !f.output.publicExits p.types then
+    throw "pipe requires a public function and public exits"
+  let row := casesOf f.output
+  if row.isEmpty then throw "pipe handler must return public exits"
+  let mut more := none
+  for (tag, payload) in row do
+    if tag == "More" then
+      unless hasOutput payload do throw "More must expose state and output arrays"
+      more := some payload
+    else
+      unless ["Read", "Write", "End", "Reject"].contains tag && payload == f.input do
+        throw s!"unexpected pipe exit '{tag}' or payload, expected the input owner"
+  match more, resume, cancel with
+  | none, none, none => return ⟨f, none⟩
+  | none, _, _ => throw "continuation options require a More exit"
+  | some a, some r, some c =>
+    return ⟨f, some ⟨← followup fs r a f.output, ← followup fs c a f.input⟩⟩
+  | _, _, _ => throw "More requires --resume NAME and --cancel NAME"
+
 private def blank (n : Nat) : Buffer :=
   ⟨Array.replicate n ⟨0, by decide⟩, n, by simp⟩
 
-def initial (width : Nat) : buffers.El := (blank 4, blank width, blank width)
+/-- Only the state and output buffers have a transport role. Additional
+    array products are initialized for the library and otherwise untouched. -/
+private def allocate (width : Nat) : (p : Port) → Except String p.El
+  | .array => .ok (blank width)
+  | .pair a b => return (← allocate width a, ← allocate width b)
+  | _ => .error "pipe entry state must be a product of arrays"
 
-def fixed (width : Nat) (x : buffers.El) : Bool :=
-  let full := fun (b : Buffer) (n : Nat) => b.data.size == n && b.capacity == n
-  full x.1 4 && full x.2.1 width && full x.2.2 width
+private def initial (width : Nat) : (p : Port) → Except String Owner
+  | .pair .array b => return ⟨.pair .array b, (blank 4, ← allocate width b)⟩
+  | _ => .error "expected pipe state array"
 
-theorem initial_fixed (n : Nat) : fixed n (initial n) := by
-  simp [fixed, initial, blank]
+private def full (n : Nat) (b : Buffer) := b.data.size == n && b.capacity == n
 
-private def shape (x : buffers.El) : Tags × Nat :=
-  (tags x, Owned.cells x)
+private def fixed (width : Nat) : (p : Port) → p.El → Bool
+  | .array, b => full width b
+  | .pair a b, x => fixed width a x.1 && fixed width b x.2
+  | _, _ => false
 
-private theorem shape_eq (n : Nat) (x : buffers.El) (h : fixed n x) :
-    shape x = shape (initial n) := by
-  let footprint := fun (b : Buffer) => Tags.leaf (1 + b.capacity) (b.capacity - b.data.size)
-  let view := fun (a b c : Buffer) =>
-    (Tags.pair (footprint a) (.pair (footprint b) (footprint c)),
-      (1 + a.capacity) + ((1 + b.capacity) + (1 + c.capacity)))
-  change view x.1 x.2.1 x.2.2 = view (blank 4) (blank n) (blank n)
-  simp [fixed] at h
-  rcases h with ⟨⟨⟨a,b⟩,c,d⟩,e,f⟩
-  simp [view, footprint, blank, a, b, c, d, e, f]
+def valid (width : Nat) : Owner → Bool
+  | ⟨.pair .array b, x⟩ => full 4 x.1 && fixed width b x.2
+  | _ => false
 
 def argument (event : Fin 257) : Vector Word 1 :=
   #v[⟨event.val, by have := event.isLt; unfold radix; omega⟩]
 
-private def price (handler : Handler) (x : buffers.El) (event : Fin 257) : Nat × Nat :=
-  let xs := argument event
-  let e := handler.body.estimate xs x
-  (e.grant.eval (Owned.cells x - 1) xs, e.depth)
+theorem byte_bound (event : Fin 257) : WordsLE (argument event) (argument 256) := by
+  intro i
+  have : i = 0 := Subsingleton.elim _ _
+  subst i
+  change event.val ≤ 256
+  omega
 
-private def maxima (cost : Fin 257 → Nat × Nat) (events : List (Fin 257)) :=
-  events.foldr (fun i acc =>
-    let p := cost i
-    (max p.1 acc.1, max p.2 acc.2)) (0, 0)
+structure Plan where
+  handler : Handler
+  start : Owner
+  cells : Nat
+  grant : Nat
+  frames : Nat
 
-private theorem bounded (cost : Fin 257 → Nat × Nat) (events : List (Fin 257))
-    (i : Fin 257) (h : i ∈ events) :
-    (cost i).1 ≤ (maxima cost events).1 ∧ (cost i).2 ≤ (maxima cost events).2 := by
-  induction events with
-  | nil => simp at h
-  | cons j rest ih =>
-    rcases List.mem_cons.mp h with rfl | h
-    · exact ⟨Nat.le_max_left _ _, Nat.le_max_left _ _⟩
-    · obtain ⟨a,b⟩ := ih h
-      exact ⟨Nat.le_trans a (Nat.le_max_right _ _), Nat.le_trans b (Nat.le_max_right _ _)⟩
+def estimate (h : Handler) (width : Nat) : Except String Plan := do
+  let x ← initial width h.input.input
+  let cap := x.cells - 1
+  let top := argument 256
+  let cells := x.cells + h.input.space.eval cap top
+  let grant := h.input.price cap top
+  let depth := h.input.depth
+  match h.continuation with
+  | none => return ⟨h, x, cells, grant, depth⟩
+  | some c =>
+    let price := fun (f : Entry 0) => f.price (cells - 1) #v[]
+    return ⟨h, x, cells, max grant (max (price c.resume) (price c.cancel)),
+      max depth (max c.resume.depth c.cancel.depth)⟩
 
-/-- Preflight every byte and EOF before the first read. -/
-def estimate (handler : Handler) (width : Nat) : Nat × Nat :=
-  maxima (price handler (initial width)) (List.finRange 257)
+private def expose : (p : Port) → p.El → Except String (String × Owner)
+  | .choice _ tag a _, .inl x => .ok (tag, ⟨a, x⟩)
+  | .choice _ _ _ rest, .inr x => expose rest x
+  | _, _ => .error "missing pipe exit"
 
-inductive Action where
-  | read | write (bytes : ByteArray) | reject | «end»
+def Transfer.exit (t : Transfer) := expose t.result.port t.result.value
 
-structure Turn (width : Nat) where
-  state : buffers.El
-  valid : fixed width state
-  action : Action
-  need : Nat
-  spent : Nat
-  returned : Nat
-  balance : need = spent + returned
+private def buffers : Owner → Except String (Buffer × Buffer)
+  | ⟨.pair .array .array, x⟩ => .ok (x.1, x.2)
+  | ⟨.pair .array (.pair .array _), x⟩ => .ok (x.1, x.2.1)
+  | _ => .error "missing pipe output buffers"
 
-private def output (state : buffers.El) : Except String ByteArray := do
-  let some size := state.1.data[0]? | throw "missing output length"
-  let data := state.2.1.data
-  if hx : size.val ≤ data.size then
+def output (width : Nat) (state : Owner) : Except String ByteArray := do
+  let (control, data) ← buffers state
+  unless full 4 control && full width data do throw "pipe handler changed buffer shape"
+  let some size := control.data[0]? | throw "missing output length"
+  if hx : size.val ≤ data.data.size then
     let mut bytes := ByteArray.empty
     for h : i in [:size.val] do
-      let b := data[i]' (by have : i < size.val := h.upper; omega)
+      let b := data.data[i]' (by have : i < size.val := h.upper; omega)
       if b.val > 255 then throw s!"output word {i} is not a byte"
       bytes := bytes.push b.val.toUInt8
     return bytes
   else throw "output length exceeds pipe width"
-
-/-- Admission against the estimate guarantees a receipt for this event.
-    Protocol checks on the returned tag, shape and bytes are separate. -/
-theorem funded (handler : Handler) (l : Limits) (x : buffers.El) (event : Fin 257)
-    (valid : fixed l.width x)
-    (grant : (estimate handler l.width).1 ≤ l.steps)
-    (frames : (estimate handler l.width).2 ≤ l.frames) :
-    ∃ r, handler.body.runChecked (argument event) x 0 l.gate = .ok r ∧ r.val.need ≤ l.steps := by
-  have shapes := shape_eq _ _ valid
-  have tagsEq := congrArg Prod.fst shapes
-  have cellsEq := congrArg Prod.snd shapes
-  simp only [shape] at tagsEq cellsEq
-  have same : price handler x event = price handler (initial l.width) event := by
-    simp only [price, Code.estimate, tagsEq, cellsEq]
-  have bounds := bounded (price handler (initial l.width)) _ event (List.mem_finRange event)
-  rw [← same] at bounds
-  have depth := Nat.le_trans bounds.2 frames
-  obtain ⟨r, ok⟩ := handler.ready.funded (argument event) x 0
-  have le := Nat.le_trans r.property.2.1 (Nat.le_trans bounds.1 grant)
-  refine ⟨r, ok _ ?_, le⟩
-  intro n h
-  change (handler.body.estimate (argument event) x).depth ≤ l.frames at depth
-  simp [Limits.gate, Nat.not_lt.mpr (Nat.le_trans h le), Nat.not_lt.mpr depth]
-  rfl
-
-def step (handler : Handler) (l : Limits) (x : buffers.El) (event : Fin 257) :
-    Except String (Turn l.width) := do
-  let xs := argument event
-  let ⟨r, _⟩ ← handler.body.runChecked xs x 0 l.gate
-  let make := fun (s : buffers.El) (action : Action) => do
-    if valid : fixed l.width s then
-      return Turn.mk s valid action r.need r.spent r.returned (by
-        have h := r.settled
-        have hi : Owned.held x = 0 := rfl
-        have ho : Owned.held r.out = 0 := by
-          generalize r.out = y
-          rcases y with _ | _ | _ | _ | y
-          all_goals first | rfl | exact Empty.elim y
-        rw [hi, ho] at h
-        omega)
-    else throw "pipe handler changed buffer shape"
-  match r.out with
-  | .inl s =>
-    if event.val == 256 then throw "Read after EOF"
-    make s .read
-  | .inr (.inl s) => make s (.write (← output s))
-  | .inr (.inr (.inl s)) => make s .reject
-  | .inr (.inr (.inr (.inl s))) => make s .end
-  | .inr (.inr (.inr (.inr e))) => nomatch e
 
 end V.Pipe
