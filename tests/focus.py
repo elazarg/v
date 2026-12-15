@@ -126,7 +126,8 @@ def check_focus(cli, path):
       drop a; drop b; drop c;'''
     for cells, spent, opened, words in ((4, 14, 3, []), (5, 16, 2, [7])):
         fixture(path, FOCUS, route_body, steps=steps, cells=cells, frames=4)
-        checked = check_summary(cli, path, cells=cells, frames=3 if cells == 4 else 4)
+        # Dispatch reserves the hit path before learning whether growth fits.
+        checked = check_summary(cli, path, cells=cells, frames=4)
         prices = exit_prices(checked, 'route', capacity=3, count=1)
         require_cheaper(prices, 'Routed.Miss', 'Routed.Hit')
         lines = invoke(cli, 'trace', path).splitlines()
@@ -159,7 +160,7 @@ def check_focus(cli, path):
           let (a, b) = call openBoth(result);
           drop a; drop b;'''
         fixture(path, declarations, body, steps=steps, cells=cells, frames=3)
-        checked = check_summary(cli, path, cells=cells, frames=2 if cells == 2 else 3)
+        checked = check_summary(cli, path, cells=cells, frames=3)
         prices = exit_prices(checked, 'routeBoth', capacity=cells-1, count=1)
         if tag in ('LeftOnly', 'RightOnly'):
             require_cheaper(prices, 'Both.None', f'Both.{tag}')

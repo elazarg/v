@@ -66,7 +66,9 @@ def check_case(cli, path, weights, k, tolerance, space, report, tag, expected_re
     headers = min(2, space) if count else 0
     selected = count * sum(space >= 2 + rank * count for rank in (1, 2))
     peak = occupied + headers + selected
-    peak_frames = 5 if headers == 2 else 2
+    # Only k = 0 excludes the deep branch at dispatch. In that case the
+    # seed calls set the two-frame peak before auditWeights runs.
+    peak_frames = 5 if k else 2
     steps = steps if steps is not None else 2 * (77*n*n + 113*n + 7) + 128 * (n + 1)
     args = (weights, report, capacity, k, tolerance, tag)
     path.write_text(program(*args, cells=occupied + space, steps=steps, frames=5))

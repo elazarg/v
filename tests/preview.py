@@ -61,7 +61,7 @@ def check_paths(cli, path):
     # The four initialized words and report identifier occupy seven cells.
     # The shortlist adds three cells. Growing the report adds three more at peak.
     for cells, peak, frames, need, spent, release, times in (
-        (7, 7, 1, 10, 10, 4, ()),           # No room for an empty shortlist.
+        (7, 7, 4, 10, 10, 4, ()),           # No room for an empty shortlist.
         (8, 8, 4, 1704, 21, 4, ()),         # The header fits, but the shortlist does not.
         (12, 10, 4, 1757, 238, 4, ()),      # The old report overlaps the new allocation.
         (13, 13, 4, 1762, 249, 2, (2, 7)),
@@ -71,13 +71,13 @@ def check_paths(cli, path):
                       release=release, times=times)
 
     for limit, pops in ((0, 0), (8, 3), (8, 4)):
-        # An empty selection spends nine steps, uses one frame and needs no free cells.
+        # An empty selection spends nine steps and needs no free cells.
         draw = 14 + pops + 9
         # A zero cap rules out positive local counts even before the length
         # is read. A positive cap still permits both branches at admission.
         ceiling = 1 if limit == 0 else 4
         fixture(path, cells=7, limit=limit, pops=pops, frames=ceiling, draw=draw, cleanup=5)
-        check_preview(cli, path, peak=7, frames=1, need=9, spent=9, release=3, times=(),
+        check_preview(cli, path, peak=7, frames=ceiling, need=9, spent=9, release=3, times=(),
                       pops=pops, budget=draw + 5)
         fixture(path, cells=7, limit=limit, pops=pops, frames=ceiling, draw=draw - 1, cleanup=5)
         reject(cli, path, 'need 9 free steps, only 8 guaranteed')
