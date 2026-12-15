@@ -15,6 +15,5 @@ import V.SelectionBound
 import V.Substitution
 import V.Replacement
 import V.NestedSubstitution
-import V.FundedBinding
-import V.ReplacementProgress
+import V.CheckedBinding
 import V.ArrayRefinement
