@@ -31,5 +31,17 @@ jobs:
           for study in experimental/{continuations,traversal,llvm}/*.lean; do
             lake env lean "$study"
           done
+      - name: Verify a frozen checker and reject a changed copy
+        run: |
+          baseline=$(mktemp -d)
+          python3 tests/freeze_trial.py record "$baseline/before.json"
+          cp .lake/build/bin/v "$baseline/v"
+          python3 tests/freeze_trial.py verify "$baseline/before.json"
+          python3 tests/freeze_trial.py verify-cli "$baseline/before.json" "$baseline/v"
+          printf x >> "$baseline/v"
+          if python3 tests/freeze_trial.py verify-cli "$baseline/before.json" "$baseline/v"; then
+            echo "Changed checker passed verification" >&2
+            exit 1
+          fi
       - name: Replay the archived library trials
         run: bash tests/replay.sh

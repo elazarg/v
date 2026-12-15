@@ -91,11 +91,26 @@ def record(file):
     print(f"Recorded {file}")
 
 
-def verify(file):
+def read_manifest(file):
     frozen = json.loads(file.read_text(encoding="utf-8"))
     if (not isinstance(frozen, dict) or not isinstance(frozen.get("inputs"), dict)
             or not isinstance(frozen.get("cli_sha256"), str)):
         raise ValueError(f"invalid baseline: {file}")
+    return frozen
+
+
+def verify_cli(file, binary):
+    """Check an archived executable even after the development tree has moved on."""
+    expected = read_manifest(file)["cli_sha256"]
+    with binary.open("rb") as stream:
+        actual = hashlib.file_digest(stream, "sha256").hexdigest()
+    if actual != expected:
+        raise ValueError(f"checker digest mismatch: {binary}")
+    print(f"Verified checker {actual}")
+
+
+def verify(file):
+    frozen = read_manifest(file)
     current = snapshot()
     old_inputs = frozen["inputs"]
     new_inputs = current["inputs"]
@@ -118,12 +133,17 @@ def verify(file):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("record", "verify"))
+    parser.add_argument("command", choices=("record", "verify", "verify-cli"))
     parser.add_argument("file", type=Path)
+    parser.add_argument("binary", nargs="?", type=Path, help="saved checker for verify-cli")
     args = parser.parse_args()
+    if (args.command == "verify-cli") != (args.binary is not None):
+        parser.error("only verify-cli takes a required binary path")
     try:
         if args.command == "record":
             record(args.file)
+        elif args.command == "verify-cli":
+            verify_cli(args.file, args.binary)
         else:
             verify(args.file)
     except (OSError, ValueError) as error:

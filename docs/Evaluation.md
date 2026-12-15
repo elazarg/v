@@ -20,6 +20,8 @@ For the [meter exercise](Interactions.md#extract-a-helper-from-an-amortized-loop
 
 ## Archived trials
 
+[CI replay](../tests/replay.sh) compares archived results against the **current checker**. This tests compatibility. Reproducing a historical run requires its original executable or a verified rebuild, the scorer and the original inputs. A digest alone cannot recover a missing executable. The number of scored cases measures coverage within a submission. It gives no estimate of variation among independent authors.
+
 **[Queue service](../trials/15-queue-service/REPORT.md)** was chosen, implemented and scored by three fresh AI sessions using the same model. The author saw public documentation and the task, with no checker feedback. The first submission matched 81 calls in 48 clients. It predicted the exact funding for two ticks, both with and without binding the results. Ignoring the per-queue limit kept the same checked summary and failed 27 clients. The task supplied the two public outputs. Only the other cases were hidden from the author.
 
 **[Enrollment](../trials/14-enrollment/REPORT.md)** is a project-selected exercise on two independently implemented providers. A new author used public contracts to enroll an identifier in two rosters. The first response passed 133/133 schedules per provider and predicted the effect of cancellation on spare capacity. The two providers spent different amounts of work in every schedule. The scorer required a visibility correction before execution.
@@ -79,6 +81,12 @@ Freeze the toolchain, [shortlist interface](../examples/library/shortlist.vlib),
 
 Both public calls require an empty destination for their selection semantics. They return the smallest words in ascending order or the largest in descending order, retaining duplicates. The result length is the smaller of the input length and the requested count. Treat those as functional promises supplied by the author. Only the resource receipt and growth interval are certified. Run identical clients against both providers, switching only the import in a temporary copy of the interface. Compare results, preflight requirements, actual charges and rejected boundary cases separately. A client that needs an unstated implementation fact counts as an abstraction failure even if both executions pass.
 
+## Replication design
+
+For the next comparison across models, publish the protocol and the hashes of the sealed task, scorer, hidden cases and checker before releasing the task. Retain an externally timestamped revision. Record the model versions, sampling settings and exact prompt. Give each of two model families at least three independent sessions per task with identical public material, tools disabled and no retries. Keep checker-assisted attempts in a separate group.
+
+Score every first response, including syntax failures. Report submissions passing all requirements over submissions attempted per task and family. Also report prediction accuracy separately from data correctness. Have an independent reviewer introduce a plausible fault in each working submission without seeing the hidden cases. Record whether admission, the behavior tests, both or neither detect it. Keep later test additions separate from the initial score.
+
 ## Before opening the task
 
 1. Have an independent person or isolated agent select the task from outside the development examples. Before revealing it, they should record its version, public operations, inputs, edge cases, reference outputs and whether asymptotic bounds are required. When relevant, include pairs with equal total size but different input lengths. Keep reference cases separate from examples used to develop the translation. Select by the intended use of V, without filtering for the features currently supported.
@@ -88,9 +96,14 @@ Both public calls require an empty destination for their selection semantics. Th
 ```sh
 lake build
 lake test
-python3 tests/freeze_trial.py record /tmp/v-before.json
-python3 tests/freeze_trial.py verify /tmp/v-before.json
+baseline=$(mktemp -d)
+python3 tests/freeze_trial.py record "$baseline/before.json"
+cp .lake/build/bin/v "$baseline/v"
+python3 tests/freeze_trial.py verify-cli "$baseline/before.json" "$baseline/v"
+python3 tests/freeze_trial.py verify "$baseline/before.json"
 ```
+
+Retain this directory in the trial archive outside the checkout. After development resumes, use `verify-cli` with the trusted manifest and saved executable to check the binary alone. The full `verify` command also checks the current source tree and build. Archive the source revision and runtime dependencies separately.
 
 For a test of library abstraction, freeze the library source and public interface alongside the language before choosing a fresh client. Measure which facts the client had to learn from the implementation, which bounds it could establish from the interface and any changes required outside the library. The [reservation study](Ownership.md) supplies a development example. It is outside the blind trials.
 
@@ -101,10 +114,10 @@ Allow V source, library declarations, client programs and test fixtures. Use the
 For each required operation, record whether it can be expressed, whether the checker admits it and whether its outputs match the independent reference. Keep the first diagnostic and smallest failing input. Exercise the unchanged library through two clients when the interface admits two uses. Check the boundary cases defined by the task, including deliberately insufficient budgets where the required limit is known. Record the advertised and observed steps, frames and cells separately. A conservative bound need not be attained by the observed cases.
 
 ```sh
-.lake/build/bin/v check /path/to/library.vlib
-.lake/build/bin/v check /path/to/client.v
-.lake/build/bin/v trace /path/to/client.v
-python3 tests/freeze_trial.py verify /tmp/v-before.json
+"$baseline/v" check /path/to/library.vlib
+"$baseline/v" check /path/to/client.v
+"$baseline/v" trace /path/to/client.v
+python3 tests/freeze_trial.py verify "$baseline/before.json"
 ```
 
 | Record for each operation | Evidence |
