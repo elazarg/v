@@ -36,7 +36,7 @@ private theorem Port.covered_cells (p : Port) {v : Valuation} (x : p.El) {t : Ta
   | pending =>
     change t.Fits v (.stock (.lit (held x - 1))) at fit
     cases fit <;> contradiction
-  | walk | cell =>
+  | walk | cell | sink =>
     change t.Fits v .hole at fit
     cases fit
     contradiction

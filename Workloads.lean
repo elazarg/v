@@ -1,4 +1,5 @@
 import V
+import V.PipeRecovery
 import Lean.Elab.Term
 
 open V System
@@ -655,6 +656,26 @@ private def runExample (file : FilePath) (scripts : List FilePath) :
     return (common ++ stmt t.start ++ t.handlers.flatMap (stmt ·.body),
       scripts.map (·.withExtension "out"), [])
 
+-- Host-only sink owners have no constructor in a closed pool. Exercise
+-- both policy entries directly using the same admitted pair as the driver.
+private def checkRoutes : IO (List (FilePath × String)) := do
+  let file ← IO.FS.realPath "examples/io/redirect.vlib"
+  let (_, .pool p) ← Library.load file | throw (IO.userError "expected redirect library")
+  let mut called := []
+  for name in ["reroute", "intact"] do
+    let h ← get (Pipe.link p "numbered" (some "resumeLine") (some "cancelLine") (some name))
+    let plan ← get (Pipe.estimate h 12)
+    let some policy := h.recovery | throw (IO.userError "missing recovery callback")
+    let limits : Pipe.Limits := ⟨12, plan.grant, plan.frames⟩
+    for sent in [:12] do
+      let d ← get (Pipe.recover policy limits .start sent (12 - sent))
+      let swap := name == "reroute" || sent == 0
+      ensure (d.retry == swap && d.routes.alternate == swap) s!"{name} at offset {sent}"
+      ensure (d.receipt.result.held == 0 && d.receipt.result.cells == 2)
+        s!"{name} changed the sink footprint"
+    called := (file, name) :: called
+  return called
+
 def run : IO Unit := do
   let paths := (← FilePath.walkDir "examples").toList
   let sources := paths.filter (·.extension == some "v")
@@ -691,7 +712,7 @@ def run : IO Unit := do
   let mut seen := []
   let mut expected := []
   let mut used := []
-  let mut called := []
+  let mut called ← checkRoutes
   for file in sources do
     let stem := (file.withExtension "").toString
     let scripts := inputs.filter fun f =>

@@ -643,5 +643,6 @@ python3 -B tests/fuzzy.py "$v"
 python3 -B tests/cobs.py "$v"
 python3 -B tests/pipe.py "$v"
 python3 -B tests/numbered.py "$v"
+python3 -B tests/redirect.py "$v"
 
 printf 'CLI smoke tests passed.\n'

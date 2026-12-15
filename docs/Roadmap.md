@@ -342,7 +342,13 @@ The proof currently recognizes one forward stride with explicit overflow and slo
 
 The [line-numbering service](Pipes.md#suspend-while-the-writer-is-busy) writes its prefix while the first byte lives in an opaque linear owner. Resume and cancellation are ordinary checked functions. The driver accepts a public row of named exits in any order, uses the existing flow summary to cover private continuation states, and composes settled credits to reconstruct the minimum opening balance. The old deframer still quotes 2,525 steps at width eight.
 
-Keep transport conventions in the adapter. The two services need no new primitive continuation type. The open issue is whether the service should be able to handle an I/O failure and resume on a different endpoint. Currently cancellation closes the session. Readiness, host memory, OS costs and time remain outside the receipt.
+The two services need no new primitive continuation type. On failure the first adapter cancelled the suspended operation and closed the session.
+
+## Milestone 44 results
+
+[Partial-write recovery](Pipes.md#redirect-a-partial-write) gives V two opaque linear sinks. The host alone can introduce a sink. Ordinary products, reordering, public exits and contract calls express both tested policies. The driver retains the pending cursor and the saved byte while the policy runs. Redirecting changes the destination without changing the pending suffix. Recovery is limited to attempts with known zero progress.
+
+The next question is what can be promised about delivery when a transport cannot report the accepted length. Keep ambiguous errors terminal until there is a protocol for acknowledgments. Readiness, host memory, OS costs and elapsed time remain outside the receipt.
 
 ## Generalization
 

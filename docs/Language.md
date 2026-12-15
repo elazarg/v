@@ -168,6 +168,8 @@ Use one positive literal stride and a parameter, local or state field. The curre
 
 An `own fn` consumes one ownership context and returns its successor. For example, `own fn f(array, array, word width) returns (array, array)` takes two simultaneous array owners. Products are binary and may be nested with explicit parentheses. An empty block passes its owner through. `first { ... }` and `second { ... }` run a block on one component while its sibling stays live, including any private credits. `reorder (a, (b, c)) to ((c, a), b);` rearranges those owners using each leaf exactly once. Names in a permutation are local to that instruction.
 
+`sink` is an opaque linear output capability supplied by the experimental [pipe driver](Pipes.md#redirect-a-partial-write). Each handle occupies one cell with no held credit. An owner can pass it to another function, package it in a private type, or reorder a pair of handles. V code cannot construct, inspect, duplicate or discard a sink. There is no general file-opening operation. The host performs writes and supplies the pair only to a configured recovery policy.
+
 `linear Ticket { Held(pending); }` declares a nominal type with private cases. `exits Attempt { Ready(Ticket); Full(array); }` publishes its cases for external matching. Only the declaring file can `wrap` either kind. `match` is exhaustive and passes each arm its payload. `match first` or `match second` matches a product component and keeps the sibling in place. All arms must produce the same owner shape. An owning `if expression { ... } else { ... }` has the same join rule. Neither block-local words nor internal payloads become pool bindings automatically.
 
 | Operation | Result and obligations |

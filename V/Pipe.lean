@@ -98,6 +98,9 @@ structure Continuation where
 structure Handler where
   input : Entry 1
   continuation : Option Continuation
+  recovery : Option (Entry 2)
+
+abbrev sinks := Port.pair .sink .sink
 
 private def hasOutput : Port → Bool
   | .pair .array .array | .pair .array (.pair .array _) => true
@@ -116,9 +119,26 @@ private def followup (fs : List Linear.Function) (name : String) (a b : Port) :
     throw s!"'{name}' must make progress with zero free cells"
   return f
 
-def link (p : Pool) (name : String) (resume cancel : Option String) : Except String Handler := do
+/-- A recovery callback runs with both sinks and no access to the buffered
+    payload, the suspended owner or its cleanup credit. -/
+private def recoveryPolicy (fs : List Linear.Function) (types : List LinearType) (name : String) :
+    Except String (Entry 2) := do
+  let f ← Entry.checked 2 fs name
+  unless f.input == sinks do throw "recovery requires two sinks"
+  let row := casesOf f.output
+  if ModuleName.isPrivate f.output.name || !f.output.publicExits types || row.isEmpty then
+    throw "recovery requires public exits"
+  for (tag, payload) in row do
+    unless (tag == "Retry" || tag == "Stop") && payload == sinks do
+      throw "recovery exits must be Retry(sink, sink) or Stop(sink, sink)"
+  unless f.space.dominated (.const 0) do throw "recovery requires progress with zero free cells"
+  return f
+
+def link (p : Pool) (name : String) (resume cancel : Option String)
+    (recover : Option String := none) : Except String Handler := do
   let fs := (← Borrow.link p).owners
   let f ← Entry.checked 1 fs name
+  let recovery ← recover.mapM (recoveryPolicy fs p.types)
   unless hasOutput f.input do throw "pipe needs a state array and an output array"
   if ModuleName.isPrivate f.output.name || !f.output.publicExits p.types then
     throw "pipe requires a public function and public exits"
@@ -133,10 +153,10 @@ def link (p : Pool) (name : String) (resume cancel : Option String) : Except Str
       unless ["Read", "Write", "End", "Reject"].contains tag && payload == f.input do
         throw s!"unexpected pipe exit '{tag}' or payload, expected the input owner"
   match more, resume, cancel with
-  | none, none, none => return ⟨f, none⟩
+  | none, none, none => return ⟨f, none, recovery⟩
   | none, _, _ => throw "continuation options require a More exit"
   | some a, some r, some c =>
-    return ⟨f, some ⟨← followup fs r a f.output, ← followup fs c a f.input⟩⟩
+    return ⟨f, some ⟨← followup fs r a f.output, ← followup fs c a f.input⟩, recovery⟩
   | _, _, _ => throw "More requires --resume NAME and --cancel NAME"
 
 private def blank (n : Nat) : Buffer :=
@@ -181,6 +201,14 @@ structure Plan where
   grant : Nat
   frames : Nat
 
+/-- The two live handles are disjoint from the handler allocation. -/
+def Plan.totalCells (p : Plan) := p.cells + if p.handler.recovery.isSome then 2 else 0
+
+def recoveryArgs (sent remaining : Nat) : Except String (Vector Word 2) := do
+  let some a := Word.ofNat? sent | throw "pipe cursor exceeds a word"
+  let some b := Word.ofNat? remaining | throw "pipe suffix exceeds a word"
+  return #v[a, b]
+
 def estimate (h : Handler) (width : Nat) : Except String Plan := do
   let x ← initial width h.input.input
   let cap := x.cells - 1
@@ -188,6 +216,13 @@ def estimate (h : Handler) (width : Nat) : Except String Plan := do
   let cells := x.cells + h.input.space.eval cap top
   let grant := h.input.price cap top
   let depth := h.input.depth
+  let (grant, depth) ← match h.recovery with
+    | none => pure (grant, depth)
+    | some policy => do
+      -- Both counters are at most the output width. Two one-cell handles
+      -- give capacity index one, independently of the suspended value.
+      let bound := policy.price 1 (← recoveryArgs width width)
+      pure (max grant bound, max depth policy.depth)
   match h.continuation with
   | none => return ⟨h, x, cells, grant, depth⟩
   | some c =>

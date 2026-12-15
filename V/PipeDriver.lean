@@ -13,6 +13,9 @@ private structure Options where
   replay : Option String
   resumeName : Option String
   cancelName : Option String
+  recoverName : Option String
+  alternate : Option String
+  primaryLimit : Option Nat
   meter : Bool
   quoteOnly : Bool
 
@@ -25,7 +28,8 @@ private def flags (args : List String) (seen : List (String × String) := []) :
     if ["--meter", "--quote"].contains flag then
       flags rest ((flag, "") :: seen)
     else
-      unless ["--width", "--steps", "--frames", "--cells", "--attempts", "--output-limit", "--replay", "--resume", "--cancel"].contains flag do
+      unless ["--width", "--steps", "--frames", "--cells", "--attempts", "--output-limit",
+          "--replay", "--resume", "--cancel", "--recover", "--alternate", "--primary-limit"].contains flag do
         throw s!"unknown pipe option '{flag}'"
       let val :: tail := rest | throw s!"missing value for {flag}"
       flags tail ((flag, val) :: seen)
@@ -38,9 +42,15 @@ private def options (args : List String) : Except String Options := do
     | some n => Except.ok n
     | none => Except.error s!"{key} expects a natural number"
   let some width ← num "--width" | throw "pipe requires --width N"
+  let quoteOnly := (get "--quote").isSome
+  if (get "--recover").isNone then
+    if (get "--alternate").isSome || (get "--primary-limit").isSome then
+      throw "--alternate and --primary-limit require --recover NAME"
+  else if !quoteOnly && (get "--alternate").isNone then
+    throw "--recover requires --alternate FILE"
   return ⟨width, ← num "--steps", ← num "--frames", ← num "--cells", ← num "--attempts",
     ← num "--output-limit", get "--replay", get "--resume", get "--cancel",
-    (get "--meter").isSome, (get "--quote").isSome⟩
+    get "--recover", get "--alternate", ← num "--primary-limit", (get "--meter").isSome, quoteOnly⟩
 
 private def nibble (c : Char) : Option Nat := do
   if c.isDigit then return c.toNat - '0'.toNat
@@ -82,6 +92,7 @@ private def respond (input : IO.FS.Stream) (script : Option IO.FS.Handle)
   | _ => throw (IO.userError "pipe is not polling")
 
 private def authorize (opt : Options) (s : Session) : Except String Unit := do
+  if let .stopped _ := s.phase then throw "transport error, recovery policy stopped the session"
   if let .prepare _ := s.phase then return
   if let some bound := opt.attempts then
     if s.meter.attempts ≥ bound then throw s!"pipe exhausted {bound} transport attempts"
@@ -90,27 +101,50 @@ private def authorize (opt : Options) (s : Session) : Except String Unit := do
       if s.meter.written + (p.bytes.size - p.cursor) > bound then
         throw s!"pipe write would exceed output limit {bound}"
 
-private def poll (plan : Plan) (l : Limits) (script : Option IO.FS.Handle)
-    (input out : IO.FS.Stream) (s : Session) : IO Session := do
-  let reply ← respond input script s
+private structure Transport where
+  input : IO.FS.Stream
+  primary : IO.FS.Stream
+  alternate : Option IO.FS.Handle
+  primaryLimit : Option Nat
+  script : Option IO.FS.Handle
+
+/-- Clip before committing any bytes. A depleted primary has confirmed
+    zero progress. An exception inside write or flush has no such guarantee. -/
+private def limitReply (t : Transport) (s : Session) (reply : Reply) : Reply :=
+  match s.phase, reply, t.primaryLimit with
+  | .writing _, .accept n, some cap =>
+    if s.alternate || n == 0 then reply
+    else
+      let left := cap - (s.meter.written - s.meter.alternate)
+      if left == 0 then .failure else .accept (min n left)
+  | _, _, _ => reply
+
+private def poll (plan : Plan) (l : Limits) (t : Transport) (s : Session) : IO Session := do
+  let reply := limitReply t s (← respond t.input t.script s)
   let (next, bytes) ← checked s!"pipe attempt {s.meter.attempts + 1}" (advance plan l s reply)
   if !bytes.isEmpty then
-    out.write bytes
-    out.flush
+    if s.alternate then
+      let some file := t.alternate | throw (IO.userError "missing alternate output")
+      file.write bytes
+      file.flush
+    else
+      t.primary.write bytes
+      t.primary.flush
   return next
 
 private def counts (m : Meter) : String :=
   s!"read={m.read} written={m.written} rejected={m.rejected} waits={m.waits} attempts={m.attempts} " ++
   s!"needed={m.needed} spent={m.spent} returned={m.returned} resumed={m.resumed} " ++
-  s!"cancelled={m.cancelled} held={m.held} peak_held={m.peakHeld} opening={m.funding.need}"
+  s!"cancelled={m.cancelled} held={m.held} peak_held={m.peakHeld} opening={m.funding.need} " ++
+  s!"primary={m.written - m.alternate} alternate={m.alternate} " ++
+  s!"recoveries={m.recoveries} redirected={m.redirected}"
 
 /-- The suspended payload stays with the driver until the last write has
     succeeded. Failures in validation or transport take the cancellation path. -/
 private def drive (plan : Plan) (l : Limits) (opt : Options)
-    (script : Option IO.FS.Handle) : IO Meter := do
-  let input ← IO.getStdin
-  let out ← IO.getStdout
-  let mut s : Session := {state := plan.start}
+    (script alternate : Option IO.FS.Handle) : IO Meter := do
+  let t : Transport := ⟨← IO.getStdin, ← IO.getStdout, alternate, opt.primaryLimit, script⟩
+  let mut s := plan.startSession
   repeat
     match s.phase with
     | .closed => break
@@ -123,7 +157,7 @@ private def drive (plan : Plan) (l : Limits) (opt : Options)
         if let .prepare more := current.phase then
           s ← checked "pipe write" (prepare l current more)
         else
-          s ← poll plan l script input out current
+          s ← poll plan l t current
       catch err =>
         -- An attempted transport operation costs a poll even on failure.
         -- Refusing a quota or validating a buffer has not polled the host.
@@ -145,10 +179,10 @@ def run (path name : String) (args : List String) : IO Unit := do
   unless (System.FilePath.mk path).extension == some "vlib" do
     throw (IO.userError "pipe requires a .vlib file")
   let (_, .pool p) ← Library.load path | throw (IO.userError "pipe requires a library")
-  let handler ← checked path (link p name opt.resumeName opt.cancelName)
+  let handler ← checked path (link p name opt.resumeName opt.cancelName opt.recoverName)
   unless 0 < opt.width && opt.width ≤ 65535 do throw (IO.userError "pipe width must be in 1..65535")
   let plan ← checked path (estimate handler opt.width)
-  let cost := s!"grant={plan.grant} frames={plan.frames} cells={plan.cells}"
+  let cost := s!"grant={plan.grant} frames={plan.frames} cells={plan.totalCells}"
   if opt.quoteOnly then
     IO.println cost
     return
@@ -157,10 +191,14 @@ def run (path name : String) (args : List String) : IO Unit := do
   let l : Limits := ⟨opt.width, steps, depth⟩
   checked path (l.gate plan.grant plan.frames)
   if let some limit := opt.cells then
-    if plan.cells > limit then throw (IO.userError s!"pipe needs {plan.cells} cells, limit {limit}")
+    if plan.totalCells > limit then throw (IO.userError s!"pipe needs {plan.totalCells} cells, limit {limit}")
+  let execute := fun script =>
+    match opt.alternate with
+    | none => drive plan l opt script none
+    | some file => IO.FS.withFile file .writeNew fun h => drive plan l opt script (some h)
   let m ← match opt.replay with
-    | none => drive plan l opt none
-    | some file => IO.FS.withFile file .read fun h => drive plan l opt (some h)
+    | none => execute none
+    | some file => IO.FS.withFile file .read fun h => execute (some h)
   if opt.meter then
     IO.eprintln s!"{cost} {counts m}"
 

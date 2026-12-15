@@ -13,6 +13,14 @@ structure SavedWord where
 
 instance : Footprint SavedWord := ⟨fun _ => 1, fun _ => 1⟩
 
+/-- An opaque output capability. Only the host introduces these identities.
+    Its one cell is live independently of buffered data and saved credits. -/
+structure Sink where
+  key : Nat
+  deriving DecidableEq
+
+instance : Footprint Sink := ⟨fun _ => 1, fun _ => 0⟩
+
 /-- A name and an ordered row of constructors. The row ends with an
     uninhabited alternative. Names survive elaboration even for newtypes. -/
 inductive Port where
@@ -20,6 +28,7 @@ inductive Port where
   | pending
   | walk
   | cell
+  | sink
   | pair (left right : Port)
   | choice (name tag : String) (payload rest : Port)
   | void
@@ -37,6 +46,7 @@ def Port.name : Port → String
   | .pending => "pending"
   | .walk => "walk"
   | .cell => "cell"
+  | .sink => "sink"
   | .pair a b => s!"({a.name}, {b.name})"
   | .choice n .. => n
   | .void => "<empty>"
@@ -57,7 +67,7 @@ def commitResult := twoCases "commit" "ok" reportInput "short" reportInput
 def patchResult := twoCases "patch" "ok" .array "short" .array
 
 def primitives : List Port :=
-  [.array, .pending, .walk, .cell, reservation, opening, progress,
+  [.array, .pending, .walk, .cell, .sink, reservation, opening, progress,
    arrayLoanResult, loanResult, commitResult, patchResult]
 
 def Port.El : Port → Type
@@ -65,6 +75,7 @@ def Port.El : Port → Type
   | .pending => Pending
   | .walk => Walk
   | .cell => SavedWord
+  | .sink => Sink
   | .pair a b => a.El × b.El
   | .choice _ _ a b => a.El ⊕ b.El
   | .void => Empty
@@ -73,25 +84,25 @@ instance : Footprint Empty := ⟨Empty.elim, Empty.elim⟩
 
 /-- Visit only the active path. Building both child dictionaries eagerly
     would expand a shared type graph into a potentially exponential tree. -/
-private def Port.measure (buf : Buffer → Nat) (wait : Pending → Nat) (walk : Walk → Nat)
-    (word : SavedWord → Nat) :
+private def Port.measure (stock : {A : Type} → [Footprint A] → A → Nat) :
     (p : Port) → p.El → Nat
-  | .array, v => buf v
-  | .pending, v => wait v
-  | .walk, v => walk v
-  | .cell, v => word v
-  | .pair a b, v => measure buf wait walk word a v.1 + measure buf wait walk word b v.2
+  | .array, v => stock (A := Buffer) v
+  | .pending, v => stock (A := Pending) v
+  | .walk, v => stock (A := Walk) v
+  | .cell, v => stock (A := SavedWord) v
+  | .sink, v => stock (A := Sink) v
+  | .pair a b, v => measure stock a v.1 + measure stock b v.2
   | .choice _ _ a b, v =>
-    Sum.elim (fun x => measure buf wait walk word a x) (fun y => measure buf wait walk word b y) v
+    Sum.elim (fun x => measure stock a x) (fun y => measure stock b y) v
   | .void, v => Empty.elim v
 
 instance Port.meter (p : Port) : Footprint p.El :=
-  ⟨p.measure cells cells cells cells, p.measure held held held held⟩
+  ⟨p.measure (@cells), p.measure (@held)⟩
 
 private def Port.path : (p : Port) → p.El → Tags
   | .array, b => @tags Buffer _ b
   | .pending, p => @tags Pending _ p
-  | .walk, _ | .cell, _ => .hole
+  | .walk, _ | .cell, _ | .sink, _ => .hole
   | .pair a b, v => .pair (path a v.1) (path b v.2)
   | .choice _ _ a b, v =>
     Sum.elim (fun x => .tag false (path a x)) (fun y => .tag true (path b y)) v
@@ -99,7 +110,7 @@ private def Port.path : (p : Port) → p.El → Tags
 
 private def Port.roomAt : (p : Port) → p.El → Nat → Nat
   | .array, b => available b
-  | .pending, _ | .walk, _ | .cell, _ | .pair .., _ => fun _ => 0
+  | .pending, _ | .walk, _ | .cell, _ | .sink, _ | .pair .., _ => fun _ => 0
   | .choice _ _ a b, v => Sum.elim (fun x => roomAt a x) (fun y => roomAt b y) v
   | .void, v => Empty.elim v
 
