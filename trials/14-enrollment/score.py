@@ -86,6 +86,10 @@ def replay(cli, candidate):
         client = directory / 'client.vlib'
         shutil.copyfile(candidate, client)
         provider = directory / 'roster.vlib'
+        # The sealed client summary deliberately hides its dependencies.
+        # Inspect the same declaration in a separate scope exporting both.
+        inspect = directory / 'inspect.vlib'
+        inspect.write_text('use "client.vlib";\nuse "roster.vlib";\n')
         for name in ('A', 'B', 'control'):
             source = reference if name == 'control' else HERE / name / 'roster.vlib'
             text = source.read_text()
@@ -95,8 +99,9 @@ def replay(cli, candidate):
             provider.write_text(text)
             invoke(cli, 'check', provider, '--against', reference, *NAMES)
             summary = invoke(cli, 'check', client)
+            deps = invoke(cli, 'check', inspect).split('own enroll(', 1)[1]
             for op in NAMES:
-                require('uses contract ' + op in summary, summary)
+                require('uses contract ' + op in deps, deps)
             require('uses linked' not in summary and 'verified progress with 0 free_cells' in summary,
                     summary)
             if name == 'A':

@@ -1,6 +1,8 @@
 # Evaluating V on an unseen library
 
-**The latest [cross-model trial](../trials/13-cross-model/REPORT.md)** tested an in-place descriptor library. Sonnet chose the task and Opus submitted a solution in one response. It passed all 290 two-call schedules. The suite detected all 11 seeded faults. A resource-compatible control passed only 26 schedules.
+**[Enrollment](../trials/14-enrollment/REPORT.md)** is a project-selected exercise on two independently implemented providers. A new author used public contracts to enroll an identifier in two rosters. The first response passed 133/133 schedules per provider and predicted the effect of cancellation on spare capacity. The two providers spent different amounts of work in every schedule. The scorer required a visibility correction before execution.
+
+**The [cross-model trial](../trials/13-cross-model/REPORT.md)** tested an in-place descriptor library. Sonnet chose the task and Opus submitted a solution in one response. It passed all 290 two-call schedules. The suite detected all 11 seeded faults. A resource-compatible control passed only 26 schedules. A later [16-bit truncation](../trials/13-cross-model/development/README.md#boundary-length-and-export-regressions) passed the original 290 schedules but failed 17 of 50 added cases.
 
 **The first ten unseen trials and two follow-up exercises.** Separate Sol sessions proposed tasks without project history. The main session implemented the first two. Fresh Sol sessions wrote the remaining submissions using public documentation. The main session evaluated all ten. These are tests of the language on unseen tasks. Human usability remains unmeasured.
 
@@ -19,7 +21,7 @@
 
 A separate [weighted histogram exercise](../trials/11-histogram/REPORT.md) tested the new shared-reader forms. The implementing team chose the task and supplied a syntax brief. The first submission passed and a seeded replay checked 156 cases. A second author wrote [two change detectors and a shared client](../trials/12-changes/REPORT.md) from the public documentation and CLI without a syntax brief. Both passed the first check and all 150 reference cases. A faulty implementation passed the same resource check and failed 80 data comparisons. A later [parity mutation](../trials/12-changes/REPORT.md#follow-up-mutation-test) passed every original case and failed 27 of 66 new cases with varied words. The implementing team also chose this task. Keep both exercises separate from the ten unseen trials.
 
-All [example libraries](../examples/library), all eleven trials and both exercises now count as development material. Future trials must use fresh material. The prediction below records the state before the first trial.
+All [example libraries](../examples/library), all eleven unseen trials and three follow-up exercises now count as development material. Future trials must use fresh material. The prediction below records the state before the first trial.
 
 ## Question and prediction
 

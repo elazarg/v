@@ -108,3 +108,10 @@ python3 -B trials/12-changes/replay.py "$v"
   python3 -B development/regression.py "$v"
 )
 printf 'Descriptor shaping matched the archived score, controls and cost comparison.\n'
+
+(
+  cd trials/14-enrollment
+  sha256sum --quiet -c inputs.sha256
+  replay results.json score.py
+)
+printf 'Enrollment summaries, owner distribution, cleanup and control reproduced.\n'
