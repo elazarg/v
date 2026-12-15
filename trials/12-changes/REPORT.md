@@ -36,3 +36,9 @@ The first run used revision `398faabb7d8bfae3798eb1cf639ee645ef1041cf` and execu
 The [replay](replay.py) exercises the two original calls, then tests all 125 triples of lengths from zero to four with fixed word patterns and 25 cases where one handle supplies both readers. It checks the count, output including untouched suffix, reader contents, capacities, work, refunds and cleanup. It checks both directions of substitution independently of the data comparisons. As a control, V also accepts a provider that simply returns zero. It misses required writes in all 80 cases with a nonempty common prefix.
 
 This was an AI authoring exercise on a project-selected task. It tests whether one author could use the documentation. It does not establish human usability or prove the algorithm correct.
+
+## Follow-up mutation test
+
+The replay also tests a temporary copy of the forward provider with `leftValue != rightValue` replaced by `(leftValue - rightValue) % 2`. V accepts the resource comparison. The mutation passes all 150 original data checks because every unequal pair compared there has opposite parity. For left `[5]` and right `[7]`, it writes zero and returns zero. Both answers should be one.
+
+This separate run adds that example, a case with zero and the largest 32-bit word, and 64 cases generated with Python's `Random(0xC0FFEE)`. Each triple of lengths from one to four gets fresh 32-bit words, with some positions deliberately made equal. Both providers pass all 66 cases. The mutation fails 27. The replay checks the flags and count against both the expected parity behavior and the original specification, so a changed work bill alone cannot expose the bug in this test.
