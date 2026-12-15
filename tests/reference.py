@@ -30,7 +30,7 @@ def check(cli, folder):
 
     # The README adapter includes its imports and public surface. Check
     # the shorter excerpt in the reference against that same source.
-    surface, scalar, comparator, walk, helper = snippets('docs/Language.md')
+    surface, scalar, comparator, walk, amortized, helper = snippets('docs/Language.md')
     # The executable sorting-network example exercises this exact helper.
     require(comparator in (LIBRARY / 'network.vlib').read_text(), comparator)
     source.write_text(scalar)
@@ -56,6 +56,25 @@ def check(cli, folder):
 }""")
     trace = invoke(cli, 'trace', source)
     require(re.findall(r'result=(\d+)', trace) == ['0', '1', '0'], trace)
+
+    source.write_text("""pool steps 500 cells 13 slots 0 frames 1 {
+  fn sumThirds(mut array samples, word pos) returns word steps infer {
+    let item = 0;
+    let sum = 0;
+""" + amortized + """
+    return sum;
+  }
+  draw 500;
+  array samples;
+  push samples 1; push samples 2; push samples 3;
+  push samples 4; push samples 5; push samples 6;
+  call sumThirds(samples, 0);
+  call sumThirds(samples, 1);
+  call sumThirds(samples, 4294967295);
+  drop samples;
+}""")
+    trace = invoke(cli, 'trace', source)
+    require(re.findall(r'result=(\d+)', trace) == ['9', '4', '0'], trace)
 
     lib = folder / 'append.vlib'
     lib.write_text(helper)
