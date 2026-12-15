@@ -1,5 +1,7 @@
 # Independent code review and follow-up
 
+See also the [15 December project review](ProjectReview.md) for the later assessment of portability, admission, I/O and the library trials.
+
 An independent Astra 6.3 reviewer started without project history on 13 December 2026. The reviewer used the existing executable to reproduce the issues below. The integration run verified the changes on a rebuilt executable. These are development checks on known examples.
 
 ## Linking
