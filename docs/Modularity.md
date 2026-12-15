@@ -58,6 +58,8 @@ In the [booking example](Ownership.md#named-measures-on-opaque-owners), the call
 
 `MeasureProof.sound` proves that the resulting lower bound holds for a covered receipt. `MeasureProof.asSpare` recovers the specialized in-place retry proof for an exposed array and word bound. At a contract call, the [interface proof](../V/LinearInterfaceShape.lean) reconstructs only declared amounts, with no credit for retaining the original allocation. The proof uses the actual caller's input observations when instantiating `input.width`. Losing the observation loses the corresponding positive guarantee.
 
+In [paired booking](../examples/library/paired-booking.vlib), `Bundle.data` and `Bundle.index` forward `Ticket.width` on different components. Both [ticket providers](../tests/paired_booking.py) support the same client after recompilation. A [checkpoint](Ownership.md#checkpoints) in the caller can check a published guarantee locally. It grants no access to the linked body.
+
 A public name hides the field from V clients. The compiler still resolves that name against the type definition, and the Lean interface contains the resolved path. The substitution theorem still fixes the port representation. It does not establish representation independence for two different implementations of the opaque type. Arbitrary invariants, equations between sums of measures and exact functional behavior remain outside this rule.
 
 ## What remains available after a call?

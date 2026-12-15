@@ -102,6 +102,7 @@ With 54 credits V rejects the schedule before execution. The heartbeat at `call 
 
 ## Where to go next
 
+- [Keep two tickets together](library/paired-booking.vlib) and [check the space left between writes](../docs/Ownership.md#checkpoints). Try `lake exe v explore examples/library/paired-booking.v --cells 4,6,7`. With six cells the first allocation survives cancellation, and both arrays are still empty.
 - [Swap two change detectors](../trials/12-changes/REPORT.md) under one client. Watch their writes run in opposite orders, compare refunds and try a provider that meets the budget while getting the data wrong.
 - [Update a journal index](library/journal-index.vlib) with the word returned by a successful append. [Compare five and six cells](../docs/Ownership.md#using-a-word-only-on-success) to see how refusal differs from returning zero.
 - [Capture a batch of samples](library/sample-capture.v) and [compare the returned checksum with a refusal](../docs/Ownership.md#returning-a-word-from-a-stream).
