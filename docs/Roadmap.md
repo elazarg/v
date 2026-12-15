@@ -326,6 +326,14 @@ The [descriptor exercise](../trials/13-cross-model/development/README.md) expose
 
 The proof currently recognizes one forward stride with explicit overflow and slot checks. Next test whether evidence can cross a helper boundary without losing the checked cursor facts. Keep the existing rejection of changed or wrapped cursors. The descriptor exercise also exposed an avoidable cost difference between testing a word for zero and using the empty arm of a nonzero test.
 
+## Milestone 41 results
+
+[Six algorithms](../examples/Algorithms.md) exercise the existing language through ordinary libraries. These are development examples with differential tests. They do not count as independent trials.
+
+- **Precision across calls.** The disjoint-set library publishes `58*bits(n) + 107` for union. A valid edge in the Kruskal session needs `58*bits(n) + 128` in a concrete run. The session publishes `58*capacity + 212` for all edges. Use this pair to test whether an owning contract can preserve a logarithmic loan bound through a private representation.
+- **Shape and scratch.** Edit distance uses one row but prices a square of the sum of lengths. A short pattern in a long text exposes the difference. The search wrapper takes an explicit row limit to bound a computed reservation. The kernel also counts pattern words before its first write to reject a short row without changing it. Try carrying checked lengths across the loan before adding more loop syntax.
+- **Failure behavior.** A refused median insertion preserves both heap layouts. The codec validates a record before editing. The resource checker bounds these paths. Tests still have to establish what data survives them on the cases exercised. A future preservation contract should distinguish unchanged contents from unchanged capacity.
+
 ## Generalization
 
 Keep the built-in walk as an exercised benchmark. The library version still needs more work and a second frame and cannot recover from a failed opening allocation. The report loan and direct prefix update share a cursor writer while charging for different numbers of inputs and different scan obligations. The [readiness](../experimental/continuations/README.md) and [economy](../experimental/economy/README.md) studies stay outside the compiler. A claim about an owner's existing spare capacity survives changes to other live allocations. A claim about all requests that fit right now does not.
