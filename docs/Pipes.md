@@ -34,7 +34,7 @@ Now use the [recorded schedule](../examples/io/backpressure.replay). The reader 
 | Transport attempts | 10 | 13 |
 | V steps spent | 986 | 986 |
 
-In both runs the nine V calls, including EOF, need a cumulative 4,042 credits and return 3,056. Each call gets a fresh budget. A blocked attempt uses one transport attempt and makes no V call. A malformed record consumes both input bytes and computation.
+In both runs the nine V calls, including EOF, need a cumulative 4,042 credits and return 3,056. Each call gets a fresh budget. The meter also reports `opening=2654`. That is the smallest single initial balance that would have funded these particular dispatches if each refund could pay for later calls. It can exceed total work because a caller has to supply a grant before getting a refund. A blocked attempt uses one transport attempt and makes no V call. A malformed record consumes both input bytes and computation.
 
 - Set `--steps 2524` to see admission fail before reading input.
 - Set `--output-limit 2` to refuse the whole three-byte write before any of it is emitted.
@@ -42,29 +42,68 @@ In both runs the nine V calls, including EOF, need a cumulative 4,042 credits an
 
 The two session limits are optional. An exhausted limit terminates the driver with an error. Neither limit specifies a time bound.
 
-## The handler interface
+## Suspend while the writer is busy
 
-Export an owning function and its public exit type. Choose their names freely. This first interface requires the following cases in order, each returning the three arrays.
+The [line-numbering library](../examples/io/numbered.vlib) needs two writes to start each line. It writes the decimal prefix first. Who owns the first input byte while that prefix is only half written?
+
+```sh
+printf 'alpha\n\nlast\n' |
+  .lake/build/bin/v pipe examples/io/numbered.vlib numbered \
+    --resume resumeLine --cancel cancelLine \
+    --width 12 --steps 446 --frames 2 --cells 19 --meter
+```
+
+The library uses the same linear cells as [a resumable array traversal](../examples/library/word-walk.vlib). The extra cell stores the byte and carries one credit for its eventual consumption. The host sees the two output-related arrays and an opaque owner.
 
 ```v
+linear Deferred { Byte(cell); }
+
 exits Action {
-  Read(array, (array, array));
-  Write(array, (array, array));
-  Reject(array, (array, array));
-  End(array, (array, array));
+  Read(array, array);
+  Write(array, array);
+  Reject(array, array);
+  End(array, array);
+  More(array, (array, Deferred));
 }
 ```
 
-The [deframer](../examples/io/deframe.vlib) declares `own fn deframe(array, (array, array), word event) returns Action`. Its inputs are `(state, (output, workspace))` and a byte in 0…255 or EOF at 256. The host starts all words at zero. State has four words. Output and workspace each have `--width` initialized words, from 1 to 65535. The three headers bring the total to `7 + 2*width` cells. Each call receives zero free cells and must return the three buffers at their original lengths and capacities.
+The library creates `Deferred` with `save`. A successful final flush passes the entire payload to `resumeLine`, which uses `take` to retrieve the byte and emits it. If a write fails or the driver hits a quota before that flush, `cancelLine` consumes the same payload and releases the byte without emitting it. V checks both functions. The [closed pool example](../examples/io/numbered.v) calls them through their public contracts without I/O.
+
+Try the [binary replay](../examples/io/numbered.replay). It includes a NUL, an empty line and three waits.
+
+```sh
+.lake/build/bin/v pipe examples/io/numbered.vlib numbered \
+  --resume resumeLine --cancel cancelLine \
+  --width 12 --steps 446 --frames 2 --cells 19 --meter \
+  --replay examples/io/numbered.replay --attempts 19 | od -An -tx1
+```
+
+| Attempts allowed | Visible output | Resumed | Cancelled | Peak held | Held at exit | Work | Opening balance |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3 | Just the digit `1` | 0 | 1 | 1 | 0 | 149 | 423 |
+| 19 | All 14 bytes | 3 | 0 | 1 | 0 | 651 | 895 |
+
+With three attempts the driver reports an error after cleanup. It cannot recall the digit the consumer already saw. The prefix, the delayed byte and the previous writes have distinct lifetimes.
+
+The service needs room for up to ten digits, a colon and a space. It rejects bytes at widths below twelve and rejects new lines after line 4294967295. Only LF starts the next line. All other bytes pass through unchanged.
+
+## The handler interface
+
+Export an owning function and its public exit type. The driver matches public case names in any declaration order. A library can omit cases it never uses. The function takes its input owner and one word, a byte in 0…255 or EOF at 256.
+
+- The owner starts with a four-word state array and an output array. It can be `(array, array)` or `(array, (array, workspace))`, where the workspace is an array or a product of arrays. Output and workspace arrays each have `--width` initialized words, from 1 to 65535. The driver initializes all words to zero.
+- Ordinary exits carry the input owner at its original lengths and capacities. Only the output length in `state[0]` and the selected output words have a transport meaning.
+- A `More` exit may carry a different owner. Its first two arrays must still be the state and output. Its optional third component can be a private linear value. Both `--resume` and `--cancel` must name public owning functions accepting exactly that payload with no word arguments. Resume returns the original exit type. Cancellation returns the ordinary input type. Both must be able to run with zero additional free cells.
 
 | Exit | Driver action |
 | --- | --- |
-| `Read` | Read the next byte. Requesting more input after EOF is an error. |
-| `Write` | Validate and send the first `state[0]` words of output. Each must fit a byte. Resume reading only after the last byte drains. A write at EOF drains and closes. |
+| `Read` | Read another byte. Requesting more input after EOF is an error. |
+| `Write` | Validate and send the first `state[0]` words of output. Each must fit a byte. Read again after draining, or close at EOF. |
+| `More` | Send a **nonempty** prefix. After draining, call resume before accepting another input. Resume may return `More` again. |
 | `Reject` | Count a rejected record. Resume reading, or close at EOF. |
 | `End` | Close immediately. |
 
-The handler owns framing and recovery. It collects a zero-delimited body, calls [decodeCobs](../examples/library/cobs.vlib) on that prefix, and concatenates successful payloads. A body longer than the workspace is discarded through its delimiter. A bare delimiter or an unfinished body at EOF counts as one rejection. The valid empty payload `01 00` emits nothing. Run `lake exe v trace examples/io/deframe.v` to see the same handler called through its published contract inside a pool.
+The [deframer](../examples/io/deframe.vlib) owns framing and recovery. It collects a zero-delimited body, calls [decodeCobs](../examples/library/cobs.vlib) on that prefix, and concatenates successful payloads. A body longer than the workspace is discarded through its delimiter. A bare delimiter or an unfinished body at EOF counts as one rejection. The valid empty payload `01 00` emits nothing. Run `lake exe v trace examples/io/deframe.v` to see the same handler called through its published contract inside a pool.
 
 ## Replay protocol
 
@@ -82,6 +121,10 @@ The driver rejects reads during a pending write, writes with no pending output, 
 
 ## What is checked?
 
-[Admission](../V/Pipe.lean) links the ordinary owner, requires progress without extra allocation, and takes the maximum of the inferred grant and depth over all 257 input events. The Lean theorem `V.Pipe.funded` shows that the quoted limits suffice for dispatch on any state with that shape. It uses the existing ownership receipt proof. [Session transitions](../V/PipeSession.lean) retain a proof of the shape on successful returns, balance the cumulative receipts and bound each output cursor advance. Protocol violations such as a non-byte output are detected at runtime.
+[Admission](../V/Pipe.lean) uses the existing owning function's progress requirement and flow summary. All price coefficients are nonnegative, so a word bound of 256 covers every byte and EOF. The driver quotes follow-up calls at the maximum session footprint, over all private variants. The Lean theorem `V.Pipe.Entry.funded` proves dispatch is funded under those upper bounds for arguments, footprint and free cells. A summary covering all branches can overestimate a particular call.
 
-The [host driver](../V/PipeDriver.lean) allocates the initial buffers, reads, validates, copies and flushes data. Its CPU cost, staging memory and elapsed time are outside V's counters. The [tests](../tests/pipe.py) compare live and replayed bytes, check output before EOF, exercise an unrelated byte inverter, and test errors both before and after partial output. They provide evidence of functional behavior. They do not prove the codec or OS implementation correct.
+`--steps` and `--frames` limit each dispatch, including resume and cancellation. The quote includes array headers and the inferred entry allowance. For the numbered example that is five state cells, thirteen output cells and one free cell for suspension. Optional `--cells` checks the quote before input and never enlarges the session. Protocol checks such as byte range and returned array shape happen at runtime.
+
+[Session accounting](../V/PipeSession.lean) checks the incoming held balance against the owner's receipt. It proves that cumulative grants equal work plus returned and still-held credits. The [same credit composition rule](../V/Credit.lean) used within a function computes `opening` from the actual settled receipts. This retrospective minimum does not predict future input. Each blocked poll consumes an attempt, without spending V steps or consuming a saved cell.
+
+The [host driver](../V/PipeDriver.lean) initializes buffers, reads, validates, copies and flushes data. Its CPU cost, staging memory and elapsed time are outside V's counters. The [byte tests](../tests/pipe.py) and [suspension tests](../tests/numbered.py) exercise live and replayed output, invalid data and cancellation. Functional correctness of the service, host control flow and OS behavior remain outside the dispatch proof.

@@ -338,7 +338,11 @@ The proof currently recognizes one forward stride with explicit overflow and slo
 
 [Binary pipes](Pipes.md) run the same owning handler in a pool, on stdin and under a replay with partial writes. The handler pays for computation. The driver counts transfer attempts and accepted bytes separately. A blocked write preserves the pending suffix and consumes an attempt. The opening quote covers all byte values and EOF for the fixed buffer shape.
 
-The first interface fixes three arrays and a row of four exits. Keep these conventions in the host adapter. The next test is a second protocol with different persistent state and a need to resume after successful output. Use that evidence to decide whether to generalize the adapter or expose linear endpoints. Actual readiness, host memory, OS costs and time remain outside the receipt.
+## Milestone 43 results
+
+The [line-numbering service](Pipes.md#suspend-while-the-writer-is-busy) writes its prefix while the first byte lives in an opaque linear owner. Resume and cancellation are ordinary checked functions. The driver accepts a public row of named exits in any order, uses the existing flow summary to cover private continuation states, and composes settled credits to reconstruct the minimum opening balance. The old deframer still quotes 2,525 steps at width eight.
+
+Keep transport conventions in the adapter. The two services need no new primitive continuation type. The open issue is whether the service should be able to handle an I/O failure and resume on a different endpoint. Currently cancellation closes the session. Readiness, host memory, OS costs and time remain outside the receipt.
 
 ## Generalization
 
