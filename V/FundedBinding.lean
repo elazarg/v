@@ -69,10 +69,11 @@ private theorem OwnerBinding.of_run (plan : Plan p) (env : List Entry)
   cases lookup with
   | resolved f xs resolved =>
     obtain ⟨⟨store, installed⟩, put⟩ := (c.outputs.put_iff c.taken.rest r.val.out).mpr c.fresh
-    let depth := ((f.body.charge 1).estimate xs c.taken.value).depth
+    let allowance := callAllowance f xs c.taken.value
     let check := fun need depth => plan.state.preflightCall (c.reads + need) depth
     let transfer := fun message =>
-      { (replaceOwners c.taken c.outputs r.val store installed message).val with frames := depth }
+      { (replaceOwners c.taken c.outputs r.val store installed message).val with
+        frames := allowance.frames, allowance := some allowance }
     have bind : ∃ msg, bindOwner plan.functions.owners plan.state.store
         (p.cells - plan.state.store.cells) c.dest c.fn c.source c.values check =
         .ok (transfer msg) := by
@@ -132,6 +133,18 @@ theorem Plan.funded_bind (plan : Plan p) (env : List Entry) (f : Linear.Function
     c.Admitted plan env xs f.body := by
   obtain ⟨r, run⟩ := plan.state.funded_call f c.taken xs c.reads space steps frames
   exact c.of_run plan env (.resolved f xs lookup) steps frames run
+
+/-- The three figures shown by explore suffice for this binding, including
+    argument evaluation. Later operations have their own requirements. -/
+theorem Plan.admit_at_allowance (plan : Plan p) (env : List Entry) (f : Linear.Function)
+    (c : OwnerBinding plan.state.store f.input f.output)
+    (xs : Vector Word f.decl.params.length)
+    (lookup : Linear.resolve plan.functions.owners c.fn c.values = .ok ⟨f, xs⟩) :
+    let a := (callAllowance f xs c.taken.value).withReads c.reads
+    a.freeCells ≤ p.cells - plan.state.store.cells →
+    a.grant ≤ plan.state.free → a.frames ≤ p.frames →
+    c.Admitted plan env xs f.body :=
+  plan.funded_bind env f c xs lookup
 
 /-- Substitute a portable body in the function table of a fixed prefix.
     Both bindings use the first body's reservation and the same allowance.

@@ -188,6 +188,19 @@ Both sides must publish a `contract fn` with one reader. The checker compares th
 
 [`Replacement.sameReceipt`](../V/CappedReplacement.lean) proves that the two compiled calls agree on admission, grant, guaranteed refund, frame bound, resulting capacity and scratch for the same owners, arguments and space. A predicate of that receipt transfers directly. The proof excludes actual spending, output length and data, including any returned word. In the [queue control](../trials/10-print/REPORT.md) a provider returning zero on every success passed this check and broke 22 schedules. A client that branches on the word can spend different amounts or take a different exit.
 
+### Reading a call allowance
+
+Run `lake exe v explore examples/library/sample-log-pair.v --cells 20 --draw 30`. The buffered version reports
+
+```text
+  call submitSamples need=22 spent=22 returned=0 pool_held=0
+    sufficient grant=29 free_cells=14 frames=2
+```
+
+Change the import to `sample-log.vlib`. The call needs and spends 18. The sufficient figures stay the same because this wrapper calls through the same published interface, including progress. Both inputs at this call occupy four cells together. Subtract one to obtain the capacity index 3 in the wrapper's grant `capacity + 26` and progress allowance `2*capacity + 8`.
+
+[The binding proof](../V/FundedBinding.lean) uses the [reported estimate](../V/LinearTransfer.lean) and the original input owner. The figures suffice for this dispatch when the input binding and output names are valid. A call that consults a linked implementation can give different sufficient figures after replacement. Even when the figures are common, the pool still has to pay for six steps of setup and two drops in this example. A draw of 37 covers the common allowance and these operations. A draw of 29 covers the buffered execution through the first drop only.
+
 ### Evidence from audited reports
 
 The [typed report client](../Workloads/Report.lean) proves substitution at all three call sites for arbitrary responsive providers meeting one interface. The [test](../Workloads/ReportCheck.lean) takes both providers, their interfaces and the client bodies directly from the compiler, including their progress evidence. It uses the [trial providers](../trials/08-reports/REPORT.md) without inspecting the array helpers. Two providers, nine pairs of array layouts, three argument vectors and seven free-space budgets give 378 comparisons of data, capacities, receipt accounting and estimates.

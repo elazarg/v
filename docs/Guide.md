@@ -48,6 +48,8 @@ For example, `--steps 60 --draw 55` leaves five credits with the host. Reducing 
 
 Read `need`, `spent` and `returned` at the pool call boundary. They include the cost of dispatch and reading arguments. A refused allocation can spend credits and return the rest. A wrapper may handle `full` internally, so inspect the returned data as well. Every owned array must eventually be consumed. The `drop` lines show the words just before releasing the array.
 
+For an owning call, `explore` reports two views of the same inputs. The receipt gives the linked path's `need`, actual `spent`, credits `returned` and total `pool_held` across all owners afterward. The next line gives a sufficient grant, free cells for progress and frame capacity from the compiled function. Both step figures include dispatch and argument reads. These allowances can exceed the resources the selected path needs. Progress includes returning a handled refusal. See [comparing providers](Modularity.md#reading-a-call-allowance).
+
 If preflight rejects a configuration, `explore` prints the reason, continues with the other configurations and exits with status 1. A handled refusal counts as an ordinary run. For scripts comparing archived errors, `V_DIAGNOSTICS=short` keeps just the first line of a fatal diagnostic on stderr.
 
 ## Reuse an array library

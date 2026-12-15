@@ -56,6 +56,7 @@ namespace Pool
 def Transfer.withReads {s : Store} (t : Transfer s) (reads : Nat) : Transfer s :=
   { t with
     need := reads + t.need
+    allowance := t.allowance.map (·.withReads reads)
     work := reads + t.work
     settle := fun _ =>
       let receipt := t.settle ()

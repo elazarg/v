@@ -74,7 +74,10 @@ private def observation (e : Pool.AuditEvent) : Option String := do
     -- An owning wrapper can handle a refusal internally. Only report
     -- `full` when that is the transfer's actual exit to the pool.
     let status := if e.full then " full" else ""
-    return s!"{op.label}{status} need={e.need} spent={e.spent} returned={e.returned}"
+    let receipt := s!"{op.label}{status} need={e.need} spent={e.spent} returned={e.returned}"
+    if let some a := e.allowance then
+      return receipt ++ s!" pool_held={e.held}\n    sufficient grant={a.grant} free_cells={a.freeCells} frames={a.frames}"
+    return receipt
   | .branch .. | .dispatch .. | .pop .. | .read .. | .drop .. => some e.message
   | _ => none
 

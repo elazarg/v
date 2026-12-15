@@ -7,6 +7,14 @@ namespace V.Pool
 
 open Linear Owned
 
+/-- Use the same input tags, argument values and footprint as the admission
+    theorem. The pool prefixes argument evaluation separately. -/
+def callAllowance (f : Linear.Function) (xs : Vector Word f.decl.params.length)
+    (x : f.input.El) : CallAllowance :=
+  let cap := Owned.cells x - 1
+  let estimate := (f.body.charge 1).estimate xs x
+  ⟨estimate.grant.eval cap xs, f.requiredSpace.eval cap xs, estimate.depth⟩
+
 /-- Only the extracted leaves are replaced. Storage held by all other
     owners stays live during both the call and the return. The pool may
     reuse only the promised refund before settlement. -/
@@ -50,6 +58,7 @@ def bindOwner (fs : List Linear.Function) (s : Store) (space : Nat)
   -- Pool peaks report the reservation checked at dispatch. The receipt
   -- records only the depth reached on this particular return path.
   let quoted := (replaceOwners t outputs r next installed message).val
-  return { quoted with frames := ((f.body.charge 1).estimate words t.value).depth }
+  let allowance := callAllowance f words t.value
+  return { quoted with frames := allowance.frames, allowance := some allowance }
 
 end V.Pool

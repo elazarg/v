@@ -80,6 +80,39 @@ def compare_runs(cli, folder):
     rejected(cli, 'check', source, '--frames', '2', contains='at line 22: call submitReading')
 
 
+def owning_allowances(cli, folder):
+    report = 'sufficient grant=29 free_cells=14 frames=2'
+    # A common sufficient grant covers different linked receipts. At 29
+    # credits the buffered call succeeds but the last drop cannot run.
+    path = folder / 'client.v'
+    for suffix, need in [('', 18), ('-buffered', 22)]:
+        shutil.copy(LIBRARY / f'sample-log{suffix}.vlib', folder / 'provider.vlib')
+        path.write_text((LIBRARY / 'sample-log-pair.v').read_text().replace(
+            'sample-log-buffered.vlib', 'provider.vlib'))
+        actual = invoke(cli, 'explore', path, '--cells', '20', '--draw', str(8 + need))
+        require(f'call submitSamples need={need} spent={need} returned=0 pool_held=0' in actual
+                and report in actual, actual)
+        rejected(cli, 'check', path, '--cells', '20', '--draw', str(7 + need),
+                 contains='drop scratch')
+
+    # Argument reads are part of both figures. The first owner keeps two
+    # credits across the second call, which sees only its own empty array.
+    path.write_text("""pool steps 100 cells 8 slots 0 frames 1 {
+      own fn startSlot(array, word n) returns reservation { reserve n; }
+      own fn finishSlot(reservation) returns array { match { ready { cancel; } refused {} } }
+      draw 100; array a; array b;
+      let held = call startSlot(a, word 0 + 1);
+      let other = call startSlot(b, 1);
+      let b = call finishSlot(other);
+      let a = call finishSlot(held);
+      drop a; drop b;
+    }""")
+    lines = invoke(cli, 'explore', path).splitlines()
+    require('need=7' in lines[1] and 'pool_held=2' in lines[1] and 'grant=7 ' in lines[2], lines)
+    require('need=4' in lines[3] and 'pool_held=4' in lines[3] and 'grant=4 ' in lines[4], lines)
+    require('pool_held=2' in lines[5] and 'pool_held=0' in lines[7], lines)
+
+
 def diagnostics(cli, folder):
     client = folder / 'client.v'
     client.write_text((LIBRARY / 'ingest.v').read_text())
@@ -142,6 +175,7 @@ if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as temp:
         folder = Path(temp)
         compare_runs(cli, folder)
+        owning_allowances(cli, folder)
         diagnostics(cli, folder)
         options(cli, folder)
     print('Pool experiments and diagnostic checks passed.')

@@ -3,6 +3,16 @@ import V.Credit
 
 namespace V.Pool
 
+/-- Sufficient resources for a single owning call on these inputs.
+    The linked path can succeed with less. -/
+structure CallAllowance where
+  grant : Nat
+  freeCells : Nat
+  frames : Nat
+
+def CallAllowance.withReads (a : CallAllowance) (reads : Nat) : CallAllowance :=
+  {a with grant := reads + a.grant}
+
 /-- The part of a reserved charge returned at execution. Dispatch and calls
     through an interface may return more than the guaranteed refund. -/
 structure Settlement (bound : Nat) where
@@ -23,6 +33,7 @@ structure Transfer (before : Store) where
   release : Nat := 0
   burn : Nat := 0
   frames : Nat := 0
+  allowance : Option CallAllowance := none
   scratch : Nat := 0
   full : Bool := false
   result : Option Word := none
