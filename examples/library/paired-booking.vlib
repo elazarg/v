@@ -1,0 +1,48 @@
+use "booking.vlib";
+export Ticket, Bundle, PairBooking, bookPair, openPair;
+
+// Keep the data and offset tickets from one booking together.
+linear Bundle {
+  Pair(Ticket, Ticket);
+  measure data = width first;
+  measure index = width second;
+}
+exits PairBooking { Booked(Bundle); Full(array, array); }
+
+own fn bookPair(array, array, word records, word offsets) returns PairBooking
+prove {
+  progress with 0 free_cells;
+  grant <= 4*capacity + 2*records + offsets + 22, extra_cells <= 8*capacity + 3*records + offsets, frames <= 2;
+  on Booked measure data >= records;
+  on Booked measure index >= offsets;
+} {
+  first { call contract order(records); }
+  match first {
+    Refused { wrap PairBooking.Full; }
+    Ready {
+      second { call contract order(offsets); }
+      match second {
+        Refused {
+          first { call contract releaseTicket(); }
+          wrap PairBooking.Full;
+        }
+        Ready { wrap Bundle.Pair; wrap PairBooking.Booked; }
+      }
+    }
+  }
+}
+
+own fn openPair(Bundle) returns (array, array)
+prove {
+  progress with 0 free_cells;
+  grant <= 8, extra_cells <= 0, frames <= 2;
+  spare first >= input.data;
+  spare second >= input.index;
+} {
+  match {
+    Pair {
+      first { call contract releaseTicket(); }
+      second { call contract releaseTicket(); }
+    }
+  }
+}
