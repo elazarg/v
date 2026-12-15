@@ -66,7 +66,7 @@ theorem forward_equivalent {j k : Nat} {r : Bool} (f : Borrow.Program j r)
     direct.after = inline.after ∧ direct.result = inline.result ∧
       direct.scratch = inline.scratch ∧ direct.work = inline.work + 1 ∧
       direct.peak.val = inline.peak.val + 1 := by
-  simp [Borrow.Program.forward, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
+  simp [Borrow.Program.forward, Borrow.Program.forwardTimed, Timed.full, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
 
 open V.Borrow
 
@@ -83,8 +83,8 @@ theorem compile_append : ∃ p, compile appendDecl = .ok p ∧
   refine ⟨_, rfl, ?_⟩
   intro b args space
   refine Eq.trans ?_ (Owned.append_refines ⟨0, by decide⟩ args b space)
-  change Owned.observe (((Program.reserve (.push ⟨fun xs => xs[0], 1⟩ (.exit .bare))).init 0 (@id (Vector Word 1))).run b args space) = _
-  simp only [Owned.observe, Program.init, Outcome.full, id_eq, Nat.zero_add]
+  change Owned.observe (((Program.reserve (.push ⟨fun xs => xs[0], 1⟩ (.exit .bare))).init 0 (fun xs : Vector Word 1 => .full xs 0)).run b args space) = _
+  simp only [Owned.observe, Program.init, Outcome.full, Timed.full, Nat.zero_add]
   rfl
 
 end V.Owned

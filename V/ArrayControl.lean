@@ -3,17 +3,19 @@ import V.WordTime
 
 namespace V.Borrow
 
+def timedFormula {ρ : Type} (resolve : String → Except String (ρ → Word)) (expr : Expr) :
+    Except String (ρ → Timed Word expr.cost) :=
+  expr.timed fun e => return (← formula resolve e).read
+
 def compileExit (resolve : String → Except String (α → Word)) :
     (r : Bool) → Option Expr → Except String (Exit α r)
   | false, none => .ok .bare
-  | true, some expr => do
-    let v ← formula resolve expr
-    return ⟨1 + v.cost, fun vars => .word (v.read vars)⟩
+  | true, some expr => do return .word (← timedFormula resolve expr)
   | false, some _ => .error "returning a value requires 'returns word'"
   | true, none => .error "expected a word after 'return'"
 
 def implicitExit : (r : Bool) → Except String (Exit α r)
-  | false => .ok ⟨0, fun _ => .done⟩
+  | false => .ok ⟨0, fun _ => .full .done 0⟩
   | true => .error "word function requires a result on success"
 
 mutual
@@ -88,7 +90,4 @@ def BlockRules.compile (rules : BlockRules ρ β r) : Except String β → List 
     immediate word n := do return rules.branch (.eqLit (← rules.resolve word) (← wordLiteral n))
     step := rules.step }
 
-def timedFormula {ρ : Type} (resolve : String → Except String (ρ → Word)) (expr : Expr) :
-    Except String (ρ → Timed Word expr.cost) :=
-  expr.timed fun e => return (← formula resolve e).read
 end V.Borrow

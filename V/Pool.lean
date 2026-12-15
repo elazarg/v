@@ -149,21 +149,22 @@ def State.admit (s : State p) (t : Transfer s.store) :
   }, rfl, rfl, hn, refund, rfl⟩
 
 /-- Admission checks the complete reservation against the caller's liquid
-    balance. Its continuation immediately sees the exact unused amount. -/
+    balance. The continuation sees unused loan credits immediately.
+    Argument savings arrive only in the audit. -/
 theorem State.invoke_balance (s : State p) {env : List Entry} {fn name : String}
     {args : List Expr} {fallback : Option (List Op)} {delivery : Delivery} {success : List Op} {table : Borrow.Table}
     {t : Transfer s.store}
     {preflight : Nat → Nat → Except String Unit}
     (q : quote env s.store (.apply fn name [] args delivery success fallback) table (p.cells - s.store.cells) preflight = .ok t)
     {next} (_admitted : s.admit t = .ok next) :
-    t.need ≤ s.free ∧ next.val.free + (t.settle ()).spent = s.free := by
+    t.need ≤ s.free ∧ next.val.free + t.work = s.free ∧
+    next.val.free + (t.settle ()).extra + (t.settle ()).spent = s.free := by
   obtain ⟨values, loan, _, call, rfl⟩ := apply_resources q
   simp only [List.isEmpty_nil, ite_true] at call
   obtain ⟨_, cost, paid, _⟩ := invoke_resources call
   obtain ⟨_, _, funded, returned, _⟩ := next.property
-  refine ⟨funded, ?_⟩
-  simp only [Transfer.withReads] at returned ⊢
-  omega
+  have settled := (loan.withReads values).settle () |>.accounted
+  refine ⟨funded, ?_, ?_⟩ <;> simp only [Transfer.withReads] at returned settled ⊢ <;> omega
 
 /-- Keep the operation and its ledger separate so a comparison can
     display selected observations without parsing a rendered trace. -/

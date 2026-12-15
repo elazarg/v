@@ -34,26 +34,26 @@ namespace Progress
 
 private def addCost (c bound : Nat) := if bound = 0 then 0 else c + bound
 
-private theorem paid {w a b : Nat} (c : Nat) (pos : 0 < w) (small : w ≤ a) (le : a ≤ b) :
-    c + w ≤ addCost c b := by
+private theorem paid {w a b spent c : Nat} (hc : spent ≤ c) (pos : 0 < w) (small : w ≤ a) (le : a ≤ b) :
+    spent + w ≤ addCost c b := by
   unfold addCost
   split <;> omega
 
 private theorem Post.lift {i l i' l' size : Nat} {a b r a' b' r' : Bool} {x : Word}
     {out : Decision k n Unit} (h : Post cursor stride i l a b r size x out)
-    (c : Nat) (hi : i ≤ i') (hl : l ≤ l') (ha : a = true → a' = true)
+    {spent c : Nat} (hc : spent ≤ c) (hi : i ≤ i') (hl : l ≤ l') (ha : a = true → a' = true)
     (hb : b' = false → b = false ∨ (x.val + stride < radix → x.val + stride ≤ size))
     (hr : r' = false → r = false ∨ x.val + stride < radix) :
     Post cursor stride (addCost c i') (addCost c l') a' b' r' size x
-      { out with work := c + out.work } := by
+      { out with work := spent + out.work } := by
   obtain ⟨pos, h⟩ := h
-  refine ⟨Nat.add_pos_right c pos, ?_⟩
+  refine ⟨Nat.add_pos_right spent pos, ?_⟩
   simp only
   split at h <;> rename_i hnext <;> simp only [hnext, ↓reduceIte]
   · rcases h with h | ⟨ad, eq, range, room⟩
-    · exact .inl ⟨h.1, paid c pos h.2 hi⟩
+    · exact .inl ⟨h.1, paid hc pos h.2 hi⟩
     · exact .inr ⟨ha ad, eq, fun e => (hr e).elim range id, fun e => (hb e).elim room id⟩
-  · exact paid c pos h hl
+  · exact paid hc pos h hl
 
 def stop : Progress cursor stride m :=
   ⟨.stop, 0, 1, false, false, false, by intros; exact ⟨Nat.zero_lt_succ _, show 1 ≤ 1 from Nat.le_refl _⟩⟩
@@ -69,19 +69,19 @@ def weaken (tail : Progress cursor stride m) : Progress cursor stride (d :: m) :
 variable (op : Action k (Scope bounded m)) (rest : Progress cursor stride m)
 
 def step (h : ∀ {n} (ctx : Scope bounded m n) (s : State k n),
-    (op.run ctx s).vars[cursor] = s.vars[cursor]) : Progress cursor stride m :=
+    (op.run ctx s).val.vars[cursor] = s.vars[cursor]) : Progress cursor stride m :=
   ⟨.step op rest.path, addCost op.cost rest.idle, addCost op.cost rest.last,
     rest.advances, rest.needsRoom, rest.needsRange, by
       intro n ctx s
-      have hs := rest.sound ctx (op.run ctx s)
+      have hs := rest.sound ctx (op.run ctx s).val
       rw [h] at hs
-      exact hs.lift op.cost (Nat.le_refl _) (Nat.le_refl _) id Or.inl Or.inl⟩
+      exact hs.lift (op.run ctx s).paid (Nat.le_refl _) (Nat.le_refl _) id Or.inl Or.inl⟩
 
 /-- A break commits arbitrary writes, including changes to the cursor. -/
 def write (idle : rest.idle = 0) (adv : rest.advances = false) : Progress cursor stride m :=
   ⟨.step op rest.path, 0, addCost op.cost rest.last, false, false, false, by
     intro n ctx s
-    obtain ⟨pos, h⟩ := rest.sound ctx (op.run ctx s)
+    obtain ⟨pos, h⟩ := rest.sound ctx (op.run ctx s).val
     simp only [Post, Path.step, Path.charge]
     refine ⟨by omega, ?_⟩
     split at h
@@ -89,15 +89,15 @@ def write (idle : rest.idle = 0) (adv : rest.advances = false) : Progress cursor
       omega
     · rename_i e
       rw [ite_eq_right e]
-      exact paid op.cost pos h (Nat.le_refl _)⟩
+      exact paid (op.run ctx s).paid pos h (Nat.le_refl _)⟩
 
 def increment (adv : rest.advances = false)
     (h : ∀ {n} (ctx : Scope bounded m n) (s : State k n),
-      (op.run ctx s).vars[cursor].val = (s.vars[cursor].val + stride) % radix) :
+      (op.run ctx s).val.vars[cursor].val = (s.vars[cursor].val + stride) % radix) :
     Progress cursor stride m :=
   ⟨.step op rest.path, 0, addCost op.cost rest.last, true, true, true, by
     intro n ctx s
-    obtain ⟨pos, hs⟩ := rest.sound ctx (op.run ctx s)
+    obtain ⟨pos, hs⟩ := rest.sound ctx (op.run ctx s).val
     simp only [Post, Path.step, Path.charge]
     refine ⟨by omega, ?_⟩
     split at hs
@@ -107,7 +107,7 @@ def increment (adv : rest.advances = false)
       exact .inr ⟨trivial, (congrArg Fin.val hs.1).trans (h ctx s), by simp, by simp⟩
     · rename_i e
       rw [ite_eq_right e]
-      exact paid op.cost pos hs (Nat.le_refl _)⟩
+      exact paid (op.run ctx s).paid pos hs (Nat.le_refl _)⟩
 
 private theorem left {a b : Bool} {P : Prop} (h : (a || b) = false) : a = false ∨ P :=
   .inl (Bool.or_eq_false_iff.mp h).1
@@ -115,21 +115,21 @@ private theorem left {a b : Bool} {P : Prop} (h : (a || b) = false) : a = false 
 private theorem right {a b : Bool} {P : Prop} (h : (a || b) = false) : b = false ∨ P :=
   .inl (Bool.or_eq_false_iff.mp h).2
 
-def branch (test : Vector Word k → Word) (cost : Nat) (yes no : Progress cursor stride m)
+def branch {cost : Nat} (test : Vector Word k → Timed Word cost) (yes no : Progress cursor stride m)
     (range : Option (PLift (∀ vars : Vector Word k,
-      (test vars).val = 0 → vars[cursor].val + stride < radix)) := none) :
+      (test vars).val.val = 0 → vars[cursor].val + stride < radix)) := none) :
     Progress cursor stride m :=
-  ⟨.branch test cost yes.path no.path,
+  ⟨.branch test yes.path no.path,
     addCost (cost + 1) (max yes.idle no.idle), addCost (cost + 1) (max yes.last no.last),
     yes.advances || no.advances, yes.needsRoom || no.needsRoom,
     yes.needsRange || (no.needsRange && range.isNone), by
       intro n ctx s
       simp only [Path.branch]
       split
-      · exact (yes.sound ctx s).lift _ (Nat.le_max_left ..) (Nat.le_max_left ..)
+      · exact (yes.sound ctx s).lift (Nat.succ_le_succ (test s.vars).paid) (Nat.le_max_left ..) (Nat.le_max_left ..)
           (fun e => by simp [e]) left left
       · rename_i e
-        refine (no.sound ctx s).lift _ (Nat.le_max_right ..) (Nat.le_max_right ..)
+        refine (no.sound ctx s).lift (Nat.succ_le_succ (test s.vars).paid) (Nat.le_max_right ..) (Nat.le_max_right ..)
           (fun e => by simp [e]) right ?_
         cases range with
         | none => simp only [Option.isNone_none, Bool.and_true]; exact right
@@ -138,7 +138,7 @@ def branch (test : Vector Word k → Word) (cost : Nat) (yes no : Progress curso
 def probe (candidate : Probe bounded k d) (yes : Progress cursor stride (d :: m))
     (no : Progress cursor stride m)
     (room : Option (PLift (∀ {n : Nat} (base : List Buffer) (vars : Vector Word k),
-      (candidate.check (n := n) base vars).isSome = true → vars[cursor].val + stride < radix →
+      (candidate.check (n := n) base vars).val.isSome = true → vars[cursor].val + stride < radix →
         vars[cursor].val + stride ≤ extent n base)) := none) : Progress cursor stride m :=
   ⟨.probe candidate yes.path no.path,
     addCost (candidate.cost + 1) (max yes.idle no.idle),
@@ -146,12 +146,12 @@ def probe (candidate : Probe bounded k d) (yes : Progress cursor stride (d :: m)
     (yes.needsRoom && room.isNone) || no.needsRoom, yes.needsRange || no.needsRange, by
       intro n ctx s
       simp only [Path.probe]
-      cases e : candidate.check ctx.base s.vars with
+      cases e : (candidate.check ctx.base s.vars).val with
       | none =>
-        exact (no.sound ctx s).lift _ (Nat.le_max_right ..) (Nat.le_max_right ..)
+        exact (no.sound ctx s).lift (Nat.succ_le_succ (candidate.check ctx.base s.vars).paid) (Nat.le_max_right ..) (Nat.le_max_right ..)
           (fun e => by simp [e]) right right
       | some j =>
-        refine (yes.sound (ctx.extend j) s).lift _ (Nat.le_max_left ..) (Nat.le_max_left ..)
+        refine (yes.sound (ctx.extend j) s).lift (Nat.succ_le_succ (candidate.check ctx.base s.vars).paid) (Nat.le_max_left ..) (Nat.le_max_left ..)
           (fun e => by simp [e]) ?_ left
         cases room with
         | none => simp only [Option.isNone_none, Bool.and_true]; exact left

@@ -30,7 +30,7 @@ example (table : Borrow.Table) (body : Body 2 .array .array) {req : Form 2}
       (.bindOwner (.name "a") "install" (.name "a") [.lit 1, .lit 8]) = .ok next := by
   let c : OwnerBinding (beforeInstall table).state.store .array .array := {
     dest := .name "a", fn := "install", source := .name "a", args := [.lit 1, .lit 8]
-    values := [1,8], inputs := .leaf "a", outputs := .leaf "a"
+    arguments := .full [1,8] 0, inputs := .leaf "a", outputs := .leaf "a"
     taken := ⟨bookingInput, .empty, .refl _⟩
     read := rfl, input := rfl, output := rfl, take := rfl
     fresh := by simp [Pattern.names, Store.empty] }

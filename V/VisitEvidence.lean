@@ -9,7 +9,7 @@ structure Instruction (k : Nat) (scope : Nat → Type) where
   action : Action k scope
   target : Option (Fin k)
   preserves : ∀ i, target ≠ some i → ∀ {n} (ctx : scope n) (s : State k n),
-    (action.run ctx s).vars[i] = s.vars[i]
+    (action.run ctx s).val.vars[i] = s.vars[i]
 
 theorem untouched {k : Nat} (target i : Fin k) (vars : Vector Word k) (value : Word)
     (h : some target ≠ some i) : (vars.set target.val value target.isLt)[i] = vars[i] := by
@@ -56,6 +56,9 @@ private def rankRead (f : ArrayFn) (cursor : Fin f.params.length) (e : Expr)
     else none
   | _ => none
 
+private def fixed (v : Formula α) (vars : α) : Timed Word v.cost :=
+  .full (v.read vars) v.cost
+
 def test (f : ArrayFn) (cursor : Fin f.params.length) (stride : Nat) (e : Expr)
     (v : Formula (Vector Word f.params.length)) (ok : formula (param f) e = .ok v) :
     Progress cursor stride m → Progress cursor stride m → Progress cursor stride m :=
@@ -65,22 +68,23 @@ def test (f : ArrayFn) (cursor : Fin f.params.length) (stride : Nat) (e : Expr)
       if fits : x + stride < radix then
         have hx : x < radix := by omega
         have lit : wordLiteral x = .ok ⟨x, hx⟩ := by simp [wordLiteral, Word.ofNat?, hx]
-        fun yes no => branch v.read v.cost yes no (some ⟨by
+        fun yes no => branch (fixed v) yes no (some ⟨by
           intro vars zero
+          change (v.read vars).val = 0 at zero
           rw [formula_gt_literal f name cursor h x _ lit v ok] at zero
           by_cases gt : vars[cursor].val > x
           · simp [Cmp.evalWord, Cmp.test] at zero
             split at zero <;> first | contradiction | omega
           omega⟩)
-      else fun yes no => branch v.read v.cost yes no
-    else fun yes no => branch v.read v.cost yes no
-  | _ => fun yes no => branch v.read v.cost yes no
+      else fun yes no => branch (fixed v) yes no
+    else fun yes no => branch (fixed v) yes no
+  | _ => fun yes no => branch (fixed v) yes no
 
 def checked (f : ArrayFn) (cursor : Fin f.params.length) (stride : Nat) (d : Domain)
     (e : Expr) (v : Formula (Vector Word f.params.length)) (ok : formula (param f) e = .ok v) :
     Progress cursor stride (d :: m) → Progress cursor stride m → Progress cursor stride m :=
   let candidate : Probe bounded f.params.length d :=
-    ⟨v.cost, fun {n} inputs vars => probeWord (d.length n inputs) (v.read vars)⟩
+    ⟨v.cost, fun {n} inputs vars => (fixed v vars).map (probeWord (d.length n inputs))⟩
   match rankRead f cursor e v ok with
   | some ⟨offset, read⟩ =>
     if exactSlot : offset + 1 = stride then
@@ -89,7 +93,7 @@ def checked (f : ArrayFn) (cursor : Fin f.params.length) (stride : Nat) (d : Dom
         have present : (v.read vars).val < d.length n inputs := by
           by_cases absent : (v.read vars).val < d.length n inputs
           · exact absent
-          simp [candidate, probeWord, absent] at hit
+          simp [candidate, fixed, Timed.full, Timed.map, probeWord, absent] at hit
           contradiction
         rw [read.down, Nat.mod_eq_of_lt (by omega)] at present
         have := d.length_le n inputs
@@ -100,14 +104,14 @@ def checked (f : ArrayFn) (cursor : Fin f.params.length) (stride : Nat) (d : Dom
 def update (f : ArrayFn) (cursor : Fin f.params.length) (stride : Nat)
     (e : Expr) (v : Formula (Vector Word f.params.length)) (ok : formula (param f) e = .ok v)
     (rest : Progress cursor stride m) : Except String (Progress cursor stride m) := do
-  let act := Action.assign (scope := Scope bounded m) cursor v.read v.cost
+  let act := Action.assign (scope := Scope bounded m) cursor (fixed v)
   if adv : rest.advances = false then
     if last : rest.idle = 0 then return write act rest last adv
     if let some ⟨inc, read⟩ := rankRead f cursor e v ok then
       if h : inc = stride then
         return increment act rest adv (by
           intro n ctx s
-          simp [act, Action.assign, read.down, h])
+          simp [act, Action.assign, fixed, Timed.full, Timed.map, Timed.add, read.down, h])
   throw s!"amortize needs a single cursor increment by {stride} on a continuing path"
 
 end Progress

@@ -73,7 +73,7 @@ def compile (env : WordEnv) (fn : WordFn) :
   let stmts ← fn.body.mapM (ArrayStmt.mapExpressions env.resolve)
   let body ← (rules init.names).compile (.error "word function can fall through without returning a value") stmts
   let steps := init.frame.cost + body.cost
-  let code : WordCode := ⟨fn.params, steps, fun args => (init.timed args).bind body.run,
+  let code : WordCode := ⟨fn.params, steps, fun args => (init.frame.timed args).bind body.run,
     body.variableCost || locals.any (·.2.variableCost)⟩
   match h : fn.budget with
   | none => return ⟨code, by simp [h]⟩

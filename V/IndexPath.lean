@@ -74,7 +74,7 @@ def Scope.extend {r : Rule} {m : List Domain} {n : Nat} (ctx : Scope r m n)
 
 structure Probe (r : Rule) (k : Nat) (d : Domain) where
   cost : Nat
-  check : {n : Nat} → (base : r.Base n) → Vector Word k → Option (r.Binding base d)
+  check : {n : Nat} → (base : r.Base n) → Vector Word k → Timed (Option (r.Binding base d)) cost
 
 /-- Tree walks and standalone guards have constant prices. A repeat
     visit can include another traversal, whose price depends on length.
@@ -138,24 +138,29 @@ def advance (next : {n : Nat} → (ctx : Scope r m n) → r.Resume ctx.base) : P
 
 def step (op : Action k (Scope r m)) (rest : Path r k m α) : Path r k m α :=
   ⟨Price.prepend op.cost rest.cost, fun ctx s =>
-    charge op.cost (rest.run ctx (op.run ctx s)) (Nat.le_of_eq (Price.eval_prepend ..).symm)⟩
+    let edit := op.run ctx s
+    charge edit.spent (rest.run ctx edit.val) (by
+      rw [Price.eval_prepend]
+      exact Nat.add_le_add_right edit.paid _)⟩
 
-private theorem left (c : Nat) (a b : α) (n : Nat) :
-    c + Price.eval a n ≤ Price.eval (Price.prepend c (Price.join a b)) n := by
+private theorem left {spent cap : Nat} (paid : spent ≤ cap) (a b : α) (n : Nat) :
+    spent + 1 + Price.eval a n ≤ Price.eval (Price.prepend (cap + 1) (Price.join a b)) n := by
   rw [Price.eval_prepend]
-  exact Nat.add_le_add_left (Price.le_join_left ..) _
+  exact Nat.add_le_add (Nat.succ_le_succ paid) (Price.le_join_left ..)
 
-private theorem right (c : Nat) (a b : α) (n : Nat) :
-    c + Price.eval b n ≤ Price.eval (Price.prepend c (Price.join a b)) n := by
+private theorem right {spent cap : Nat} (paid : spent ≤ cap) (a b : α) (n : Nat) :
+    spent + 1 + Price.eval b n ≤ Price.eval (Price.prepend (cap + 1) (Price.join a b)) n := by
   rw [Price.eval_prepend]
-  exact Nat.add_le_add_left (Price.le_join_right ..) _
+  exact Nat.add_le_add (Nat.succ_le_succ paid) (Price.le_join_right ..)
 
-def branch (test : Vector Word k → Word) (cost : Nat) (yes no : Path r k m α) : Path r k m α :=
+def branch {cost : Nat} (test : Vector Word k → Timed Word cost)
+    (yes no : Path r k m α) : Path r k m α :=
   ⟨Price.prepend (cost + 1) (Price.join yes.cost no.cost), fun ctx s =>
-    if (test s.vars).val != 0 then
-      charge (cost + 1) (yes.run ctx s) (left ..)
+    let result := test s.vars
+    if result.val.val != 0 then
+      charge (result.spent + 1) (yes.run ctx s) (left result.paid ..)
     else
-      charge (cost + 1) (no.run ctx s) (right ..)⟩
+      charge (result.spent + 1) (no.run ctx s) (right result.paid ..)⟩
 
 /-- Enter an outer continuation from a successful probe. The path keeps
     its original price and sees precisely the addresses it was checked with. -/
@@ -169,11 +174,11 @@ theorem weaken_run (tail : Path r k m α) (ctx : Scope r m n) (j : r.Binding ctx
 
 def probe (candidate : Probe r k d) (yes : Path r k (d :: m) α) (no : Path r k m α) : Path r k m α :=
   ⟨Price.prepend (candidate.cost + 1) (Price.join yes.cost no.cost), fun ctx s =>
-    match candidate.check ctx.base s.vars with
-    | none => charge (candidate.cost + 1) (no.run ctx s) (right ..)
+    let result := candidate.check ctx.base s.vars
+    match result.val with
+    | none => charge (result.spent + 1) (no.run ctx s) (right result.paid ..)
     | some j =>
-      let extended : Scope r (d :: m) _ := (ctx.extend j)
-      charge (candidate.cost + 1) (yes.run extended s) (left ..)⟩
+      charge (result.spent + 1) (yes.run (ctx.extend j) s) (left result.paid ..)⟩
 
 /-- After either arm edits the state, a shared tail runs once in the
     original scope. The bound includes the more expensive arm plus a
@@ -182,16 +187,21 @@ theorem probe_rejoin (p : Probe r k d)
     (hit : Action k (Scope r (d :: m))) (miss : Action k (Scope r m))
     (tail : Path r k m) (ctx : Scope r m n) (s : State k n) :
     let path := probe p (step hit tail.weaken) (step miss tail)
-    let arm := match p.check ctx.base s.vars with
-      | some j => (hit.run (ctx.extend j) s, hit.cost)
-      | none => (miss.run ctx s, miss.cost)
+    let checked := p.check ctx.base s.vars
+    let arm := match checked.val with
+      | some j =>
+        let result := hit.run (ctx.extend j) s
+        (result.val, result.spent)
+      | none =>
+        let result := miss.run ctx s
+        (result.val, result.spent)
     let out := (tail.run ctx arm.1).val
     path.cost = p.cost + 1 + (max hit.cost miss.cost + tail.cost) ∧
-    (path.run ctx s).val = { out with work := p.cost + 1 + (arm.2 + out.work) } := by
+    (path.run ctx s).val = { out with work := checked.spent + 1 + (arm.2 + out.work) } := by
   constructor
   · change p.cost + 1 + max (hit.cost + tail.cost) (miss.cost + tail.cost) = _
     simp
-  · cases h : p.check ctx.base s.vars <;> simp [probe, step, h, charge, weaken_run]
+  · cases h : (p.check ctx.base s.vars).val <;> simp [probe, step, h, charge, weaken_run]
 
 def close {dir : Direction} (path : Path (tree dir) k []) : Walk dir k :=
   ⟨path.cost, fun i s => path.run ⟨i, fun i => Fin.elim0 i⟩ s⟩

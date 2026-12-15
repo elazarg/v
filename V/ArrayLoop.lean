@@ -29,12 +29,22 @@ structure Condition (α : Type) where
 def Condition.eqLit (read : α → Word) (value : Word) : Condition α :=
   ⟨fun args => read args == value, 1⟩
 
-/-- Executing a return pays for the optional expression and one exit step. -/
+/-- Reserve the expression's full allowance and one exit step. The selected
+    return evaluates its expression once and reports its actual work. -/
 structure Exit (α : Type) (r : Bool) where
   cost : Nat
-  read : α → Result r
+  run : α → Timed (Result r) cost
 
-def Exit.bare : Exit α false := ⟨1, fun _ => .done⟩
+def Exit.bare : Exit α false := ⟨1, fun _ => ⟨.done, 1, Nat.le_refl _⟩⟩
+
+def Exit.word {cost : Nat} (read : α → Timed Word cost) : Exit α true :=
+  ⟨1 + cost, fun env =>
+    let out := read env
+    ⟨.word out.val, 1 + out.spent, Nat.add_le_add_left out.paid _⟩⟩
+
+/-- Returning a literal or a slot pays one read and one exit. -/
+def Exit.immediate (read : α → Word) : Exit α true :=
+  .word (fun env => .full (read env) 1)
 
 structure Step (k : Nat) (r : Bool) extends Digit k where
   returned : Option (Result r)
@@ -62,8 +72,10 @@ def exit (ret : Exit (Digit k) r) : Body k r where
   stops := true
   returns _ _ := rfl
   limit := ret.cost
-  run d := ⟨d, some (ret.read d), ret.cost⟩
-  safe _ := Nat.le_refl _
+  run d :=
+    let out := ret.run d
+    ⟨d, some out.val, out.spent⟩
+  safe d := (ret.run d).paid
 
 /-- A condition reads the incoming frame exactly once. An arm includes
     the shared continuation if and only if it reaches that continuation. -/

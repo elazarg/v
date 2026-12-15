@@ -26,7 +26,7 @@ private theorem mirror_go (s : State k n) (work left : Nat) (h : left ≤ n / 2)
     · rfl
   | succ left ih =>
     rw [Block.go, ih]
-    simp only [mirrorSwap, Action.swap, Vector.getElem_swap]
+    simp only [mirrorSwap, Action.swap, Timed.full, Vector.getElem_swap]
     repeat' first | rfl | split | (congr 1; omega) | omega
 
 theorem mirror_scan (s : State k n) : (mirrorSwap.scan s).1.data = s.data.reverse := by

@@ -591,9 +591,10 @@ def StreamFn.make (decl : ArrayFn) (planInit writeInit : Nat)
         exact safe
       if fits : peak ≤ b.capacity + space then
         let s := materialize ()
+        let result := ret.run s.vars
         have cap : s.dst.capacity = forecast.cap := congrArg Stream.View.cap same
-        ⟨.ok (ret.read s.vars), s.dst, forecast.plan + 1 + s.write + ret.cost,
-          peak - s.dst.capacity, by unfold s; omega,
+        ⟨.ok result.val, s.dst, forecast.plan + 1 + s.write + result.spent,
+          peak - s.dst.capacity, by have := result.paid; unfold s; omega,
           by rw [cap]; unfold peak at *; omega, body.growth inputs start, 0, by simp [Completion.isFull]⟩
       else
         ⟨.full, b, forecast.plan + 2, 0, by omega, by omega, by simp, 0, by simp⟩

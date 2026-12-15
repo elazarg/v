@@ -42,9 +42,9 @@ def Select.packed (s : Select) (x : Word) :=
   if x == s.key then radix + s.first.val else x.val
 
 def Guards.tail (g : Guards) (twice : Bool) : Tail 1 false true :=
-  let fallback := Tail.exit ⟨2, fun args => .word args[0]⟩
-  Tail.guardEq 0 g.key ⟨2, fun _ => .word g.first⟩
-    (if twice then Tail.guardEq 0 g.key ⟨2, fun _ => .word g.shadowed⟩ fallback else fallback)
+  let fallback := Tail.exit (.immediate fun args => args[0])
+  Tail.guardEq 0 g.key (.immediate fun _ => g.first)
+    (if twice then Tail.guardEq 0 g.key (.immediate fun _ => g.shadowed) fallback else fallback)
 
 structure Receipt where
   result : Completion true
@@ -66,7 +66,7 @@ def Guards.expected (g : Guards) (twice : Bool) (b : Buffer) (x : Word) : Receip
 theorem Guards.receipt (g : Guards) (twice : Bool) (b : Buffer) (args : Vector Word 1) :
     g.run twice b args = g.expected twice b args[0] := by
   cases twice <;> by_cases h : args[0] = g.key <;>
-    simp [run, tail, expected, Tail.guardEq, Tail.guardReturn, Condition.eqLit, Tail.exit, budget, h]
+    simp [run, tail, expected, Tail.guardEq, Tail.guardReturn, Condition.eqLit, Tail.exit, Exit.immediate, Exit.word, Timed.full, budget, h]
 
 /-- For the shipped case, also check the actual statement compiler and
     its choice of published bound. Only the baseline needs steps infer. -/

@@ -33,11 +33,11 @@ private def target (table : Table) (name : String) : Except String Function := d
   return g
 
 private def arguments {α : Type} (resolve : String → Except String (α → Word)) (g : Function) (args : List Expr) :
-    Except String (Nat × (α → Vector Word g.decl.params.length)) := do
-  let values ← args.mapM (formula resolve)
-  if h : values.length = g.decl.params.length then
-    return (values.foldl (fun n v => n + v.cost) 0,
-      fun vars => ⟨(values.map (·.read vars)).toArray, by simpa using h⟩)
+    Except String ((cost : Nat) × (α → Timed (Vector Word g.decl.params.length) cost)) := do
+  let run ← Expr.timedArgs (fun e => return (← formula resolve e).read) args
+  if h : args.length = g.decl.params.length then
+    return ⟨Expr.argsCost args, fun vars =>
+      (run vars).map fun xs => ⟨xs.val.toArray, by simp [xs.property, h]⟩⟩
   else throw s!"'{g.decl.name}' expects {g.decl.params.length} word arguments, got {args.length}"
 
 private def writeWord (read : ρ → Timed Word cost) (write : ρ → Word → ρ) (env : ρ) :
@@ -185,11 +185,11 @@ private def compileStatement (rule : LoopRule) (fs : Table) (f : ArrayFn) (room 
   | .call name array args dest => do
     checkArray f array
     let g ← target fs name
-    let (cost, pass) ← arguments (param f) g args
+    let input ← prepareCall f g.decl args
     let .fixed callee := g.impl
       | throw s!"'{name}' may grow or fail, delegate before any edits or use 'try call ... else return' before edits to continue"
     let bind ← destination f name g.decl.returnsWord dest
-    return .call callee bind cost pass (← next room) fs.dispatch
+    return .call callee bind input.cost input.timed (← next room) fs.dispatch
   | .forward name array args => do
     unless last do throw "return call must end its block"
     unless r do throw "'return call' requires a word result"
@@ -238,12 +238,12 @@ private def compileProgram (rule : LoopRule) (fs : Table) (f : ArrayFn) (r : Boo
   | .tryCall name array args dest :: rest => do
     checkArray f array
     let g ← target fs name
-    let (cost, pass) ← arguments (param f) g args
+    let input ← prepareCall f g.decl args
     let bind ← destination f name g.decl.returnsWord dest
     let tail ← compileTail rule fs f false r rest
     match g.impl with
-    | .fixed callee => return .fixed (.call callee bind cost pass tail fs.dispatch)
-    | .growing callee => return .growing (.bind callee bind cost pass tail fs.dispatch)
+    | .fixed callee => return .fixed (.call callee bind input.cost input.timed tail fs.dispatch)
+    | .growing callee => return .growing (.bind callee bind input.cost input.timed tail fs.dispatch)
   | .reserve array :: rest => do
     checkArray f array
     return .growing (.reserve (← compileTail rule fs f true r rest))
@@ -358,7 +358,7 @@ private def batchArm (fs : Table) (scope : ArrayFn) (item : String) :
   | .call name array args none :: rest => do
     checkArray scope array
     let g ← target fs name
-    let (cost, pass) ← arguments (loopWord scope item) g args
+    let ⟨cost, pass⟩ ← arguments (loopWord scope item) g args
     -- The extra immutable slot carries this visit's input item.
     let read := fun vars : Vector Word (scope.params.length + 1) =>
       pass ⟨vars.back, vars.pop⟩
@@ -449,12 +449,12 @@ private def compileStreamCore (fs : Table) (entry : StreamEntry) (f : ArrayFn) :
     checkArray f dst
     unless f.inputs == [src] do throw "a batch call requires a single read-only input"
     let g ← target fs name
-    let (cost, pass) ← arguments (loopWord scope item) g args
+    let ⟨cost, pass⟩ ← arguments (loopWord scope item) g args
     if child : g.decl.returnsWord = false then
       let callee : Routine g.decl.params.length false := child ▸ g.impl
       let prepare := fun vars =>
         let frame := init.frame.run vars
-        fun x => pass ⟨x, frame⟩
+        fun x => (pass ⟨x, frame⟩).val
       -- An input item, local or computed limit may vary between visits.
       -- Only a bare incoming word names a stable public growth limit.
       if let some v := g.visit then
@@ -484,7 +484,8 @@ private def compileStreamGuards (fs : Table) (entry : StreamEntry) (f : ArrayFn)
     let scope := { tail.decl with params := init.names }
     let ret ← compileExit (param scope) tail.decl.returnsWord result
     tail.guard stmt f.budget index (← wordLiteral literal)
-      ⟨init.frame.cost + ret.cost, fun args => ret.read (init.frame.run args)⟩
+      ⟨init.frame.cost + ret.cost, fun args =>
+        (init.frame.timed args).bind ret.run⟩
   | _ => compileStreamCore fs entry f
 termination_by f.body.length
 decreasing_by simp [_h]

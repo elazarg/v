@@ -170,28 +170,28 @@ private def withArguments (s : Store) (args : List Expr)
   -- Quoting a call needs its argument values. Gate their work first,
   -- since even a compact expression can invoke a large computation.
   preflight reads 0
-  let values ← args.mapM (Expr.readArg s)
-  let t ← run values (fun need frames => preflight (reads + need) frames)
-  return t.withReads reads
+  let values ← Expr.readArgs s args
+  let t ← run values.val (fun need frames => preflight (reads + need) frames)
+  return t.withReads values
 
 private theorem argument_resources {s : Store} {args : List Expr}
     {preflight : Nat → Nat → Except String Unit}
     {run : List Nat → (Nat → Nat → Except String Unit) → Except String (Transfer s)}
     {t : Transfer s} (h : withArguments s args preflight run = .ok t) :
     let reads := (args.map Expr.readCost).sum
-    ∃ values loan, args.mapM (Expr.readArg s) = .ok values ∧
-      run values (fun need frames => preflight (reads + need) frames) = .ok loan ∧
-      t = loan.withReads reads := by
+    ∃ values loan, Expr.readArgs s args = .ok values ∧
+      run values.val (fun need frames => preflight (reads + need) frames) = .ok loan ∧
+      t = loan.withReads values := by
   let reads := (args.map Expr.readCost).sum
   cases hp : preflight (args.map Expr.readCost).sum 0
   · simp [withArguments, hp, Bind.bind, Except.bind] at h
-  cases hv : args.mapM (Expr.readArg s) with
+  cases hv : Expr.readArgs s args with
   | error => simp [withArguments, hp, hv, Bind.bind, Except.bind] at h
   | ok values =>
     let check := fun need frames => preflight (reads + need) frames
-    have eq : (run values check >>= fun loan => pure (loan.withReads reads)) = .ok t := by
+    have eq : (run values.val check >>= fun loan => pure (loan.withReads values)) = .ok t := by
       simpa [withArguments, hp, hv, check, reads, Bind.bind, Except.bind] using h
-    cases hq : run values check with
+    cases hq : run values.val check with
     | error => simp [hq, Bind.bind, Except.bind] at eq
     | ok loan =>
       rw [hq] at eq
@@ -243,7 +243,8 @@ def quote (env : List Entry) (s : Store) (op : Op)
     -- As for call arguments, fund the read before evaluating any helper.
     -- The combined transfer below still charges that read just once.
     preflight expr.readCost 0
-    let value ← expr.evalPool s
+    let operand ← expr.readOperand s false
+    let value := operand.val
     let t ← s.take name
     match h : t.asset with
     | .queue q =>
@@ -251,11 +252,11 @@ def quote (env : List Entry) (s : Store) (op : Op)
         s!"push {name} {value}" (by
           rw [t.held_eq, h]
           simp only [Store.held, Store.total_put, Asset.held, Queue.push_potential]
-          omega)).withReads expr.readCost
+          omega)).withReads operand
     | .buffer b =>
       let word ← wordLiteral value
       let edit := b.push word
-      return (bufferChanged t h edit.after edit.work edit.scratch s!"push {name} {value}").withReads expr.readCost
+      return (bufferChanged t h edit.after edit.work edit.scratch s!"push {name} {value}").withReads operand
     | .linear p _ => throw s!"'{name}' is a linear '{p.name}'"
     | .word _ | .job _ => throw s!"'{name}' is not a queue"
   | .pop name =>
@@ -478,11 +479,11 @@ theorem apply_resources {env : List Entry} {s : Store} {fn name : String}
     (h : quote env s (.apply fn name inputs args delivery success fallback)
       table space preflight = .ok t) :
     let reads := (args.map Expr.readCost).sum
-    ∃ values loan, args.mapM (Expr.readArg s) = .ok values ∧
+    ∃ values loan, Expr.readArgs s args = .ok values ∧
       (let check := fun need frames => preflight (reads + need) frames
-       if inputs.isEmpty then invoke table s space fn name values check
-       else stream table s space fn name inputs values check) = .ok loan ∧
-      t = loan.withReads reads :=
+       if inputs.isEmpty then invoke table s space fn name values.val check
+       else stream table s space fn name inputs values.val check) = .ok loan ∧
+      t = loan.withReads values :=
   argument_resources (run := fun values check =>
     if inputs.isEmpty then invoke table s space fn name values check
     else stream table s space fn name inputs values check) h
@@ -494,10 +495,10 @@ theorem bindOwner_resources {env : List Entry} {s : Store} {fn : String}
     {space : Nat} {t : Transfer s} {preflight : Nat → Nat → Except String Unit}
     (h : quote env s (.bindOwner dest fn source args) table space preflight = .ok t) :
     let reads := (args.map Expr.readCost).sum
-    ∃ values loan, args.mapM (Expr.readArg s) = .ok values ∧
-      bindOwner table.owners s space dest fn source values
+    ∃ values loan, Expr.readArgs s args = .ok values ∧
+      bindOwner table.owners s space dest fn source values.val
         (fun need frames => preflight (reads + need) frames) = .ok loan ∧
-      t = loan.withReads reads :=
+      t = loan.withReads values :=
   argument_resources (run := bindOwner table.owners s space dest fn source) h
 
 private theorem wordLiteral_val {x : Nat} {w : Word} (h : wordLiteral x = .ok w) : w.val = x := by

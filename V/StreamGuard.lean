@@ -37,7 +37,9 @@ def StreamFn.guard (f : StreamFn) (stmt : ArrayStmt) (budget : Option Cost)
         f.plan.eval b inputs args.toList) ≤ plan.eval b inputs args.toList := by
       simpa only [shape, Stream.Plan.eval, key, Stream.choice] using cover
     if hit : (args.get i) = value then
-      ⟨.ok (ret.read args), b, 1 + ret.cost, 0, by rwa [ite_eq_left hit] at paid,
+      let out := ret.run args
+      ⟨.ok out.val, b, 1 + out.spent, 0,
+        by rw [ite_eq_left hit] at paid; exact Nat.le_trans (Nat.add_le_add_left out.paid _) paid,
         by omega, by simp, 0, by simp [Completion.isFull]⟩
     else
       let out := f.run b inputs args space

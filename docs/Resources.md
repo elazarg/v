@@ -179,6 +179,16 @@ A pool or library can import an array library with `use "codec.vlib";`. Paths ar
 
 Word arguments are evaluated by value. A child can change its own parameters with `set`. Those changes disappear on return, while writes to the array persist. Arithmetic wraps at each operator modulo `2^32`. Division by zero yields zero and remainder by zero yields the dividend. Each literal, word read and binary operator costs one step. An assignment or nested call costs one more, in addition to the cost of the child body for a call.
 
+Suppose both the argument and body of `call readValue(a, word clean(0));` take a short path. This [example](../tests/expression_work.py) requires 14 free steps at entry. The argument reserves six, dispatch costs one and the array body reserves seven.
+
+| Part | Reserved | Spent | Available to the next operation | Added only at settlement |
+| --- | ---: | ---: | ---: | ---: |
+| Argument | 6 | 4 | 0 | 2 |
+| Dispatch | 1 | 1 | 0 | 0 |
+| Array body | 7 | 5 | 2 | 0 |
+
+Starting with exactly 14 steps, the pool can pay for `burn 1; drop a;`. It rejects `burn 2; drop a;` because only two steps are guaranteed. The trace shows the actual balance including private savings. When argument work comes in below its price, `reads=6 read_spent=4 read_returned=2` separates that saving from the body's `reserved=7 spent=5 returned=2`. The work column includes dispatch and both evaluations exactly once.
+
 A `let` declaration adds a mutable word to the frame. A `state` block groups private words under a name, as in `state acc { sum = seed; count = 0; }`. Initializers read parameters and previously initialized words in source order. Each pays its expression cost and one assignment. Fields such as `acc.sum` live for one invocation and occupy the abstract call frame. V measures frame depth and does not charge separate pool cells for these words.
 
 A computed condition costs its expression and one branch step. Only the chosen arm runs. Each arm includes the remaining statements if it continues. The checker takes the larger frame depth and joins the two work bounds by taking the larger coefficient for each term. This can exceed either price at the current length. A direct `if x == 0 { return; }` retains the one-step literal test. A computed guard can also return before a reservation. All work up to a refused reservation, including guard evaluation, is charged.
@@ -457,7 +467,7 @@ A second control uses the ticket library to fill two million words and then opti
 
 ## Proof boundaries
 
-- [Borrow.Outcome, Program.guard_receipt and Program.refusal_receipt](../V/Borrow.lean) give the length, peak storage, unchanged-on-failure and work guarantees. [Pool.invoke_resources](../V/Transfer.lean) relates either exit to the exclusive owner and the full call charge. [State.invoke_balance](../V/Pool.lean) gives the immediate free balance after admission.
+- [Borrow.Outcome, Program.guard_receipt and Program.refusal_receipt](../V/Borrow.lean) give the length, peak storage, unchanged-on-failure and work guarantees. [Pool.invoke_resources](../V/Transfer.lean) relates either exit to the exclusive owner and the full call charge. [State.invoke_balance](../V/Pool.lean) relates the immediate free balance to work reserved and the settled balance to actual spending. [Transfer.reads_accounted](../V/PoolWord.lean) separates argument savings from the callee’s refund.
 - [Word.mac_exact and Buffer.muladd_spec](../V/Buffer.lean) establish arithmetic correctness, the one-word growth limit, and work and storage bounds. [Pool.muladd_resources](../V/Transfer.lean) connects the checked operation to the updated owner, charge, and simultaneous footprint.
 - [Queue.push_items, Queue.pop_items and Queue.rebalance_eq](../V/Queue.lean) establish FIFO behavior and transfer work. The potential lemmas connect those operations to the pool balance.
 - [Pool.spawn_resources, Pool.spawnFrom_resources and Pool.dispatch_resources](../V/Transfer.lean) specify the slot, grant and work consequences of each successful transition. [Job.dispatch_succeeds](../V/Job.lean) connects the actual bounded interpreter to the declared budget. A job with a zero-step entry bound may run with no grant, and dispatch still costs its administrative step.

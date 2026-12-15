@@ -10,17 +10,19 @@ structure OwnerBinding (s : Store) (a b : Port) where
   fn : String
   source : OwnShape
   args : List Expr
-  values : List Nat
+  arguments : Timed (List Nat) (args.map Expr.readCost).sum
   inputs : Pattern a
   outputs : Pattern b
   taken : Pattern.Taken s inputs
-  read : args.mapM (Expr.readArg s) = .ok values
+  read : Expr.readArgs s args = .ok arguments
   input : Pattern.check a source = .ok inputs
   output : Pattern.check b dest = .ok outputs
   take : inputs.take s = .ok taken
   fresh : (outputs.names ++ taken.rest.live.map Prod.fst).Nodup
 
 variable {p : Pool} {s : Store} {k : Nat} {a b : Port}
+
+def OwnerBinding.values (c : OwnerBinding s a b) := c.arguments.val
 
 def OwnerBinding.reads (c : OwnerBinding s a b) := (c.args.map Expr.readCost).sum
 
@@ -42,8 +44,8 @@ def OwnerBinding.Admitted (plan : Plan p) (env : List Entry)
     next.state.store.live = c.outputs.bindings r.val.out ++ c.taken.rest.live ∧
     next.state.free + c.reads + r.val.need = plan.state.free + r.val.give ∧
     next.state.peakFrames = max plan.state.peakFrames ((body.charge 1).estimate xs c.taken.value).depth ∧
-    (next.execute ()).spent = (plan.execute ()).spent + c.reads + r.val.spent ∧
-    next.state.free + (next.execute ()).extra + c.reads + r.val.need =
+    (next.execute ()).spent = (plan.execute ()).spent + c.arguments.spent + r.val.spent ∧
+    next.state.free + (next.execute ()).extra + c.arguments.spent + r.val.need =
       plan.state.free + (plan.execute ()).extra + r.val.returned
 
 private theorem binding_slots (pat : Pattern a) (x : a.El) :
@@ -86,14 +88,15 @@ private theorem OwnerBinding.of_run (plan : Plan p) (env : List Entry)
       plan.state.preflight_funded (reads := c.reads) (grant := 0) readSteps (Nat.zero_le _) 0 (Nat.zero_le _)
     have q : quote env plan.state.store (.bindOwner c.dest c.fn c.source c.args) plan.functions
         (p.cells - plan.state.store.cells) plan.state.preflightCall =
-        .ok ((transfer msg).withReads c.reads) := by
+        .ok ((transfer msg).withReads c.arguments) := by
       change (do
         plan.state.preflightCall c.reads 0
-        let values ← c.args.mapM (Expr.readArg plan.state.store)
+        let values ← Expr.readArgs plan.state.store c.args
         let t ← bindOwner plan.functions.owners plan.state.store
-          (p.cells - plan.state.store.cells) c.dest c.fn c.source values check
-        pure (t.withReads c.reads)) = _
+          (p.cells - plan.state.store.cells) c.dest c.fn c.source values.val check
+        pure (t.withReads values)) = _
       rw [pre, c.read]
+      unfold OwnerBinding.values at bound
       simp only [Bind.bind, Except.bind, bound]
       rfl
     have enough := Nat.le_trans (Nat.add_le_add_left r.property.2.1 c.reads) steps
@@ -115,7 +118,9 @@ private theorem OwnerBinding.of_run (plan : Plan p) (env : List Entry)
     · rw [Nat.add_assoc, free]
     · rw [Nat.add_assoc]
       exact spent
-    · change (next.execute ()).extra = (plan.execute ()).extra + r.val.extra at extra
+    · change (next.execute ()).extra = (plan.execute ()).extra +
+        (c.reads - c.arguments.spent + r.val.extra) at extra
+      have paid : c.arguments.spent ≤ c.reads := c.arguments.paid
       unfold Owned.Receipt.returned
       omega
 

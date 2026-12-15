@@ -22,7 +22,9 @@ namespace Edit
 variable {k : Nat} {r : Bool}
 
 def exit (ret : Exit (Vector Word k) r) : Edit k r :=
-  ⟨.lit ret.cost, fun _ s => ⟨s.data, ret.read s.vars, ret.cost, Nat.le_refl _⟩⟩
+  ⟨.lit ret.cost, fun _ s =>
+    let out := ret.run s.vars
+    ⟨s.data, out.val, out.spent, out.paid⟩⟩
 
 def branch (test : Condition (Vector Word k)) (yes no : Edit k r) : Edit k r :=
   ⟨.add (.lit test.cost) (yes.bound.join no.bound), fun inputs s =>
@@ -59,10 +61,11 @@ private def instruction (f : ArrayFn) (r : Bool) :
       (out.state, out.work)) (fun ctx s => (guard.run ctx s).property)
   | .set name expr => do
     let i ← wordIndex f name
-    let v ← formula (param f) expr
-    let act := Action.assign (scope := Scope bounded []) i v.read v.cost
-    return before (.lit act.cost) (fun ctx s => (act.run ctx s, act.cost))
-      (fun _ _ => Nat.le_refl _)
+    let v ← timedFormula (param f) expr
+    let act := Action.assign (scope := Scope bounded []) i v
+    return before (.lit act.cost) (fun ctx s =>
+      let edit := act.run ctx s
+      (edit.val, edit.spent)) (fun ctx s => (act.run ctx s).paid)
   | _ => throw "a fixed edit with readers accepts set, if, if index, repeat and return; use a separate stream for growth"
 
 /-- The public price and the actual admission gate use the same plan as
@@ -78,10 +81,11 @@ private def publish (f : ArrayFn) (init : Init f.params.length)
   let run (b : Buffer) (inputs : List Buffer) (args : Vector Word f.params.length) (space : Nat) :
       StreamOut b space (pub.plan.eval b inputs args.toList)
         (Stream.growth none args b.data.size (0 + Stream.bill rates inputs)) 0 f.returnsWord :=
-    let out := edit.run inputs (⟨b.data.toVector, init.frame.run args⟩ : State _ b.data.size)
+    let frame := init.frame.timed args
+    let out := edit.run inputs (⟨b.data.toVector, frame.val⟩ : State _ b.data.size)
     let after : Buffer := ⟨out.data.toArray, b.capacity, by simpa using b.fits⟩
-    ⟨.ok out.result, after, init.frame.cost + out.work, 0,
-      Nat.le_trans (Nat.add_le_add_left out.paid _) (pub.grant b inputs args.toList),
+    ⟨.ok out.result, after, frame.spent + out.work, 0,
+      Nat.le_trans (Nat.add_le_add frame.paid out.paid) (pub.grant b inputs args.toList),
       by simp [after], by simp [after], 0, by simp [Completion.isFull]⟩
   return {
     decl := f, bound := pub.bound, emits := rates, markers := 0, plan := pub.plan

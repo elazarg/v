@@ -2,12 +2,20 @@ import V.WordExpr
 
 namespace V
 
+mutual
 /-- The flag only selects the fast path for ordinary fixed-price formulas. -/
 def Expr.variableCost : Expr → Bool
-  | .invoke _ args code => (code.map WordCode.variableCost).getD false || args.any variableCost
+  | .invoke _ args code => (code.map WordCode.variableCost).getD false || variableArgs args
   | .bin _ l r | .compare _ l r | .min l r => l.variableCost || r.variableCost
   | .select c y n => c.variableCost || y.variableCost || n.variableCost
   | _ => false
+termination_by structural e => e
+
+private def Expr.variableArgs : List Expr → Bool
+  | [] => false
+  | e :: rest => e.variableCost || variableArgs rest
+termination_by structural es => es
+end
 
 namespace Timed
 
@@ -81,7 +89,7 @@ def Expr.timed (read : WordReader ρ) (e : Expr) :
 termination_by structural e
 
 -- Cons once per argument, then pack the vector once at the call.
-private def Expr.timedArgs (read : WordReader ρ) (args : List Expr) :
+def Expr.timedArgs (read : WordReader ρ) (args : List Expr) :
     Except String (ρ → Timed { xs : List Word // xs.length = args.length } (Expr.argsCost args)) :=
   match args with
   | [] => pure <| fun _ => .full ⟨[], rfl⟩ 0

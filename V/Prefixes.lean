@@ -42,7 +42,8 @@ where
       ⟨⟨data, vars⟩, work, peak, by simpa using paid⟩
     | m + 1 => by
       let i : Fin (b.data.size / 1) := ⟨m + 1, by omega⟩
-      let updated := edit.run i ⟨b.data.toVector, vars⟩
+      let edited := edit.run i ⟨b.data.toVector, vars⟩
+      let updated := edited.val
       let last := updated.data[m+1]'(by omega)
       let front : Buffer := ⟨updated.data.toArray.pop, m+1, by simp; omega⟩
       have len : front.data.size = m+1 := by simp [front]; omega
@@ -53,8 +54,9 @@ where
         omega
       have bound := Nat.le_trans out.paid
         (Cost.eval_mono call.bound (show front.data.size ≤ start.data.size by omega))
-      exact go out.after updated.vars (last :: suffix) (work + (3 + edit.cost + out.work))
+      exact go out.after updated.vars (last :: suffix) (work + (3 + edited.spent + out.work))
         (max peak out.peak) m (by omega) (by rw [List.length_cons]; omega) (by
+          have := edited.paid
           rw [Nat.succ_mul] at paid
           simp only [rate, Cost.eval] at paid ⊢
           omega)

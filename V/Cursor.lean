@@ -155,8 +155,9 @@ def make (decl : ArrayFn) (initial : Nat)
           (Nat.le_refl _) (Nat.le_refl _) rfl s
         obtain ⟨cap, _, lo, hi, work⟩ := safe xs ys prefer test body count xs.size ys.size
           (Nat.le_refl _) (Nat.le_refl _) rfl s room
-        exact ⟨ret.read out.vars, out.dst, out.write + ret.cost, 0, cap, ⟨lo, hi⟩,
-          Nat.add_le_add_right (by simpa only [s, Nat.zero_add] using work) _⟩
+        let result := ret.run out.vars
+        exact ⟨result.val, out.dst, out.write + result.spent, 0, cap, ⟨lo, hi⟩,
+          Nat.add_le_add (by simpa only [s, Nat.zero_add] using work) result.paid⟩
 
 /-- The frame stays fixed during the writes. Only the destination and
     offset change, so no field can observe the value of an earlier store. -/

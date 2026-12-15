@@ -1,5 +1,5 @@
 import V.VisitEvidence
-import V.ArrayExpr
+import V.ArrayControl
 
 namespace V.Borrow
 
@@ -26,15 +26,15 @@ private def instruction {scope : Nat → Type} (f : ArrayFn)
     let target ← wordIndex f dest
     return ⟨.load loc target, some target, fun i h _ _ s => Indexed.untouched target i s.vars _ h⟩
   | .store array idx value =>
-    let v ← formula (param f) value
-    return ⟨.store (← address "store" array idx) v.read v.cost, none, fun _ _ _ _ _ => rfl⟩
+    let v ← timedFormula (param f) value
+    return ⟨.store (← address "store" array idx) v, none, fun _ _ _ _ _ => rfl⟩
   | .swap left i right j =>
     return ⟨.swap (← address "swap-left" left i) (← address "swap-right" right j), none,
       fun _ _ _ _ _ => rfl⟩
   | .set name value =>
-    let v ← formula (param f) value
+    let v ← timedFormula (param f) value
     let target ← wordIndex f name
-    return ⟨.assign target v.read v.cost, some target, fun i h _ _ s => Indexed.untouched target i s.vars _ h⟩
+    return ⟨.assign target v, some target, fun i h _ _ s => Indexed.untouched target i s.vars _ h⟩
 
 private def compileBlock {scope : Nat → Type} (f : ArrayFn)
     (resolve : IndexExpr → Except String (Indexed.Location scope)) (body : List IndexStmt) :
@@ -93,8 +93,7 @@ private def PathRules.lower {α : Type} [Indexed.Price α] (f : ArrayFn)
     let act ← rules.action names stmt
     return fun rest => .ok (.step act rest)
   branch test := do
-    let v ← formula (param f) test
-    return .branch v.read v.cost
+    return .branch (← timedFormula (param f) test)
   probe index := do
     let ⟨d, candidate⟩ ← rules.probe index
     return ⟨d, .probe candidate⟩
@@ -175,7 +174,7 @@ private def treeRules (dir : Indexed.Direction) (f : ArrayFn) (cursor : String) 
     return (← instruction f resolve stmt).action
   probe expr := do
     let p ← compileProbe cursor f.array expr dir
-    return ⟨.destination, p.cost, fun i _ => p.probe i⟩
+    return ⟨.destination, p.cost, fun i _ => .full (p.probe i) p.cost⟩
   advance names name := do
     let index ← binding names name "a successor"
     return .advance fun ctx => ctx.bindings index
@@ -217,7 +216,7 @@ private def checkedAction (f : ArrayFn) (names : Addresses) (op : IndexStmt) :
         let pos := read ctx
         let v := (Indexed.readerAt ctx.base i).data[pos.val]'pos.isLt
         let v := if f.traceIndex then dbgTrace s!"load {array} {pos.val}" (fun _ => v) else v
-        { s with vars := s.vars.set target.val v target.isLt }⟩, some target,
+        Timed.full ({ s with vars := s.vars.set target.val v target.isLt } : Indexed.State _ _) 2⟩, some target,
         fun i h _ _ s => Indexed.untouched target i s.vars _ h⟩
   | .store array .. => writable array
   | .swap left _ right _ => writable left; writable right
@@ -226,6 +225,12 @@ private def checkedAction (f : ArrayFn) (names : Addresses) (op : IndexStmt) :
     let read ← checkedPosition names f.array .destination expr
     return ⟨1, fun ctx => read ctx⟩) op
 
+private def wordProbe (f : ArrayFn) (d : Indexed.Domain) (expr : Expr) :
+    Except String (Indexed.Probe Indexed.bounded f.params.length d) := do
+  let offset ← timedFormula (param f) expr
+  return ⟨expr.cost, fun {n} inputs vars =>
+    (offset vars).map (Indexed.probeWord (d.length n inputs))⟩
+
 private def wordRules {α : Type} [Indexed.Price α] (f : ArrayFn) (resume : N → Unit) (loop : Bool) :
     PathRules Indexed.bounded f.params.length (Expr × String) N α where
   allowBreak := loop
@@ -233,9 +238,7 @@ private def wordRules {α : Type} [Indexed.Price α] (f : ArrayFn) (resume : N �
   action names stmt := return (← checkedAction f names stmt).action
   probe pair := do
     let d ← domain f pair.2
-    let offset ← formula (param f) pair.1
-    return ⟨d, offset.cost, fun {n} inputs vars =>
-      Indexed.probeWord (d.length n inputs) (offset.read vars)⟩
+    return ⟨d, ← wordProbe f d pair.1⟩
   advance _ target := return .advance fun _ => resume target
 
 def compileGuard (f : ArrayFn) (cursor : String) (offset : Expr) (hit miss : CheckedBlock)
@@ -264,7 +267,7 @@ private def progressRules (f : ArrayFn) (cursor : Fin f.params.length) (stride :
   weaken := Progress.weaken
   step names stmt := do
     if let .set name e := stmt then
-      if (← wordIndex f name) = cursor then
+      if !e.variableCost && (← wordIndex f name) = cursor then
         let ⟨value, ok⟩ ← readFormula f e
         return Progress.update f cursor stride e value ok
     let op ← checkedAction f names stmt
@@ -272,14 +275,22 @@ private def progressRules (f : ArrayFn) (cursor : Fin f.params.length) (stride :
       return fun rest => do
         if last : rest.idle = 0 then
           if adv : rest.advances = false then return .write op.action rest last adv
+        if let .set .. := stmt then
+          throw s!"amortize needs a single cursor increment by {stride} on a continuing path"
         throw "amortize cannot track a cursor overwritten by a load before 'next'"
     else
       return fun rest => .ok (.step op.action rest (op.preserves cursor changed))
   branch test := do
+    if test.variableCost then
+      let v ← timedFormula (param f) test
+      return fun yes no => .branch v yes no
     let ⟨value, ok⟩ ← readFormula f test
     return Progress.test f cursor stride test value ok
   probe pair := do
     let d ← domain f pair.2
+    if pair.1.variableCost then
+      let p ← wordProbe f d pair.1
+      return ⟨d, fun yes no => .probe p yes no⟩
     let ⟨offset, ok⟩ ← readFormula f pair.1
     return ⟨d, Progress.checked f cursor stride d pair.1 offset ok⟩
   nest _ _ _ := throw "amortize requires a visit without nested repeats"

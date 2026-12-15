@@ -9,37 +9,31 @@ namespace V.Borrow
 structure Init (k : Nat) where
   names : List String
   frame : Frame k names.length
-  timed : Vector Word k → Timed (Vector Word names.length) frame.cost
 
-private def Init.push (env : Init k) (name : String) (v : Formula (Vector Word env.names.length))
-    (timed : Vector Word env.names.length → Timed Word v.cost)
-    (upper : Linear.Operand k)
-    (ok : ∀ args, (v.read (env.frame.run args)).val ≤ (upper.read args).val) : Init k where
+private structure Input (env : Init k) where
+  cost : Nat
+  timed : Vector Word env.names.length → Timed Word cost
+  upper : Linear.Operand k
+  valid : ∀ args, (timed (env.frame.run args)).val.val ≤ (upper.read args).val
+
+private def Init.push (env : Init k) (name : String) (input : Input env) : Init k where
   names := env.names ++ [name]
   frame := {
-    cost := env.frame.cost + v.cost + 1
-    run args :=
-      let words := env.frame.run args
-      Vector.cast (by simp) (words.push (v.read words))
-    bounds := Vector.cast (by simp) (env.frame.bounds.push upper)
+    cost := env.frame.cost + input.cost + 1
+    timed args :=
+      ((env.frame.timed args).bind fun words =>
+        (input.timed words).map fun w => Vector.cast (by simp) (words.push w)).add 1
+    bounds := Vector.cast (by simp) (env.frame.bounds.push input.upper)
     valid args i := by
-      simp only [Vector.getElem_map, Vector.getElem_cast, Vector.getElem_push]
+      simp only [Timed.add, Timed.bind, Timed.map, Vector.getElem_map, Vector.getElem_cast, Vector.getElem_push]
       split
       · rename_i hi
         simpa only [Vector.getElem_map] using env.frame.valid args ⟨i.val, hi⟩
-      · exact ok args }
-  timed args :=
-    ((env.timed args).bind fun words =>
-      (timed words).map fun w => Vector.cast (by simp) (words.push w)).add 1
+      · exact input.valid args }
 
 private def Init.entry (names : List String) : Init names.length :=
-  ⟨names, ⟨0, id, Vector.ofFn Linear.Operand.param, fun args i => by simp [Linear.Operand.read]⟩, fun args => .full args 0⟩
-
-private structure Input (env : Init k) where
-  value : Formula (Vector Word env.names.length)
-  timed : Vector Word env.names.length → Timed Word value.cost
-  upper : Linear.Operand k
-  valid : ∀ args, (value.read (env.frame.run args)).val ≤ (upper.read args).val
+  ⟨names, ⟨0, fun args => .full args 0, Vector.ofFn Linear.Operand.param,
+    fun args i => by simp [Linear.Operand.read, Timed.full]⟩⟩
 
 /-- Locals and call arguments use the same substitution. Copies keep
     their original bound. Arbitrary arithmetic may wrap to any word. -/
@@ -48,14 +42,14 @@ private def Init.input (env : Init k) (expr : Expr) :
   match expr with
   | .var x =>
     let i ← wordSlot env.names x
-    return ⟨⟨fun words => words[i.val], 1⟩, fun words => .full words[i.val] 1, env.frame.bounds[i.val], fun args => by
-      simpa only [Vector.getElem_map] using env.frame.valid args i⟩
+    return ⟨1, fun words => .full words[i.val] 1, env.frame.bounds[i.val], fun args => by
+      simpa only [Vector.getElem_map, Timed.full, Frame.run] using env.frame.valid args i⟩
   | .lit n =>
     let w ← wordLiteral n
-    return ⟨⟨fun _ => w, 1⟩, fun _ => .full w 1, .lit w, fun _ => Nat.le_refl _⟩
+    return ⟨1, fun _ => .full w 1, .lit w, fun _ => Nat.le_refl _⟩
   | _ =>
     let run ← timedFormula (frameWord env.names) expr
-    return ⟨⟨fun args => (run args).val, expr.cost⟩, run, Linear.Code.wordLimit, fun args => Linear.Code.withinLimit _ args⟩
+    return ⟨expr.cost, run, Linear.Code.wordLimit, fun args => Linear.Code.withinLimit _ args⟩
 
 def prepareWords (params : List String) (locals : List (String × Expr))
     (reserved : List String := []) : Except String (Init params.length) := do
@@ -65,13 +59,19 @@ def prepareWords (params : List String) (locals : List (String × Expr))
     if (reserved ++ params).contains root || env.names.contains name then
       throw s!"local '{name}' shadows an existing binding"
     let input ← env.input expr
-    env := env.push name input.value input.timed input.upper input.valid
+    env := env.push name input
   return env
 
 def prepareLocals (f : ArrayFn) : Except String (Init f.params.length) := do
   unless (f.array :: f.inputs ++ f.params).Nodup do
     throw "array and word parameter names must be distinct"
   prepareWords f.params f.locals (f.array :: f.inputs)
+
+private theorem sum_paid (xs : List α) (price : α → Nat) (run : ∀ x, Timed Word (price x)) :
+    (xs.map fun x => (run x).spent).sum ≤ (xs.map price).sum := by
+  induction xs with
+  | nil => exact Nat.le_refl _
+  | cons x _ ih => exact Nat.add_le_add (run x).paid ih
 
 /-- Evaluate all arguments in the caller before installing the new frame. -/
 def prepareCall (f g : ArrayFn) (args : List Expr) :
@@ -81,8 +81,14 @@ def prepareCall (f g : ArrayFn) (args : List Expr) :
   if h : values.length = g.params.length then
     let inputs : Vector _ g.params.length := ⟨values.toArray, by simpa using h⟩
     return {
-      cost := values.foldl (fun n v => n + v.value.cost) 0
-      run := fun args => inputs.map fun v => v.value.read args
+      cost := (inputs.toList.map Input.cost).sum
+      timed args :=
+        let results := inputs.map fun v =>
+          let r := v.timed args
+          (r.val, r.spent)
+        ⟨results.map Prod.fst, (results.toList.map Prod.snd).sum, by
+          simpa only [results, Vector.toList_map, List.map_map, Function.comp_def] using
+            sum_paid inputs.toList Input.cost (fun v => v.timed args)⟩
       bounds := inputs.map (·.upper)
       valid := fun args i => by
         simp only [Vector.getElem_map]

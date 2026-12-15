@@ -42,9 +42,27 @@ def Expr.timedPool (s : Store) (expr : Expr) : Except String (Timed Word expr.co
     return fun _ => w
   return run ()
 
-def Expr.readArg (s : Store) : Expr → Except String Nat
-  | .lit n => .ok n  -- resolution checks immediate ranges, even on skipped paths
-  | expr => (expr.toWord s).map Fin.val
+/-- The pool can push a natural count onto a queue. A computed call
+    argument must also fit a word. Immediate validation belongs to linking. -/
+def Expr.readOperand (s : Store) (expr : Expr) (wordRequired : Bool) :
+    Except String (Timed Nat expr.readCost) := do
+  if h : expr.variableCost then
+    have same : expr.readCost = expr.cost := by
+      cases expr <;> first | rfl | simp [Expr.variableCost] at h
+    let r ← expr.timedPool s
+    return ⟨r.val.val, r.spent, same.symm ▸ r.paid⟩
+  let n ← match expr with
+    | .lit n => pure n
+    | _ => if wordRequired then (expr.toWord s).map Fin.val else expr.evalPool s
+  return .full n expr.readCost
+
+def Expr.readArgs (s : Store) : (args : List Expr) →
+    Except String (Timed (List Nat) (args.map Expr.readCost).sum)
+  | [] => .ok (.full [] 0)
+  | e :: es => do
+    let x ← e.readOperand s true
+    let rest ← Expr.readArgs s es
+    return x.bind fun w => rest.map (w :: ·)
 
 theorem Expr.toWord_exact (s : Store) (expr : Expr) (w : Word)
     (ok : expr.toWord s = .ok w) : expr.evalPool s = .ok w.val := by
@@ -57,25 +75,32 @@ theorem Expr.toWord_exact (s : Store) (expr : Expr) (w : Word)
 
 namespace Pool
 
-/-- Prefixing argument reads changes neither the chosen exit nor the
-    returned credit. The preflight checks the same combined reservation. -/
-def Transfer.withReads {s : Store} (t : Transfer s) (reads : Nat) : Transfer s :=
+/-- Reserve all argument reads at every gate. The continuation can
+    spend the callee's guaranteed refund. Only settlement sees the
+    difference between the read allowance and the actual work. -/
+def Transfer.withReads {s : Store} (t : Transfer s) (args : Timed α reads) : Transfer s :=
   { t with
     need := reads + t.need
     allowance := t.allowance.map (·.withReads reads)
     work := reads + t.work
     settle := fun _ =>
       let receipt := t.settle ()
+      let saved := reads - args.spent
       let message := if reads == 0 then receipt.message else s!"{receipt.message} reads={reads}"
-      ⟨message, receipt.extra, reads + receipt.spent, by have := receipt.accounted; omega⟩
+      let message := if saved == 0 then message else s!"{message} read_spent={args.spent} read_returned={saved}"
+      ⟨message, saved + receipt.extra, args.spent + receipt.spent, by
+        have := receipt.accounted
+        have := args.paid
+        omega⟩
     balance := by have := t.balance; omega }
 
-theorem Transfer.reads_accounted {s : Store} (t : Transfer s) (reads : Nat) :
-    let call := t.withReads reads
+theorem Transfer.reads_accounted {s : Store} (t : Transfer s) (args : Timed α reads) :
+    let call := t.withReads args
     call.need = reads + t.need ∧ call.give = t.give ∧
-    (call.settle ()).spent = reads + (t.settle ()).spent ∧
+    (call.settle ()).spent = args.spent + (t.settle ()).spent ∧
+    (call.settle ()).extra = reads - args.spent + (t.settle ()).extra ∧
     call.after = t.after ∧ call.full = t.full ∧ call.result = t.result :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 private def settleWord (r : Timed α cost) (msg : String) : Settlement cost :=
   ⟨msg, cost - r.spent, r.spent, Nat.add_sub_of_le r.paid⟩

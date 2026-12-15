@@ -65,12 +65,12 @@ theorem exportBound_refines (p : Program k r) (cost : Cost)
     (p.exportBound cost h).Refines p ∧ p.Refines (p.exportBound cost h) :=
   p.reprice_refines cost cost h fun b args space _ => Nat.le_trans (p.run b args space).paid (h _)
 
-theorem Refines.forward (h : p.Refines q) (cost : Nat) (pass : Vector Word j → Vector Word k)
+theorem Refines.forwardTimed (h : p.Refines q) (cost : Nat) (pass : Vector Word j → Timed (Vector Word k) cost)
     (dispatch : d ≤ d') :
-    (p.forward cost pass d).Refines (q.forward cost pass d') := by
+    (p.forwardTimed cost pass d).Refines (q.forwardTimed cost pass d') := by
   refine ⟨Nat.add_le_add dispatch h.depth, fun b args space => ?_⟩
-  have x := h.run b (pass args) space
-  exact ⟨x.result, x.after, x.scratch, Nat.add_le_add (Nat.add_le_add_right dispatch cost) x.work,
+  have x := h.run b (pass args).val space
+  exact ⟨x.result, x.after, x.scratch, Nat.add_le_add (Nat.add_le_add_right dispatch (pass args).spent) x.work,
     Nat.add_le_add dispatch x.peak⟩
 
 theorem Refines.guardReturn (h : p.Refines q) (test : Condition (Vector Word k))
@@ -212,21 +212,21 @@ private theorem Refines.continueWith (h : p.Refines q) {a b : Buffer} (same : a 
   exact h.run a xs left
 
 theorem Refines.call {f g : Tail j false s} (callee : f.Refines g)
-    (dest : Destination k s) (cost : Nat) (pass : Vector Word k → Vector Word j)
+    (dest : Destination k s) (cost : Nat) (pass : Vector Word k → Timed (Vector Word j) cost)
     (rest : p.Refines q) (dispatch : d ≤ d') :
     (f.call dest cost pass p d).Refines (g.call dest cost pass q d') := by
   refine ⟨max_le_max (Nat.add_le_add dispatch callee.depth) rest.depth,
     fun b args slot => ?_⟩
-  have sub := callee.run b (pass args) (by simp)
+  have sub := callee.run b (pass args).val (by simp)
   have keep (t : Tail j false s) : room = true →
-      (t.run b (pass args) (by simp)).after.data.size < (t.run b (pass args) (by simp)).after.capacity := by
+      (t.run b (pass args).val (by simp)).after.data.size < (t.run b (pass args).val (by simp)).after.capacity := by
     intro hr
-    have len := (t.run b (pass args) (by simp)).length
-    rw [(t.run b (pass args) (by simp)).capacity]
+    have len := (t.run b (pass args).val (by simp)).length
+    rw [(t.run b (pass args).val (by simp)).capacity]
     simp only [Bool.toNat_false, Nat.add_zero] at len
     exact Nat.lt_of_le_of_lt len.2 (slot hr)
   have out := rest.continueWith sub.after (congrArg (fun v => dest.store v args) sub.result) (keep f) (keep g)
-  have fee := Nat.add_le_add_right (Nat.add_le_add_right dispatch cost) s.toNat
+  have fee := Nat.add_le_add_right (Nat.add_le_add_right dispatch (pass args).spent) s.toNat
   exact ⟨out.result, out.after, Nat.add_le_add (Nat.add_le_add fee sub.work) out.work,
     max_le_max (Nat.add_le_add dispatch sub.peak) out.peak⟩
 
@@ -236,12 +236,12 @@ end Tail
     call supplies identical words and storage to the two continuations. -/
 theorem Program.Refines.bind {p q : Tail k false r} {f g : Program j s}
     (callee : f.Refines g) (dest : Tail.Destination k s) (cost : Nat)
-    (pass : Vector Word k → Vector Word j) (rest : p.Refines q) (dispatch : d ≤ d') :
+    (pass : Vector Word k → Timed (Vector Word j) cost) (rest : p.Refines q) (dispatch : d ≤ d') :
     (f.bind dest cost pass p d).Refines (g.bind dest cost pass q d') := by
   refine ⟨max_le_max (Nat.add_le_add dispatch callee.depth) rest.depth,
     fun b args space => ?_⟩
-  have sub := callee.run b (pass args) space
-  have fee := Nat.add_le_add (Nat.add_le_add_right dispatch cost) sub.work
+  have sub := callee.run b (pass args).val space
+  have fee := Nat.add_le_add (Nat.add_le_add_right dispatch (pass args).spent) sub.work
   have peak := Nat.add_le_add dispatch sub.peak
   have same := sub.result
   dsimp only [Program.bind]
@@ -261,10 +261,10 @@ theorem Program.Refines.bind {p q : Tail k false r} {f g : Program j s}
       Nat.add_le_add fee (Nat.add_le_add_left out.work _), max_le_max peak out.peak⟩
 
 theorem Program.Refines.init {p q : Program k r} (h : p.Refines q)
-    (cost : Nat) (prepare : Vector Word j → Vector Word k) :
+    (cost : Nat) (prepare : Vector Word j → Timed (Vector Word k) cost) :
     (p.init cost prepare).Refines (q.init cost prepare) := by
   refine ⟨h.depth, fun b args space => ?_⟩
-  have x := h.run b (prepare args) space
+  have x := h.run b (prepare args).val space
   exact ⟨x.result, x.after, x.scratch, Nat.add_le_add_left x.work _, x.peak⟩
 
 namespace Routine
@@ -283,7 +283,7 @@ theorem normalize_refines (p : Routine k r) :
 
 theorem init_refines {p q : Routine k r} (h : p.code.Refines q.code)
     (input : Frame j k) : (p.init input).code.Refines (q.init input).code := by
-  have x := h.init input.cost input.run
+  have x := h.init input.cost input.timed
   refine ⟨?_, fun b args space => ?_⟩
   · cases p <;> cases q <;> simpa [init, code, Program.init, Tail.init, Program.plain] using x.depth
   · have out := x.run b args space
@@ -295,26 +295,27 @@ theorem init_refines {p q : Routine k r} (h : p.code.Refines q.code)
 theorem forwardFrame_refines {p q : Routine k r} (h : p.code.Refines q.code)
     (input : Frame j k) (dispatch : d ≤ d') :
     (p.forwardFrame input d).code.Refines (q.forwardFrame input d').code := by
-  cases p <;> cases q <;> exact h.forward (input.cost + r.toNat) input.run dispatch
+  cases p <;> cases q <;> exact
+    h.forwardTimed (input.cost + r.toNat) (fun args => (input.timed args).add r.toNat) dispatch
 
 end Routine
 
 /-- Forward a fallible word result instead of storing it into a local just
     to return it. The refusal path still returns the original owner. -/
 theorem Program.forward_refines_bind (callee : Program j true) (i : Fin k) (cost : Nat)
-    (pass : Vector Word k → Vector Word j) (dispatch : Nat) :
-    (callee.forward (cost + 1) pass dispatch).Refines
-      (callee.bind (.into i) cost pass (.exit ⟨2, fun xs => .word xs[i]⟩) dispatch) := by
+    (pass : Vector Word k → Timed (Vector Word j) cost) (dispatch : Nat) :
+    (callee.forwardTimed (cost + 1) (fun args => (pass args).add 1) dispatch).Refines
+      (callee.bind (.into i) cost pass (.exit (.immediate fun xs => xs[i])) dispatch) := by
   refine ⟨Nat.le_max_left _ _, fun b args space => ?_⟩
-  dsimp only [Program.forward, Program.bind]
+  dsimp only [Program.forwardTimed, Program.bind, Timed.add]
   split
   · rename_i full
     exact ⟨full, rfl, rfl, by dsimp; omega, Nat.le_refl _⟩
   · rename_i value ok
     cases value
     refine ⟨?_, rfl, rfl, ?_, Nat.le_max_left _ _⟩
-    · simp [Tail.exit, Tail.Destination.store, ok]
-    · dsimp [Tail.exit]
+    · simp [Tail.exit, Exit.immediate, Exit.word, Timed.full, Tail.Destination.store, ok]
+    · dsimp [Tail.exit, Exit.immediate, Exit.word, Timed.full]
       omega
 
 namespace Forwarding
@@ -341,8 +342,8 @@ def linked (forward inlineCalls : Bool) : Except String (Program 1 true) := do
   throw "unexpected signature"
 
 private def wrap (p : Program 1 true) : Program 1 true :=
-  ((Routine.growing p).init ⟨0, id, Vector.ofFn Linear.Operand.param,
-    fun args i => by simp [Linear.Operand.read]⟩).normalize.code
+  ((Routine.growing p).init ⟨0, fun xs => .full xs 0, Vector.ofFn Linear.Operand.param,
+    fun args i => by simp [Linear.Operand.read, Timed.full]⟩).normalize.code
 
 private theorem wrap_refines {p q : Program 1 true} (h : p.Refines q) :
     (wrap p).Refines (wrap q) := by
@@ -350,15 +351,15 @@ private theorem wrap_refines {p q : Program 1 true} (h : p.Refines q) :
     ((Routine.init_refines (p := .growing p) (q := .growing q) h _).trans
       (Routine.normalize_refines _).2)
 
-private theorem savings (child : Program 1 true) (pass : Vector Word 1 → Vector Word 1)
+private theorem savings (child : Program 1 true) (pass : Vector Word 1 → Timed (Vector Word 1) 1)
     (b : Buffer) (args : Vector Word 1) (space : Nat) :
-    let opt := (child.forward 2 pass 0).run b args space
-    let src := (child.bind (.into 0) 1 pass (.exit ⟨2, fun xs => .word xs[0]⟩) 1).run b args space
+    let opt := (child.forwardTimed 2 (fun xs => (pass xs).add 1) 0).run b args space
+    let src := (child.bind (.into 0) 1 pass (.exit (.immediate fun xs => xs[0])) 1).run b args space
     opt.work + (if opt.full then 1 else 3) = src.work := by
   dsimp only [Program.bind]
   symm
   split <;> rename_i status <;>
-    simp [Program.forward, Outcome.full, status, Completion.isFull, Tail.exit] <;> omega
+    simp [Program.forwardTimed, Timed.add, Outcome.full, status, Completion.isFull, Tail.exit, Exit.immediate, Exit.word, Timed.full] <;> omega
 
 /-- Inlining the original caller saves a dispatch on both paths. Forwarding
     then removes the local write and return expression on success only.
@@ -369,29 +370,19 @@ theorem linked_refines :
       opt.depth + 1 = src.depth ∧ ∀ b args space,
         let out := opt.run b args space
         out.work + (if out.full then 1 else 3) = (src.run b args space).work := by
-  let ret : Tail 1 false true := .exit ⟨2, fun xs => .word xs[0]⟩
+  let ret : Tail 1 false true := .exit (.immediate fun xs => xs[0])
   let child := wrap (.reserve (.push ⟨fun xs => xs[0], 1⟩ ret))
-  let pass := fun xs : Vector Word 1 => #v[xs[0]]
   let input : Frame 1 1 := (prepareCall (caller true) append [.var "x"]).toOption.get (by decide)
-  let opt := child.forward 2 input.run 0
-  let inlined := child.bind (.into 0) 1 pass ret 0
-  let src := child.bind (.into 0) 1 pass ret 1
+  let read : Vector Word 1 → Timed (Vector Word 1) 1 := input.timed
+  let opt := child.forwardTimed 2 (fun xs => (read xs).add 1) 0
+  let inlined := child.bind (.into 0) 1 read ret 0
+  let src := child.bind (.into 0) 1 read ret 1
   refine ⟨wrap opt, wrap inlined, wrap src, rfl, rfl, rfl, ?_⟩
-  have same : input.run = pass := by
-    funext xs
-    apply Vector.ext
-    intro i hi
-    have : i = 0 := by omega
-    subst i
-    erw [Vector.getElem_map]
-    rfl
-  unfold opt
-  rw [same]
-  refine ⟨wrap_refines (child.forward_refines_bind 0 1 pass 0),
-    wrap_refines ((Program.Refines.refl child).bind (.into 0) 1 pass (Tail.Refines.refl ret)
+  refine ⟨wrap_refines (child.forward_refines_bind 0 1 read 0),
+    wrap_refines ((Program.Refines.refl child).bind (.into 0) 1 read (Tail.Refines.refl ret)
       (show 0 ≤ 1 by decide)), rfl, ?_⟩
   simpa only [src, ret, wrap, Routine.init, Routine.normalize, Routine.code, Program.init, Program.reprice,
-    Nat.zero_add, id, Outcome.full] using! savings child pass
+    Nat.zero_add, Timed.full, Outcome.full] using! savings child read
 
 end Forwarding
 

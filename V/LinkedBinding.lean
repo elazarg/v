@@ -113,7 +113,7 @@ def funded (t : Borrow.Table) := (setup (source false) t).toOption.get (by with_
 
 def call (t : Borrow.Table) : OwnerBinding (funded t).state.store .array .array := {
     dest := "a", fn := "submit", source := "a", args := [.lit 7]
-    values := [7], inputs := .leaf "a", outputs := .leaf "a"
+    arguments := .full [7] 0, inputs := .leaf "a", outputs := .leaf "a"
     taken := ⟨Buffer.empty, .empty, by with_unfolding_all exact .refl _⟩
     read := rfl, input := rfl, output := rfl, take := by with_unfolding_all rfl
     fresh := by simp [Pattern.names, Store.empty] }
