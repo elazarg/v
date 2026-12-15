@@ -51,7 +51,7 @@ private def inaccessible (name : String) : Except String α :=
   .error s!"constructors of '{name}' are private to its defining module"
 
 def checkMatch (ts : TypeEnv) (origin name : String) : Except String Unit := do
-  if let some e := ts.entries[name]? then
+  if let some e := ts.entry? name then
     unless e.decl.origin == origin || e.decl.publicCases do inaccessible name
 
 /-- These hints only explain a rejection. Authority to construct a value

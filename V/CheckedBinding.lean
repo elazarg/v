@@ -19,6 +19,15 @@ def Plan.BothAdmitted (plan : Plan p) (env : List Entry) (other : Borrow.Table)
   ((u.code.charge 1).estimate xs c.taken.value).depth ≤ p.frames →
   c.Admitted plan env xs u.code ∧ c.Admitted { plan with functions := other } env xs v.code
 
+/-- The resource argument is independent of the way the compiler built
+    the client. Keep resolution explicit until the two tables are known. -/
+theorem Plan.both_of_refines (plan : Plan p) (env : List Entry) (other : Borrow.Table)
+    (c : OwnerBinding plan.state.store a b) (xs : Vector Word k)
+    {u v : Elaborated k a b} (h : u.Refines v) :
+    plan.BothAdmitted env other c xs u v := by
+  intro original candidate
+  exact plan.portable_bindWithSpace env other c xs original candidate h.portable
+
 /-- From the executable replacement check to pool settlement for a
     client containing a contract call. Resolution of the two client
     bodies in the linked tables is explicit in BothAdmitted. -/
@@ -41,7 +50,6 @@ theorem Plan.checked_binding (plan : Plan p) (env : List Entry) (other : Borrow.
     Replacement.check_contract checked
   refine ⟨arity, input, output, ref, alt, left, right, ?_⟩
   have client := (Elaborated.Refines.refl before).seq ((calls args).seq (.refl after))
-  intro _ _ original candidate
-  exact plan.portable_bindWithSpace env other c xs original candidate client.portable
+  exact plan.both_of_refines env other c xs client
 
 end V.Pool

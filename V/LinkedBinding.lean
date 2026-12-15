@@ -1,4 +1,4 @@
-import V.CheckedBinding
+import V.SourceBinding
 
 namespace V.Pool.LinkedBinding
 open Linear
@@ -47,11 +47,97 @@ theorem distinct : table false ≠ table true := by
   have right : (table true).owners.map (·.decl.body.length) = [2, 3] := by decide +kernel
   exact absurd (left.symm.trans (lengths.trans right)) (by decide)
 
-def words : Vector Word 1 := #v[⟨7, by decide⟩]
 def before : Elaborated 1 .array (.pair .cell .array) := .save (.param 0)
 def after : Elaborated 1 (.pair .cell .array) .array :=
   let done : Elaborated 2 .array .array := .proved Code.Responsive.skip
   done.map (Code.takeWord done.code) Code.Ready.takeWord
+
+theorem checked :
+    ∃ result, Replacement.check (stage false) (stage true) [] [] = .ok result :=
+  ⟨_, ok_get _ (by decide +kernel)⟩
+
+def submitted (b : Bool) : Body 1 .array .array := by
+  cases b
+  · with_unfolding_all exact (submit false).body
+  · with_unfolding_all exact (submit true).body
+
+def spec (b : Bool) :=
+  ((stage b).interface ((stage b).output.publicExits [])).toOption.get
+    (by cases b <;> decide +kernel)
+
+theorem spec_ok (b : Bool) :
+    (stage b).interface ((stage b).output.publicExits []) = .ok (spec b) :=
+  ok_get _ (by cases b <;> decide +kernel)
+
+def stageCall (b : Bool) : Elaborated 1 (.pair .cell .array) (.pair .cell .array) := by
+  cases b
+  · with_unfolding_all
+      exact Elaborated.contract (stage false) (spec false).val (spec false).property #v[]
+  · with_unfolding_all
+      exact Elaborated.contract (stage true) (spec true).val (spec true).property #v[]
+
+def wrapped (b : Bool) := before.seq ((stageCall b).seq after)
+
+/-- The linker produced exactly this block in either table. -/
+theorem compiled (b : Bool) : (wrapped b).code = submitted b := by
+  cases b <;> with_unfolding_all rfl
+
+/-- One table lookup covers all possible sample values. -/
+theorem resolves (b : Bool) : LinksOwner (table b) "submit" (wrapped b) := by
+  intro xs
+  rw [compiled]
+  cases b
+  · with_unfolding_all
+      exact ResolvesOwner.of_find (fs := (table false).owners) (name := "submit")
+        (submit false) (by with_unfolding_all rfl) xs
+  · with_unfolding_all
+      exact ResolvesOwner.of_find (fs := (table true).owners) (name := "submit")
+        (submit true) (by with_unfolding_all rfl) xs
+
+theorem refines : (wrapped false).Refines (wrapped true) := by
+  obtain ⟨_, hc⟩ := checked
+  have stageRefines : (stageCall false).Refines (stageCall true) := by
+    with_unfolding_all
+      exact contract_refines hc (spec_ok false) (spec_ok true) #v[] #v[] (by rfl)
+        (stageCall false) (stageCall true) (by rfl) (by rfl) (by rfl) (by rfl)
+  exact (Elaborated.Refines.refl before).seq (stageRefines.seq (.refl after))
+
+/-- The pool computes the allowance from the linked declaration. -/
+def clientAllowance (b : Bool) (w : Word) (x : Buffer) : CallAllowance := by
+  cases b
+  · with_unfolding_all exact callAllowance (submit false) #v[w] x
+  · with_unfolding_all exact callAllowance (submit true) #v[w] x
+
+/-- Dispatch adds one credit to the client's three and the provider's
+    four. The saved sample and the provider's scratch cell coexist. -/
+theorem allowance (b : Bool) (w : Word) (x : Buffer) :
+    let a := clientAllowance b w x
+    a.freeCells = 2 ∧ a.grant = 8 ∧ a.frames = 2 := by
+  cases b <;> with_unfolding_all
+    refine ⟨Form.eval_const 2 (Owned.cells x - 1) #v[w], ?_, rfl⟩
+    -- Specializing the grant to a literal sample leaves a zero coefficient.
+    change (Upper.single (.const (0 * w.val + 8))).eval (Owned.cells x - 1) #v[w] = 8
+    simp
+
+/-- Both links settle at any funded prefix with a valid array binding.
+    Only the argument read cost is added to the eight-credit grant. -/
+theorem settle {p : Pool} (plan : Plan p) (env : List Entry)
+    (c : OwnerBinding plan.state.store .array .array) (w : Word)
+    (fn : c.fn = "submit") (args : c.values = [w.val])
+    (space : 2 ≤ p.cells - plan.state.store.cells)
+    (steps : c.reads + 8 ≤ plan.state.free) (frames : 2 ≤ p.frames) :
+    c.Admitted { plan with functions := table false } env #v[w] (submitted false) ∧
+    c.Admitted { plan with functions := table true } env #v[w] (submitted true) := by
+  obtain ⟨cells, grant, depth⟩ := allowance false w c.taken.value
+  rw [← cells] at space
+  rw [← grant] at steps
+  rw [← depth] at frames
+  rw [← compiled, ← compiled]
+  with_unfolding_all
+    exact plan.settle_links env c #v[w] (resolves false) (resolves true) refines fn args
+      space steps frames
+
+def words : Vector Word 1 := #v[⟨7, by decide⟩]
 
 -- Use the actual pool operations for the common prefix. Changing
 -- functions leaves the prefix state and its audit intact.
@@ -68,93 +154,6 @@ def call (t : Borrow.Table) : OwnerBinding (funded t).state.store .array .array 
     read := rfl, input := rfl, output := rfl, take := by with_unfolding_all rfl
     fresh := by simp [Pattern.names, Store.empty] }
 
-theorem checked :
-    ∃ result, Replacement.check (stage false) (stage true) [] [] = .ok result :=
-  ⟨_, ok_get _ (by decide +kernel)⟩
-
-def submitted (b : Bool) : Body 1 .array .array := by
-  cases b
-  · with_unfolding_all exact (submit false).body
-  · with_unfolding_all exact (submit true).body
-
-theorem resolves (b : Bool) :
-    ResolvesOwner (table b).owners "submit" [7] (a := .array) (b := .array) words
-      (submitted b) := by
-  cases b
-  · with_unfolding_all
-      exact ResolvesOwner.resolved (fs := (table false).owners) (fn := "submit") (values := [7])
-        (submit false) words (by with_unfolding_all rfl)
-  · with_unfolding_all
-      exact ResolvesOwner.resolved (fs := (table true).owners) (fn := "submit") (values := [7])
-        (submit true) words (by with_unfolding_all rfl)
-
-def spec (b : Bool) :=
-  ((stage b).interface ((stage b).output.publicExits [])).toOption.get
-    (by cases b <;> decide +kernel)
-
-theorem spec_ok (b : Bool) :
-    (stage b).interface ((stage b).output.publicExits []) = .ok (spec b) :=
-  ok_get _ (by cases b <;> decide +kernel)
-
-/-- The block shape expected by the substitution theorem. -/
-def wrapped (b : Bool) : Elaborated 1 .array .array := by
-  cases b
-  · with_unfolding_all
-      exact before.seq ((Elaborated.contract (stage false) (spec false).val (spec false).property #v[]).seq after)
-  · with_unfolding_all
-      exact before.seq ((Elaborated.contract (stage true) (spec true).val (spec true).property #v[]).seq after)
-
-/-- The linker produced exactly this block in either table. -/
-theorem compiled (b : Bool) : (wrapped b).code = submitted b := by
-  cases b <;> with_unfolding_all rfl
-
--- Transport the candidate's call across the signature checks without
--- comparing either private implementation.
-private theorem cast_call {k i j : Nat} {a b c d : Port}
-    (g : Vector (Operand k) i → Elaborated k a b)
-    (arity : i = j) (input : a = c) (output : b = d)
-    (xs : Vector (Operand k) j) (ys : Vector (Operand k) i)
-    (same : HEq xs ys) :
-    HEq (input ▸ output ▸ g (arity.symm ▸ xs) : Elaborated k c d) (g ys) := by
-  subst i a b
-  cases same
-  rfl
-
-private theorem checked_client :
-    (funded (table false)).BothAdmitted [] (table true) (call (table false)) words
-      (wrapped false) (wrapped true) := by
-  obtain ⟨_, hc⟩ := checked
-  obtain ⟨arity, input, output, ref, alt, hr, ha, both⟩ :=
-    (funded (table false)).checked_binding [] (table true) (call (table false)) words
-      hc (by with_unfolding_all exact #v[]) (by with_unfolding_all exact before)
-        (by with_unfolding_all exact after)
-  have href : ref = spec false := Except.ok.inj (hr.symm.trans (spec_ok false))
-  have halt : alt = spec true := Except.ok.inj (ha.symm.trans (spec_ok true))
-  subst ref alt
-  have h := cast_call (k := 1) (Elaborated.contract (stage true) (spec true).val (spec true).property)
-    arity input output (by with_unfolding_all exact #v[]) (by with_unfolding_all exact #v[])
-    (by with_unfolding_all rfl)
-  with_unfolding_all
-    have casted := @eq_of_heq (Elaborated 1 (.pair .cell .array) (.pair .cell .array)) _ _ h
-    let holds := fun x : Elaborated 1 (.pair .cell .array) (.pair .cell .array) =>
-      (funded (table false)).BothAdmitted [] (table true) (call (table false)) words
-        (wrapped false) (before.seq (x.seq after))
-    exact Eq.mp (congrArg holds casted) both
-
-/-- The allowance displayed for a call to the linked client on this input.
-The literal argument has no additional read charge. -/
-def clientAllowance (b : Bool) : CallAllowance := by
-  cases b
-  · with_unfolding_all exact callAllowance (submit false) words Buffer.empty
-  · with_unfolding_all exact callAllowance (submit true) words Buffer.empty
-
-/-- The provider promises four credits and one scratch cell. The client
-adds three credits and a cell to save the sample, plus one dispatch. -/
-theorem allowance (b : Bool) :
-    let a := clientAllowance b
-    a.freeCells = 2 ∧ a.grant = 8 ∧ a.frames = 2 := by
-  cases b <;> decide +kernel
-
 def admitted (b : Bool) : Prop :=
   (call (table false)).Admitted { funded (table false) with functions := table b }
     [] words (submitted b)
@@ -162,9 +161,7 @@ def admitted (b : Bool) : Prop :=
 /-- Both links admit the same source binding, including installation,
 balance and audit settlement. No equality of returned owners is assumed. -/
 theorem settled : admitted false ∧ admitted true := by
-  have result := checked_client (by with_unfolding_all exact resolves false)
-    (by with_unfolding_all exact resolves true)
+  exact settle (funded (table false)) [] (call (table false)) ⟨7, by decide⟩ rfl rfl
     (by decide +kernel) (by decide +kernel) (by decide +kernel)
-  with_unfolding_all exact result
 
 end V.Pool.LinkedBinding

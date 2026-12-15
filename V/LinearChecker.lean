@@ -18,6 +18,26 @@ def resolve (fs : List Function) (name : String) (args : List Nat) :
   let f ← target fs name
   return ⟨f, ← arguments name f.decl.params.length (← args.mapM Operand.literal)⟩
 
+private theorem read_literals (xs : List Word) :
+    (xs.map Fin.val).mapM Operand.literal = .ok xs := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    have one : Operand.literal x.val = .ok x := by
+      simp [Operand.literal, Word.ofNat?, x.isLt]
+    simp [List.mapM_cons, one, ih, Bind.bind, Except.bind, Pure.pure, Except.pure]
+
+/-- Looking up the declaration once suffices for every well-sized vector
+    of word arguments. This includes zero arguments and the full word range. -/
+theorem resolve_of_find {fs : List Function} {name : String}
+    (f : Function) (found : fs.find? (·.decl.name == name) = some f)
+    (xs : Vector Word f.decl.params.length) :
+    resolve fs name (xs.toList.map Fin.val) = .ok ⟨f, xs⟩ := by
+  have get : target fs name = .ok f := by simp [target, found, Pure.pure, Except.pure]
+  have pack : arguments name f.decl.params.length xs.toList = .ok xs := by
+    simp [Elaborated.arguments, Pure.pure, Except.pure, Vector.toArray_toList]
+  simp only [resolve, get, read_literals, pack, Bind.bind, Except.bind, Pure.pure, Except.pure]
+
 private def inject (k : Nat) (a : Port) (tag : String) : (p : Port) → Except String (Elaborated k a p)
   | .choice _ label b rest => do
     if tag == label then
