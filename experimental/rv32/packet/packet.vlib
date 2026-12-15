@@ -1,0 +1,23 @@
+use "hash.vlib";
+use "encode.vlib";
+export Reply, sample;
+
+exits Reply {
+  Write(array, array);
+  End(array, array);
+}
+
+// Report two one-byte statistics from a rolling checksum.
+own fn sample(array, array, word event) returns Reply
+prove {
+  grant <= 100, extra_cells <= 0, frames <= 2, growth <= 0;
+  progress with 0 free_cells;
+} {
+  if event == 256 {
+    wrap Reply.End;
+  } else {
+    borrow first.accumulate(event) into sum;
+    borrow second.emitPair(sum, event);
+    wrap Reply.Write;
+  }
+}

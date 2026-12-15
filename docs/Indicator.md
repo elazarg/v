@@ -74,8 +74,12 @@ python3 -B experimental/device/adapter.py --meter .lake/build/bin/v 31 30 44 101
 
 The lamp changes state only after a complete command. It starts off, discards a partial command on disconnect and turns off on transport failure. The adapter stages one sample and at most one unfinished command byte. The host supplies the socket buffers and timeouts.
 
+## Run on emulated RISC-V
+
+The [experimental RV32 backend](../experimental/rv32/README.md) compiles this same library to LLVM and links a freestanding ELF image with startup code and a polling UART driver. The live image accepts raw sensor bytes. It has no EOF signal. A second image exposes the state and output buffers for comparison with V, including EOF.
+
+The test covers all 257 events from both lamp states and the ten-sample session with EOF. Each exit and every buffer word matched. The live UART image emitted the expected 22 bytes on a separate stream. The emulator runs the controller and UART. It does not model the physical lamp.
+
 ## What remains for a board
 
-This is a hosted controller. The tests supply sensor bytes and observe output commands. A board port needs a way to start the program with bounded storage, sample a device, apply a complete command and handle transport failure. A successful write alone says nothing about physical lamp state. The host currently owns these decisions.
-
-A first hardware trial should run the same event sequence and compare the emitted commands with the replay. Record startup memory, peak stack and time per event separately. V cells, abstract frames and steps have no established conversion to bytes or processor cycles. The [compiler experiment](../experimental/llvm/README.md) currently covers selected optimizations.
+A board port needs a memory map, startup and drivers for its actual sensor and lamp, including a policy for a stalled output device. The emulator's 1,024-byte stack reservation and observed instruction counts provide a starting point for target measurements. Measure startup, stack use and time per event again on hardware. V cells, abstract frames and steps have no established conversion to bytes or processor cycles.

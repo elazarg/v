@@ -95,8 +95,9 @@ Before promoting a general rule, test it in at least two unrelated programs and 
 | 47. Extract a calculation with an early exit | Complete for metered callers | [Guarded helpers](#milestone-47-results) work across a pool, an array edit and an owning function. Replacement preserves a common bound and can change the realized refund. |
 | 48. Carry work through expression consumers | [Complete for the comparison](#milestone-48-results) | One guarded helper keeps its saving in a local, call argument, return and indexed edit. Array calls share frame preparation across success and refusal. |
 | 49. Run a controller across a device boundary | [Hosted adapter tested](../experimental/device/README.md) | Drive the [indicator](Indicator.md) over a duplex socket, including reset, incomplete commands, disconnect and timeout. A standalone target still needs startup, storage and device support. |
-| 50. Compare a controller on a target | Next experiment | Lower a small checked controller in `experimental/`. Compare its state and commands with V on an emulator or board. Report startup, memory and event timing independently of abstract work. |
+| 50. Compare a controller on a target | [Two RV32 images tested](#milestone-50-results) | Boot the indicator and a modular rolling checksum in QEMU. Compare exit tags, every buffer word and live UART output. |
 | 51. Close remaining expression gaps | Next core work | Compare a guarded calculation in a branch condition, a stream and a batch. Preserve count semantics, spare-capacity rules and any proofs of progress that depend on the value. |
+| 52. Connect source and target execution | Next experiment | Prove that lowering preserves word calculations and checked memory access, including wrap and zero division. Compare measured dispatch work independently of source admission. |
 
 Advance by demonstrated capability. If an experiment exposes a more basic obstruction, record the failing case and change the next milestone explicitly. Replays of known tasks remain development evidence.
 
@@ -387,6 +388,12 @@ The [comparison](../tests/expression_work.py) runs two five-step helpers with id
 [Frame preparation](../V/ArrayFrame.lean) now produces values, work and evidence together. Forwarding a call and continuing after it use the same evaluator. The [refinement proof](../V/ArrayRefinement.lean) allows a variable argument charge when removing a dispatch or forwarding a result. A failed nested append in the comparison spends 13 of 21 steps. The refusal saves four and the two short computations save two each. The [pool admission test](Resources.md#composing-array-functions) separates immediate refunds from savings visible only at settlement.
 
 The [virtual device](../experimental/device/README.md) exercises the indicator through a socket. The lamp applies a command only after receiving its line ending. Cutting delivery halfway through an off command leaves the previous command in force until the adapter disconnects and turns the lamp off. This shutdown policy belongs to the adapter. A physical port must implement its own.
+
+## Milestone 50 results
+
+The [freestanding experiment](../experimental/rv32/README.md) lowers two existing language constructs directly into machine code. A handler lends one buffer at a time and returns both owners under a named exit. The new IR keeps those operations visible to the evaluator and LLVM emitter. The backend reuses the source checker and the same module identities, including private helper names that collide across imports.
+
+The [indicator](Indicator.md) and [packet statistics](../experimental/rv32/packet/packet.vlib) matched the reference at all 1,038 tested dispatches in QEMU. The live driver uses a polling UART. A separate instrumented image can seed arbitrary state and report the full result. The live indicator uses 508 bytes of code and 24 bytes of BSS in this build. Its 88-step allowance continues to apply to the abstract machine. Machine-code equivalence, target timing guarantees and real device integration remain open.
 
 ## Generalization
 
