@@ -79,6 +79,20 @@ private theorem Coeffs.eval_mul (n : Nat) (xs ys : Coeffs) :
     simp only [Coeffs.mul, Coeffs.eval_add, Coeffs.eval_scale, Coeffs.eval,
       ih, Nat.zero_add, Nat.add_mul, Nat.mul_assoc]
 
+/-- Multiplying by the size parameter shifts the coefficient list.
+    Reuse its tail instead of scaling the entire list by zero and one
+    at every level of a nested repeat. -/
+private def Coeffs.product (xs ys : Coeffs) : Coeffs :=
+  if xs = [0, 1] then 0 :: ys else xs.mul ys
+
+private theorem Coeffs.eval_product (n : Nat) (xs ys : Coeffs) :
+    (xs.product ys).eval n = xs.eval n * ys.eval n := by
+  unfold Coeffs.product
+  split
+  · subst xs
+    simp [Coeffs.eval]
+  · exact Coeffs.eval_mul ..
+
 private def Coeffs.le : Coeffs → Coeffs → Bool
   | [], _ => true
   | x :: xs, [] => (x == 0) && Coeffs.le xs []
@@ -240,7 +254,7 @@ private theorem value_add (n : Nat) (xs ys : Terms) :
     omega
 
 private def scale (k : List Nat) (x : Coeffs) (ys : Terms) : Terms :=
-  ys.map fun (l, y) => (factors k l, x.mul y)
+  ys.map fun (l, y) => (factors k l, x.product y)
 
 private theorem value_scale (n : Nat) (k : List Nat) (x : Coeffs) (ys : Terms) :
     value n (scale k x ys) = factor n k * x.eval n * value n ys := by
@@ -248,7 +262,7 @@ private theorem value_scale (n : Nat) (k : List Nat) (x : Coeffs) (ys : Terms) :
   | nil => simp [value, scale]
   | cons pair ys ih =>
     obtain ⟨l,y⟩ := pair
-    simp only [scale, List.map_cons, value, factor_mul, Coeffs.eval_mul, Nat.mul_add] at *
+    simp only [scale, List.map_cons, value, factor_mul, Coeffs.eval_product, Nat.mul_add] at *
     rw [ih]
     ac_rfl
 

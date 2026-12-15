@@ -7,6 +7,16 @@ private def checked (source : String) : IO (List Entry) :=
   fromExcept ((parse source).bind check)
 
 private def testNested : IO Unit := do
+  -- Check a high-degree summary without running exponentially many ticks.
+  let depth := 128
+  let body := (List.range depth).foldl (fun acc _ => "repeat n {" ++ acc ++ "}") "inc;"
+  let [deep] ← checked ("fn deep(n) steps infer {" ++ body ++ "}")
+    | throw (IO.userError "expected one nested summary")
+  for n in [0, 1, 2, 3] do
+    let expected := (List.range depth).foldl (fun inner _ => 1 + n * (1 + inner)) 1
+    requireCheck "nested repeat matches the setup and visit recurrence"
+      (deep.precise && deep.bound.eval n 0 == expected && deep.bound.eval n 1 == expected)
+
   let decls ← fromExcept (parse "
     // Call overhead and iteration overhead both count.
     fn step(n) steps exact 1 { inc; }
