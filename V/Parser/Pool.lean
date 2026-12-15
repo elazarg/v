@@ -30,10 +30,8 @@ private def parseWordFn (line : Nat) (tokens : List Token) : Except String (Word
       pure (some cap, rest)
   let rest ← expect (.symbol '{') rest
   let (locals, rest) ← parseLocals rest params []
-  let rest ← expect (.word "return") rest
-  let (body, rest) ← parseArrayExpr rest
-  let rest ← expect (.symbol ';') rest
-  return ({ name, params, budget, body, locals, source := { line } }, ← expect (.symbol '}') rest)
+  let (body, rest) ← parseArrayFnBody rest
+  return ({ name, params, budget, body, locals, source := { line } }, rest)
 
 /-- Declarations retain source order within each dependency chain. -/
 private partial def parseDeclarations (tokens : List Token) (acc : Preamble) :

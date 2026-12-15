@@ -1,4 +1,4 @@
-import V.WordExpr
+import V.WordTime
 import V.PoolCall
 import V.TransferCore
 
@@ -36,6 +36,12 @@ def Expr.toWord (s : Store) (expr : Expr) : Except String Word := do
   let some w := Word.ofNat? n | throw s!"pool expression {n} exceeds 4294967295"
   return w
 
+def Expr.timedPool (s : Store) (expr : Expr) : Except String (Timed Word expr.cost) := do
+  let run ← expr.timed (ρ := Unit) fun e => do
+    let w ← e.toWord s
+    return fun _ => w
+  return run ()
+
 def Expr.readArg (s : Store) : Expr → Except String Nat
   | .lit n => .ok n  -- resolution checks immediate ranges, even on skipped paths
   | expr => (expr.toWord s).map Fin.val
@@ -71,53 +77,69 @@ theorem Transfer.reads_accounted {s : Store} (t : Transfer s) (reads : Nat) :
     call.after = t.after ∧ call.full = t.full ∧ call.result = t.result :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+private def settleWord (r : Timed α cost) (msg : String) : Settlement cost :=
+  ⟨msg, cost - r.spent, r.spent, Nat.add_sub_of_le r.paid⟩
+
 /-- A new binding has one cell. Assignment reuses that cell. -/
-def bindWord (s : Store) (name : String) (w : Word) (cost : Nat := 1) :
+def bindTimedWord (s : Store) (name : String) (r : Timed Word cost) :
     Except String (Transfer s) :=
   if fresh : s.Fresh name then
     .ok {
-      after := s.put name (.word w) fresh
+      after := s.put name (.word r.val) fresh
       need := cost, give := 0, work := cost
-      settle := fun _ => ⟨s!"word {name} value={w.val}", 0, cost, rfl⟩
+      settle := fun _ => settleWord r s!"word {name} value={r.val.val}"
       balance := by simp [Store.held, Asset.held] }
   else .error s!"handle '{name}' is already live"
+
+def bindWord (s : Store) (name : String) (w : Word) (cost : Nat := 1) :
+    Except String (Transfer s) :=
+  bindTimedWord s name (.full w cost)
 
 def assignWord (s : Store) (name : String) (expr : Expr) : Except String (Transfer s) := do
   let t ← s.take name
   match h : t.asset with
   | .word _ =>
-    let w ← expr.toWord s
+    let r := (← expr.timedPool s).add 1
     let cost := expr.cost + 1
     return {
-      after := t.rest.put name (.word w) t.gone
+      after := t.rest.put name (.word r.val) t.gone
       need := cost, give := 0, work := cost
-      settle := fun _ => ⟨s!"set {name} value={w.val}", 0, cost, rfl⟩
+      settle := fun _ => settleWord r s!"set {name} value={r.val.val}"
       balance := by rw [t.held_eq, h]; simp [Store.held, Asset.held] }
   | _ => throw s!"'{name}' is not a word"
 
 /-- Immediate equality or inequality is the original exact count test. A computed
     condition evaluates a word and tests it for nonzero. -/
-def conditionCost : Expr → Nat
-  | .compare .eq lhs (.lit _) | .compare .ne lhs (.lit _) => lhs.cost + 1
-  | test => test.cost + 1
+private def conditionParts : Expr → Expr × Option (Bool × Nat)
+  | .compare .eq lhs (.lit n) => (lhs, some (true, n))
+  | .compare .ne lhs (.lit n) => (lhs, some (false, n))
+  | test => (test, none)
+
+def conditionCost (test : Expr) := (conditionParts test).1.cost + 1
+
+private def evalTest (s : Store) (lhs : Expr) (immediate : Option (Bool × Nat)) :
+    Except String (Timed (Bool × String) (lhs.cost + 1)) := do
+  let x : Timed Nat lhs.cost ←
+    if immediate.isSome && !lhs.variableCost then
+      pure (Timed.full (← lhs.evalPool s) lhs.cost)
+    else
+      pure ((← lhs.timedPool s).map Fin.val)
+  let compare := fun (v : Nat) => match immediate with
+    | some (true, n) => (v == n, s!"{v} == {n}")
+    | some (false, n) => (v != n, s!"{v} != {n}")
+    | none => (v != 0, s!"{v} != 0")
+  return (x.map compare).add 1
 
 def testCondition (s : Store) (test : Expr) : Except String (Transfer s) := do
   let cost := conditionCost test
-  let (hit, description) ← match test with
-    | .compare .eq lhs (.lit value) => do
-      let n ← lhs.evalPool s
-      pure (n == value, s!"{n} == {value}")
-    | .compare .ne lhs (.lit value) => do
-      let n ← lhs.evalPool s
-      pure (n != value, s!"{n} != {value}")
-    | _ => do
-      let w ← test.toWord s
-      pure (w.val != 0, s!"{w.val} != 0")
+  let parts := conditionParts test
+  let r ← evalTest s parts.1 parts.2
+  let (hit, description) := r.val
   return {
     after := s
     need := cost, give := 0, work := cost
     result := some ⟨hit.toNat, by cases hit <;> decide⟩
-    settle := fun _ => ⟨s!"if {description} -> {hit}", 0, cost, rfl⟩
+    settle := fun _ => settleWord r s!"if {description} -> {hit}"
     balance := by simp }
 
 end Pool

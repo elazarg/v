@@ -153,6 +153,14 @@ theorem bindRange {u v : Elaborated (k+1) a b} (h : u.Refines v)
       (v.map (Code.bindRange read cap bound cost v.code lo low) Code.Ready.bindRange) :=
   ⟨by simp only [map, Code.bindRange, Code.charge, h.same], Form.pass_mono h.space _⟩
 
+/-- Either helper may choose its own path and result. At a common
+    price the continuation receives the same full-range word assumption. -/
+theorem bindTimed {u v : Elaborated (k+1) a b} (h : u.Refines v) (cost : Nat)
+    (left right : Vector Word k → a.El → Timed Word cost) :
+    (u.map (Code.bindTimed cost left u.code) Code.Ready.bindTimed).Refines
+      (v.map (Code.bindTimed cost right v.code) Code.Ready.bindTimed) :=
+  ⟨by simp only [map, Code.bindTimed, h.same], Form.pass_mono h.space _⟩
+
 theorem scratch {p q : Elaborated k (.pair .array a) (.pair .array b)}
     (h : p.Refines q) (fallback : u.Refines v) :
     (p.combine u (Code.reclaim (Code.scratch p.code u.code))

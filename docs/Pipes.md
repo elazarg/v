@@ -2,6 +2,8 @@
 
 `v pipe` connects an ordinary V library function to stdin and stdout. The same function can run in a closed pool, on live bytes, or against a replay that decides when a read or write can make progress. This is an experimental host interface. The optional [recovery callback](#redirect-a-partial-write) receives two linear output capabilities.
 
+See the [ambient-light indicator](Indicator.md) for a controller that keeps state between samples and handles reset, faults and shutdown.
+
 ## Follow one record
 
 After `lake build`, run these commands from the repository root. Use the executable directly to keep build messages out of the byte stream.

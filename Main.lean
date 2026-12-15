@@ -181,7 +181,8 @@ private def priceArray (path name : String) (backend : Option ArrayPricing.Mode)
 private def priceWord (path name : String) (source : List Decl × Driver)
     (code : WordCode) (target : Contract) : IO Unit := do
   let _ ← sourceResult path (checked path source)
-  IO.println s!"{name} target steps exact {code.cost} frames 0 (inline)"
+  let kind := if code.variableCost then "at_most" else "exact"
+  IO.println s!"{name} target steps {kind} {code.cost} frames 0 (inline)"
   match target with
   | .infer => pure ()
   | .atMost bound =>

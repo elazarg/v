@@ -1,0 +1,72 @@
+export Action, indicator;
+
+exits Action {
+  Read(array, array);
+  Write(array, array);
+  Reject(array, array);
+  End(array, array);
+}
+
+// State word 0 is the write length. Word 1 tracks whether the lamp is on.
+// The host starts with zeroed state and supplies at least two output words.
+own fn indicator(array, array, word event) returns Action
+prove {
+  grant <= 88, extra_cells <= 0, frames <= 2, growth <= 0;
+  progress with 0 free_cells;
+} {
+  borrow second.commandSpace() into space;
+  if (space == 0) + ((event > 100) * (event < 254)) + (event > 256) {
+    if event == 256 {
+      wrap Action.End;
+    } else {
+      wrap Action.Reject;
+    }
+  } else {
+    borrow first.updateIndicator(event) into command;
+    if command != 0 {
+      borrow second.writeCommand(command);
+      wrap Action.Write;
+    } else {
+      if event == 256 {
+        wrap Action.End;
+      } else {
+        wrap Action.Read;
+      }
+    }
+  }
+}
+
+fn commandSpace(mut array output) returns word steps infer {
+  let space = 0;
+  if index slot = 1 in output { set space = 1; }
+  return space;
+}
+
+// ASCII commands 0, 1 and !. A zero word means no command.
+fn nextCommand(word event, word lit) returns word steps at_most 12 {
+  if event == 255 { return 33; }
+  if event == 254 { return 48; }
+  if lit == 0 {
+    if event <= 30 { return 49; }
+    return 0;
+  }
+  if event >= 45 { return 48; }
+  return 0;
+}
+
+fn updateIndicator(mut array state, word event) returns word steps infer {
+  let command = 0;
+  let lit = 0;
+  if index slot = 1 in state { load state[slot] into lit; }
+  set command = nextCommand(event, lit);
+  if command != 0 {
+    if index slot = 1 in state { store state[slot] command == 49; }
+    if index slot = 0 in state { store state[slot] 2; }
+  }
+  return command;
+}
+
+fn writeCommand(mut array output, word command) steps infer {
+  if index slot = 0 in output { store output[slot] command; }
+  if index slot = 1 in output { store output[slot] 10; }
+}

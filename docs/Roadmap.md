@@ -28,7 +28,7 @@ The next experiments start with programs that currently fail to compose. Each ha
 
 | Question | Test program | Evidence required |
 | --- | --- | --- |
-| Can an author extract a calculation? | [Temperature calibration](../examples/library/temperature-offset.v) uses one pure helper in a pool, a scan and an owning update. [Counters](../examples/library/counters.vlib) adds a local. A pure helper with an early exit still needs a way to report path-dependent work. | Keep each operand's evaluation count, check the body once, account for any added calls and preserve hidden dependencies. Reject unbounded counts even when a parameter is unused. |
+| Can an author extract a calculation? | [Temperature calibration](../examples/library/temperature-offset.v) uses one pure helper in a pool, a scan and an owning update. [Counters](../examples/library/counters.vlib) adds a local. [Guarded word calls](Language.md#returning-early-from-a-word-function) report path-dependent work at metered sites. Follow an expression through argument passing and indexed edits next. | Keep each operand's evaluation count, check the body once, account for any added calls and preserve hidden dependencies. Reject unbounded counts even when a parameter is unused. |
 | Can the same block run in different contexts? | The [filter test](../tests/ordinary_blocks.py) runs in both orders. Next extract the edit from [sample drops](../examples/library/sample-drops.vlib). Use it inside a visit without moving the array out of its caller. | Share the branch and continuation rules. Check data, access order, early exits, peak frames and refunds. Reject an escaped address and a second mutable loan. |
 | Can independent buffers participate in one algorithm? | [Matrix multiplication](../examples/library/matrix.vlib) uses two shared inputs. [Partition](../examples/library/split-runs.vlib) switches the writable owner between passes. Next test a client that needs both writes in one visit. | Check nested visit bounds and changing lengths. Permit shared readers. Reject aliased writes. Account for partially completed edits on each exit. Compare to a simple reference implementation. |
 | Can a library abstract over data and behavior? | Use the same bounded traversal for words and two-word records, then supply two comparison routines behind one resource contract. | Preserve element layout, call depth and costs across providers. Test a comparator that exceeds the advertised price. Start with fixed layouts and first-order calls before general higher-order values. |
@@ -92,7 +92,9 @@ Before promoting a general rule, test it in at least two unrelated programs and 
 | 42–44. Use library owners for binary I/O | Complete for bounded dispatches | [Binary input](#milestone-42-results), [suspension](#milestone-43-results) and [recovery](#milestone-44-results) share accounting with owning calls. |
 | 45. Link and fund an unchanged client | Complete for a closed example | [A source proof and a client exercise](#milestone-45-results) show what survives provider replacement. |
 | 46. Reuse the source proof | Complete for two clients | [One proof pattern](#milestone-46-results) covers all starting arrays and words, including a client that branches on a public exit. |
-| 47. Extract a calculation with an early exit | Next | Use the same guarded word helper in an array edit, a pool and an owning function. Preserve a common upper bound across replacement and reject reliance on an unpublished refund. |
+| 47. Extract a calculation with an early exit | Complete for metered callers | [Guarded helpers](#milestone-47-results) work across a pool, an array edit and an owning function. Replacement preserves a common bound and can change the realized refund. |
+| 48. Carry work through expression consumers | Next | Compare a guarded helper in a local, a call argument, an array return and an indexed edit. Account for arguments once, preserve count checks and keep the reservation through the next gate. |
+| 49. Run a controller across a device boundary | Hosted prototype | [Replay a sensor controller](Indicator.md) with a bounded device adapter. Expose startup, partial delivery, reset and failure. Keep target lowering in `experimental/` and check the same behavior on an emulator or board before making a firmware claim. |
 
 Advance by demonstrated capability. If an experiment exposes a more basic obstruction, record the failing case and change the next milestone explicitly. Replays of known tasks remain development evidence.
 
@@ -367,6 +369,14 @@ The [review](ProjectReview.md) identified two failures on rejected operations. A
 [Two linked clients](Modularity.md#from-source-declarations-to-settlement) now share a proof from checked provider replacement to settlement at any funded prefix. For the first client, Lean also proves that giving it one fewer free cell separates the providers. For the second, the same sufficient allowance admits both a successful append and a charged refusal. A caller can budget for the binding while still needing to handle either result.
 
 The [common proof](../V/SourceBinding.lean) uses the same declaration for the executable body and the allowance shown by `explore`. Each client still needs a proof that its source compiles to the expected blocks. A library-defined exit type would test the next boundary beyond the built-in reservation.
+
+## Milestone 47 results
+
+[Guarded word helpers](Language.md#returning-early-from-a-word-function) share fallthrough and reachability checks with array visits. The [replacement experiment](../tests/word_returns.py) uses two implementations of the same five-step helper. One saves two steps on zero. Both admit the same callers. A draw that needs the private saving to pay for a later drop fails under both links. [Lean](../V/ReplacementProgress.lean) proves composition for a timed local with the same upper price even if its result and spending change. The other consumers of word expressions still need systematic coverage.
+
+The [indicator](Indicator.md) is a complete control loop on the host. Extracting its decision into an early-returning helper brought the per-event allowance from 105 to 88 steps. The ten-byte replay fell from 982 to 833 steps, with the same 14 output bytes and no growth. The [closed startup trace](../examples/io/indicator.out) needs nine cells to construct an eight-cell working set. The direct pipe handler uses two frames. The V wrapper for the closed run uses three.
+
+**Embedded readiness.** V can express the state machine, budget each dispatch and exercise transport failures. The host currently supplies storage and device events. For a standalone target, demonstrate a freestanding build, a bounded startup and memory layout, and an adapter for input and output. Compare the replay at the device boundary and measure stack, storage and timing on the target. The abstract step bound does not establish a deadline.
 
 ## Generalization
 

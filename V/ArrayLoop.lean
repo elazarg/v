@@ -95,14 +95,18 @@ def mac (m a : Fin k) (rest : Body k r) : Body k r where
     { out with work := 1 + out.work }
   safe _ := Nat.add_le_add_left (rest.safe _) _
 
-def assign (cost : Nat) (update : Digit k → Digit k) (rest : Body k r) : Body k r where
+def assignTimed (update : Digit k → Timed (Digit k) cost) (rest : Body k r) : Body k r where
   stops := rest.stops
-  returns h d := rest.returns h (update d)
+  returns h d := rest.returns h (update d).val
   limit := cost + rest.limit
   run d :=
-    let out := rest.run (update d)
-    { out with work := cost + out.work }
-  safe d := Nat.add_le_add_left (rest.safe (update d)) _
+    let step := update d
+    let out := rest.run step.val
+    { out with work := step.spent + out.work }
+  safe d := Nat.add_le_add (update d).paid (rest.safe (update d).val)
+
+def assign (cost : Nat) (update : Digit k → Digit k) (rest : Body k r) : Body k r :=
+  assignTimed (fun d => .full (update d) cost) rest
 
 structure Pass (k n : Nat) (r : Bool) where
   data : Vector Word n

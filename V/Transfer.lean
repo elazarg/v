@@ -205,7 +205,7 @@ def quote (env : List Entry) (s : Store) (op : Op)
   match op with
   | .word name expr =>
     preflight (expr.cost + 1) 0
-    bindWord s name (← expr.toWord s) (expr.cost + 1)
+    bindTimedWord s name ((← expr.timedPool s).add 1)
   | .assign name expr =>
     preflight (expr.cost + 1) 0
     assignWord s name expr

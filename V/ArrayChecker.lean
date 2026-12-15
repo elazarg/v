@@ -40,6 +40,10 @@ private def arguments {α : Type} (resolve : String → Except String (α → Wo
       fun vars => ⟨(values.map (·.read vars)).toArray, by simpa using h⟩)
   else throw s!"'{g.decl.name}' expects {g.decl.params.length} word arguments, got {args.length}"
 
+private def writeWord (read : ρ → Timed Word cost) (write : ρ → Word → ρ) (env : ρ) :
+    Timed ρ (cost + 1) :=
+  ((read env).map (write env)).add 1
+
 private def itemStep (f : ArrayFn) (item : String) (r : Bool) :
     ArrayStmt → Except String (Body f.params.length r → Body f.params.length r)
   | .mac target factor carry => do
@@ -51,11 +55,11 @@ private def itemStep (f : ArrayFn) (item : String) (r : Bool) :
       throw "mac factor and carry must be distinct word parameters"
     return .mac factorIndex carryIndex
   | .set name expr => do
-    let v ← formula (loopWord f item) expr
+    let v ← timedFormula (loopWord f item) expr
     if name == item then
-      return .assign (v.cost + 1) (fun d => { d with word := v.read d })
+      return .assignTimed (writeWord v fun d w => { d with word := w })
     let i ← wordIndex f name
-    return .assign (v.cost + 1) (fun d => { d with args := d.args.set i.val (v.read d) i.isLt })
+    return .assignTimed (writeWord v fun d w => { d with args := d.args.set i.val w i.isLt })
   | .ret .. | .branch .. | .guardEq .. => .error "expected an element operation"
   | .commit .. => .error "commit must follow a two-input cursor loop"
   | .ifLength .. => .error "a length branch requires a batch over a separate input"
@@ -176,9 +180,8 @@ private def compileStatement (rule : LoopRule) (fs : Table) (f : ArrayFn) (room 
     | some arg => return .limited body tail reverse (← Linear.Operand.compile f.params arg)
   | .set name expr => do
     let i ← wordIndex f name
-    let v ← formula (param f) expr
-    return .assign (v.cost + 1) (fun vars => vars.set i.val (v.read vars) i.isLt)
-      (← next room)
+    let v ← timedFormula (param f) expr
+    return .assignTimed (writeWord v fun vars w => vars.set i.val w i.isLt) (← next room)
   | .call name array args dest => do
     checkArray f array
     let g ← target fs name

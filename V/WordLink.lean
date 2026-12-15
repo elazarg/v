@@ -25,6 +25,40 @@ def resolve (env : WordEnv) : Expr → Except String Expr
   | .select test x y => return .select (← resolve env test) (← resolve env x) (← resolve env y)
   | e@(.lit ..) | e@(.var ..) | e@(.length ..) => return e
 
+/-- A pure block always returns a word. A branch reserves the larger
+    arm but executes and charges only the selected one. -/
+private structure Block (ρ : Type) where
+  cost : Nat
+  run : ρ → Timed Word cost
+  variableCost : Bool
+
+private def branch {n : Nat} (test : ρ → Timed Bool n) (yes no : Block ρ) : Block ρ where
+  cost := n + max yes.cost no.cost
+  variableCost := true
+  run env := (test env).bind fun take =>
+    if take then
+      let r := yes.run env
+      ⟨r.val, r.spent, Nat.le_trans r.paid (Nat.le_max_left ..)⟩
+    else
+      let r := no.run env
+      ⟨r.val, r.spent, Nat.le_trans r.paid (Nat.le_max_right ..)⟩
+
+private def rules (names : List String) :
+    Borrow.ControlRules (Block (Vector Word names.length)) where
+  exit e := do
+    let some value := e | throw "expected a word after 'return'"
+    let run ← Borrow.timedFormula (Borrow.frameWord names) value
+    return ⟨value.cost + 1, fun xs => (run xs).add 1, value.variableCost⟩
+  test expr := do
+    let run ← Borrow.timedFormula (Borrow.frameWord names) expr
+    return branch (n := expr.cost + 1) fun xs =>
+      ((run xs).map fun w => w.val != 0).add 1
+  immediate name n := do
+    let read ← Borrow.frameWord names name
+    let target ← Borrow.wordLiteral n
+    return branch (n := 1) fun xs => .full (read xs == target) 1
+  step _ := throw "pure word bodies allow only tests and returns after local declarations"
+
 /-- Word functions have no owner, array or count environment. Calls share
     this closed formula and keep argument evaluation in the caller. -/
 def compile (env : WordEnv) (fn : WordFn) :
@@ -36,9 +70,11 @@ def compile (env : WordEnv) (fn : WordFn) :
   unless fn.params.Nodup do throw "word parameter names must be distinct"
   let locals ← fn.locals.mapM fun (name, e) => return (name, ← env.resolve e)
   let init ← Borrow.prepareWords fn.params locals
-  let body ← Borrow.formula (Borrow.frameWord init.names) (← env.resolve fn.body)
-  let steps := init.frame.cost + body.cost + 1
-  let code : WordCode := ⟨fn.params, steps, fun args => body.read (init.frame.run args)⟩
+  let stmts ← fn.body.mapM (ArrayStmt.mapExpressions env.resolve)
+  let body ← (rules init.names).compile (.error "word function can fall through without returning a value") stmts
+  let steps := init.frame.cost + body.cost
+  let code : WordCode := ⟨fn.params, steps, fun args => (init.timed args).bind body.run,
+    body.variableCost || locals.any (·.2.variableCost)⟩
   match h : fn.budget with
   | none => return ⟨code, by simp [h]⟩
   | some cap =>

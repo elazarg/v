@@ -60,10 +60,33 @@ pool steps 9 cells 1 slots 0 frames 0 {
 
 The argument costs three steps. The body reads `x` twice, adds once and returns once. Binding and dropping the result cost one each. The total is nine. Passing an argument evaluates it once even if the function ignores it. All arguments must fit a word. In an owning function, bound an exact count before passing it, for example `double(min(len(self), 100))`.
 
-- Declare zero or more `word` parameters, a `returns word` result and either `steps infer` or `steps at_most K` for a natural literal `K`. The body can start with `let` or `state` declarations and ends in a single `return expr;`. Initializers see parameters, earlier local words and earlier or imported word functions. Each binding pays for its expression and one assignment. These private words cannot be reassigned inside a pure helper. See [saturating addition](../examples/library/counters.vlib). The names `min`, `select` and `len` are reserved for built-ins in this position.
+- Declare zero or more `word` parameters, a `returns word` result and either `steps infer` or `steps at_most K` for a natural literal `K`. Start with any `let` or `state` declarations. The rest of the body consists of `if` statements and returns. Every path must return a word. Initializers see parameters, earlier local words and earlier or imported word functions. Each binding pays for its expression and one assignment. These private words cannot be reassigned inside a pure helper. See [saturating addition](../examples/library/counters.vlib). The names `min`, `select` and `len` are reserved for built-ins in this position.
 - Use `f(expr)` anywhere a library or pool accepts a word expression. An argument in a pool call still needs the `word` marker. Resource formulas, natural cursor addresses and register programs have separate expression grammars.
-- Word calls always inline with a private binding for each argument. The price is the sum of argument costs and the checked body cost, including its return. A loose cap validates the definition. Callers pay its inferred price. There is no extra dispatch tick, frame or pool allocation. An owning caller currently knows only the full word range of the result.
+- Word calls always inline with a private binding for each argument. The price is the sum of argument costs and the checked body cost, including its return. A loose cap validates the definition. Callers reserve its inferred price. There is no extra dispatch tick, frame or pool allocation. An owning caller currently knows only the full word range of the result.
 - The [temperature example](../examples/library/temperature-offset.vlib) uses one helper in an array scan, an owning edit and a [pool](../examples/library/temperature-offset.v). Run `v price examples/library/temperature-offset.vlib offsetTemperature auto 4 0` to check its body price and additional frames.
+
+### Returning early from a word function
+
+```v
+pool steps 8 cells 1 slots 0 frames 0 {
+  fn increment(word x) returns word steps at_most 5 {
+    if x == 0 { return 0; }
+    return x + 1;
+  }
+
+  draw 8;
+  word sample = increment(0);
+  drop sample;
+}
+```
+
+An immediate equality guard with a single return costs one tick. On zero, reading the literal and returning it cost two more. Otherwise the addition and return cost four more. A general test costs its expression plus one tick. Nested tests and `else` use the same continuation rules as an array visit. The checker rejects missing returns, unreachable statements and invalid operands even on a skipped arm. The expression `select(test, yes, no)` still evaluates both alternatives.
+
+The caller reserves seven credits for the binding, including one each for argument evaluation and the binding itself. The zero path spends five. The drop needs one more guaranteed credit. Reducing the draw to seven fails even though the whole run would spend only six. The [replacement test](../tests/word_returns.py) swaps in `return 0 + 0;` on the first arm. It has the same ceiling and uses both saved credits.
+
+**Where savings appear.** The [timed evaluator](../V/WordTime.lean) carries a value and a proof that its work fits the expression price. It follows nested calls in pure helpers, pool word bindings, assignments and tests, owning locals and tests, and ordinary array assignments at the top level or in a mutable element scan. Other consumers can still charge the full expression bound. These include array return expressions, indexed edits, pool call arguments and narrowing an unbounded count together with a helper result. To observe the saving, bind the result first in a metered context. Include the binding cost in the budget.
+
+The [indicator](Indicator.md) uses a guarded helper to decide when to send a command. The [replacement rule](Modularity.md#checking-a-replacement) lets different implementations take different paths under one upper bound.
 
 ## Array functions
 

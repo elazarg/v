@@ -25,7 +25,7 @@ private def mapProbe (f : Expr → Except String Expr) (probe : Expr × String) 
     Except String (Expr × String) := do
   return (← f probe.1, probe.2)
 
-private def ArrayStmt.mapExpressions (f : Expr → Except String Expr) :
+def ArrayStmt.mapExpressions (f : Expr → Except String Expr) :
     ArrayStmt → Except String ArrayStmt
   | .commit array fields => return .commit array (← fields.mapM f)
   | .guardEq word value result => return .guardEq word value (← result.mapM f)

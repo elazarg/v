@@ -1,4 +1,5 @@
 import V.ArrayExpr
+import V.WordTime
 
 namespace V.Borrow
 
@@ -45,32 +46,49 @@ structure BlockRules (ρ β : Type) (r : Bool) where
   branch : Condition ρ → β → β → β
   step : ArrayStmt → Except String (β → β)
 
-namespace BlockRules
+/-- Each interpretation supplies its own computation and pricing rules.
+    Reachability and fallthrough are identical for scans and pure words. -/
+structure ControlRules (β : Type) where
+  exit : Option Expr → Except String β
+  test : Expr → Except String (β → β → β)
+  immediate : String → Nat → Except String (β → β → β)
+  step : ArrayStmt → Except String (β → β)
+
+namespace ControlRules
 mutual
 
-def compile (rules : BlockRules ρ β r) (ending : Except String β) : List ArrayStmt → Except String β
+def compile (rules : ControlRules β) (ending : Except String β) : List ArrayStmt → Except String β
   | [] => ending
   | stmt :: rest => rules.statement rest.isEmpty (fun _ => rules.compile ending rest) stmt
 termination_by structural stmts => stmts
 
-private def statement (rules : BlockRules ρ β r) (last : Bool) (next : Unit → Except String β) :
+private def statement (rules : ControlRules β) (last : Bool) (next : Unit → Except String β) :
     ArrayStmt → Except String β
   | .ret v => do
     unless last do throw "return must end its block"
-    return rules.exit (← compileExit rules.resolve r v)
+    rules.exit v
   | .branch test yes no => do
     checkReachable yes no last
-    let test ← formula rules.resolve test
+    let choose ← rules.test test
     let join := next ()
-    return rules.branch test.condition (← rules.compile join yes) (← rules.compile join no)
+    return choose (← rules.compile join yes) (← rules.compile join no)
   | .guardEq word value result => do
-    let read ← rules.resolve word
-    let value ← wordLiteral value
-    let ret ← compileExit rules.resolve r result
-    return rules.branch (.eqLit read value) (rules.exit ret) (← next ())
+    let choose ← rules.immediate word value
+    return choose (← rules.exit result) (← next ())
   | stmt => do return (← rules.step stmt) (← next ())
 termination_by structural stmt => stmt
 
 end
-end BlockRules
+end ControlRules
+
+def BlockRules.compile (rules : BlockRules ρ β r) : Except String β → List ArrayStmt → Except String β :=
+  ControlRules.compile {
+    exit e := do return rules.exit (← compileExit rules.resolve r e)
+    test expr := do return rules.branch (← formula rules.resolve expr).condition
+    immediate word n := do return rules.branch (.eqLit (← rules.resolve word) (← wordLiteral n))
+    step := rules.step }
+
+def timedFormula {ρ : Type} (resolve : String → Except String (ρ → Word)) (expr : Expr) :
+    Except String (ρ → Timed Word expr.cost) :=
+  expr.timed fun e => return (← formula resolve e).read
 end V.Borrow

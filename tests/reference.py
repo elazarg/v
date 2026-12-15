@@ -30,12 +30,17 @@ def check(cli, folder):
 
     # The README adapter includes its imports and public surface. Check
     # the shorter excerpt in the reference against that same source.
-    surface, scalar, comparator, walk, amortized, helper = snippets('docs/Language.md')
+    surface, scalar, guarded, comparator, walk, amortized, helper = snippets('docs/Language.md')
     # The executable sorting-network example exercises this exact helper.
     require(comparator in (LIBRARY / 'network.vlib').read_text(), comparator)
     source.write_text(scalar)
     trace = invoke(cli, 'trace', source)
     require('drop result value=42' in trace and 'total host=0 free=0 work=9' in trace, trace)
+    source.write_text(guarded)
+    trace = invoke(cli, 'trace', source)
+    require('drop sample value=0' in trace and 'total host=0 free=2 work=6' in trace, trace)
+    source.write_text(guarded.replace('draw 8;', 'draw 7;'))
+    require('drop sample' in invoke(cli, 'check', source, accept=False), guarded)
     require(booking.startswith(surface), surface)
     submit, = snippets('examples/README.md')
     for name, body in (('booking', booking), ('ingest', 'use "ingest.vlib";\n' + submit)):

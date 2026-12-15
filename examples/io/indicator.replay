@@ -1,0 +1,23 @@
+wait
+read 1f
+read 1e
+wait
+write 1
+wait
+write 1
+read 2c
+read 65
+read 2d
+write 2
+read 1d
+write 2
+read ff
+write 2
+read 20
+read fe
+write 2
+read 1e
+write 2
+end
+wait
+write 2

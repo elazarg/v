@@ -119,6 +119,20 @@ def Code.bindWord {a b : Port} (read : Vector Word k → a.El → Word) (cap : O
     (body : Body (k+1) a b) : Body k a b :=
   bindRange read cap bound cost body zeroOperand (fun _ _ => Nat.zero_le _)
 
+/-- Reserve the full price before reading the owner and keep it reserved
+    throughout the continuation. Only settlement recovers the savings. -/
+def Code.bindTimed {a b : Port} (cost : Nat) (read : Vector Word k → a.El → Timed Word cost)
+    (body : Body (k+1) a b) : Body k a b :=
+  ⟨(body.flow.closeWord wordLimit).charge 0 cost, fun args x s gate => do
+    gate cost
+    let value := read args x
+    let ⟨r, h⟩ ← body.run (extend value.val args) x s (fun n => gate (cost + n))
+    let receipt := { r.charge 0 cost with
+      extra := cost - value.spent + r.extra
+      bounded := Nat.add_le_add (Nat.sub_le ..) r.bounded }
+    return ⟨receipt, (h.closeWord (lo := zeroOperand) (Nat.zero_le _)
+      (withinLimit value.val args)).charge 0 cost⟩⟩
+
 /-- The test tags the unchanged owner so ordinary branch composition
     can match each arm with its own fact about the operand. -/
 def Code.testZero (op : Operand k) : Code k A (A ⊕ A) :=

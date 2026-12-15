@@ -146,13 +146,19 @@ def each (body : Body k r) (rest : Tail k room r) (reverse : Bool) : Tail k room
     (rest.resume b h (body.scan b.data.toVector args reverse).val _
       (body.scan_cost b.data.toVector args rest.bound reverse)).val
 
-def assign (cost : Nat) (update : Vector Word k → Vector Word k) (rest : Tail k room r) :
-    Tail k room r where
+def assignTimed (update : Vector Word k → Timed (Vector Word k) cost)
+    (rest : Tail k room r) : Tail k room r where
   bound := .add (.lit cost) rest.bound
   depth := rest.depth
   run b args h :=
-    let out := rest.run b (update args) h
-    ⟨out.result, out.after, cost + out.work, Nat.add_le_add_left out.paid _, out.capacity, out.length, out.peak⟩
+    let step := update args
+    let out := rest.run b step.val h
+    ⟨out.result, out.after, step.spent + out.work, Nat.add_le_add step.paid out.paid,
+      out.capacity, out.length, out.peak⟩
+
+def assign (cost : Nat) (update : Vector Word k → Vector Word k) (rest : Tail k room r) :
+    Tail k room r :=
+  assignTimed (fun args => .full (update args) cost) rest
 
 def exportBound (p : Tail k room r) (c : Cost) (h : ∀ n, p.bound.eval n ≤ c.eval n) : Tail k room r where
   bound := c

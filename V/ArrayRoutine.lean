@@ -182,7 +182,8 @@ def Table.summaries (t : Table) : List String :=
     f.decl.contract.map fun _ => f.decl.name)
   let words := t.words.map fun (name, code) =>
     let params := String.intercalate ", " (code.params.map ("word " ++ ·))
-    s!"{name}({params}) returns word steps {code.cost} inline"
+    let bound := if code.variableCost then "at_most " else ""
+    s!"{name}({params}) returns word steps {bound}{code.cost} inline"
   (t.types.filter fun d => !ModuleName.isPrivate d.name).map typeSummary ++ words ++
     (t.functions.filter fun f => !ModuleName.isPrivate f.decl.name).map Function.summary ++
     (t.streams.filter fun f => !ModuleName.isPrivate f.decl.name).map StreamFn.summary ++

@@ -4,6 +4,7 @@ import V.LinearLoanElaboration
 import V.LinearDistribute
 import V.LinearReorder
 import V.LinearCount
+import V.WordTime
 
 namespace V.Linear
 open V.Linear.Code (Responsive Ready)
@@ -140,6 +141,19 @@ private def bindLocal (value : LocalWord k a) (cost : Nat) (body : Elaborated (k
   body.map (Code.bindRange value.read value.cap value.bound cost body.code
     value.floor value.lower) Ready.bindRange
 
+/-- A helper result has the whole word range. Compile the arguments
+    against the same count and ownership rules as other locals. -/
+private def timedLocal (f : Scope) (a : Port) (expr : Expr) :
+    Except String (Vector Word f.params.length → a.El → Timed Word expr.cost) := do
+  let run ← expr.timed (ρ := Vector Word f.params.length × a.El) fun e => do
+    let v ← LocalWord.compile f.params a e f.uninformative
+    return fun (xs, x) => v.read xs x
+  return fun xs x => run (xs, x)
+
+private def bindTimed (read : Vector Word k → a.El → Timed Word cost)
+    (body : Elaborated (k+1) a b) : Elaborated k a b :=
+  body.map (Code.bindTimed cost read body.code) Ready.bindTimed
+
 /-- Keep the single-tick instruction and its flow facts for operand
     tests. For a computed predicate, bind a temporary only inside the
     test. Its zero exit corresponds to the false arm. -/
@@ -155,6 +169,8 @@ private def condition (f : Scope) (a : Port) (expr : Expr) :
     | _ => (operand expr, false)
   if let some arg := value then
     return (testWord a (← Operand.compile f.params arg), onZero)
+  if expr.variableCost then
+    return (bindTimed (← timedLocal f a expr) (testWord a (.param ⟨0, by omega⟩)), false)
   let v ← LocalWord.compile f.params a expr f.uninformative
   return (bindLocal v expr.cost (testWord a (.param ⟨0, by omega⟩)), false)
 
@@ -239,6 +255,10 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Deriv
       | _ => throw "take requires a leading cell paired with an owner"
     | .word name expr =>
       checkLocalWord f.params name
+      if expr.variableCost then
+        let read ← timedLocal f a expr
+        let ⟨b, code⟩ ← compileBlock arrays ts fs (f.bind name true) a tail
+        return ⟨b, .last (bindTimed (fun xs x => (read xs x).add 1) (← code.finish))⟩
       let value ← LocalWord.compile f.params a expr f.uninformative
       let inner := f.bind name (f.uninformative value.cap)
       let ⟨b, code⟩ ← compileBlock arrays ts fs inner a tail

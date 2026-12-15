@@ -251,7 +251,7 @@ private def parseScanSource (tokens : List Token) : Except String (Bool × Strin
   return (false, first, rest)
 
 mutual
-  private partial def parseArrayFnBody (tokens : List Token) :
+  partial def parseArrayFnBody (tokens : List Token) :
       Except String (List ArrayStmt × List Token) :=
     parseBody "array function block" parseArrayStmt tokens
 

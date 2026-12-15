@@ -157,7 +157,7 @@ The comparison checks each whole library independently, then compares only the f
 
 **Word functions**
 
-The candidate takes the same number of words and its checked body price cannot exceed the reference body price. The inferred price applies even if the reference declared a looser ceiling. [`WordReplacement.call_le`](../V/Replacement.lean) proves the same inequality after adding the costs of any common argument list. A different answer can change a caller's branches. Recheck the linked caller and test the behavior separately. The [scan experiment](../experimental/generic/README.md) deliberately reverses the comparison while keeping its price.
+The candidate takes the same number of words and its checked body price cannot exceed the reference body price. The inferred price applies even if the reference declared a looser ceiling. [`WordReplacement.call_le`](../V/Replacement.lean) proves the same inequality after adding the costs of any common argument list. [`WordReplacement.spent_le`](../V/Replacement.lean) bounds the candidate’s actual path, including variable-cost arguments, by the original call price. A [guarded helper](Language.md#returning-early-from-a-word-function) can lose a saving on a particular input. A different answer can change a caller's branches. Recheck the linked caller and test the behavior separately. The [scan experiment](../experimental/generic/README.md) deliberately reverses the comparison while keeping its price.
 
 ```sh
 lake exe v check experimental/generic/descending.vlib --against experimental/generic/order.vlib precedes

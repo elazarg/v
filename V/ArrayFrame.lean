@@ -1,5 +1,5 @@
 import V.Local
-import V.ArrayExpr
+import V.ArrayControl
 import V.LinearBind
 
 namespace V.Borrow
@@ -9,8 +9,10 @@ namespace V.Borrow
 structure Init (k : Nat) where
   names : List String
   frame : Frame k names.length
+  timed : Vector Word k → Timed (Vector Word names.length) frame.cost
 
 private def Init.push (env : Init k) (name : String) (v : Formula (Vector Word env.names.length))
+    (timed : Vector Word env.names.length → Timed Word v.cost)
     (upper : Linear.Operand k)
     (ok : ∀ args, (v.read (env.frame.run args)).val ≤ (upper.read args).val) : Init k where
   names := env.names ++ [name]
@@ -26,12 +28,16 @@ private def Init.push (env : Init k) (name : String) (v : Formula (Vector Word e
       · rename_i hi
         simpa only [Vector.getElem_map] using env.frame.valid args ⟨i.val, hi⟩
       · exact ok args }
+  timed args :=
+    ((env.timed args).bind fun words =>
+      (timed words).map fun w => Vector.cast (by simp) (words.push w)).add 1
 
 private def Init.entry (names : List String) : Init names.length :=
-  ⟨names, ⟨0, id, Vector.ofFn Linear.Operand.param, fun args i => by simp [Linear.Operand.read]⟩⟩
+  ⟨names, ⟨0, id, Vector.ofFn Linear.Operand.param, fun args i => by simp [Linear.Operand.read]⟩, fun args => .full args 0⟩
 
 private structure Input (env : Init k) where
   value : Formula (Vector Word env.names.length)
+  timed : Vector Word env.names.length → Timed Word value.cost
   upper : Linear.Operand k
   valid : ∀ args, (value.read (env.frame.run args)).val ≤ (upper.read args).val
 
@@ -42,14 +48,14 @@ private def Init.input (env : Init k) (expr : Expr) :
   match expr with
   | .var x =>
     let i ← wordSlot env.names x
-    return ⟨⟨fun words => words[i.val], 1⟩, env.frame.bounds[i.val], fun args => by
+    return ⟨⟨fun words => words[i.val], 1⟩, fun words => .full words[i.val] 1, env.frame.bounds[i.val], fun args => by
       simpa only [Vector.getElem_map] using env.frame.valid args i⟩
   | .lit n =>
     let w ← wordLiteral n
-    return ⟨⟨fun _ => w, 1⟩, .lit w, fun _ => Nat.le_refl _⟩
+    return ⟨⟨fun _ => w, 1⟩, fun _ => .full w 1, .lit w, fun _ => Nat.le_refl _⟩
   | _ =>
-    let v ← formula (frameWord env.names) expr
-    return ⟨v, Linear.Code.wordLimit, fun args => Linear.Code.withinLimit _ args⟩
+    let run ← timedFormula (frameWord env.names) expr
+    return ⟨⟨fun args => (run args).val, expr.cost⟩, run, Linear.Code.wordLimit, fun args => Linear.Code.withinLimit _ args⟩
 
 def prepareWords (params : List String) (locals : List (String × Expr))
     (reserved : List String := []) : Except String (Init params.length) := do
@@ -59,7 +65,7 @@ def prepareWords (params : List String) (locals : List (String × Expr))
     if (reserved ++ params).contains root || env.names.contains name then
       throw s!"local '{name}' shadows an existing binding"
     let input ← env.input expr
-    env := env.push name input.value input.upper input.valid
+    env := env.push name input.value input.timed input.upper input.valid
   return env
 
 def prepareLocals (f : ArrayFn) : Except String (Init f.params.length) := do

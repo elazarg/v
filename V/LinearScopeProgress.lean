@@ -50,6 +50,21 @@ theorem bindWord {read : Vector Word k → a.El → Word} {cap : Operand k}
     (Code.bindWord read cap bound cost body).Ready (req.pass (prices cap)) :=
   bindRange h
 
+theorem bindTimed {cost : Nat} {read : Vector Word k → a.El → Timed Word cost}
+    {body : Body (k+1) a b} {req : Form (k+1)} (h : body.Ready req) :
+    (Code.bindTimed cost read body).Ready (req.pass (prices wordLimit)) := by
+  intro xs x s space
+  rw [Form.eval_pass] at space
+  obtain ⟨r, run⟩ := h (extend (read xs x).val xs) x s
+    (Nat.le_trans (req.monoWords _ (extend_le (withinLimit _ xs))) space)
+  apply Exists.intro
+  intro gate allow
+  simp only [Code.bindTimed]
+  rw [allow cost, run (fun n => gate (cost + n))]
+  · rfl
+  · exact fun n le => allow _ (Nat.add_le_add_left le _)
+  · exact Nat.le_add_right _ _
+
 theorem testZero (op : Operand k) :
     (Code.testZero (A := a.El) op).Ready (.const 0) := by
   intro xs x s _

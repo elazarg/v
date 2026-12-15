@@ -142,6 +142,13 @@ theorem WordReplacement.call_le {f g : WordCode} (h : WordReplacement f g)
     (Expr.invoke name args (some g)).cost ≤ (Expr.invoke name args (some f)).cost :=
   Nat.add_le_add_left h.price (Expr.argsCost args)
 
+/-- Even a more expensive realized path fits the original call price.
+    Argument evaluation may itself include early returns. -/
+theorem WordReplacement.spent_le {price : Nat} {f g : WordCode} (h : WordReplacement f g)
+    (args : Timed (Vector Word f.params.length) price) :
+    (args.bind fun xs => g.run (xs.cast h.arity.symm)).spent ≤ price + f.cost :=
+  Nat.le_trans (Timed.paid _) (Nat.add_le_add_left h.price _)
+
 def WordReplacement.check (f g : WordCode) : Except String (PLift (WordReplacement f g)) := do
   if arity : g.params.length = f.params.length then
     if price : g.cost ≤ f.cost then return ⟨⟨arity, price⟩⟩

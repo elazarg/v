@@ -34,12 +34,31 @@ def Cmp.test : Cmp → Nat → Nat → Bool
   | .gt => (· > ·)
   | .ge => (· ≥ ·)
 
-/-- Closed, fixed-price word computation. A caller supplies the argument
-    values once, independently of the number of parameter occurrences. -/
+/-- An evaluated value and the work spent under a static allowance. -/
+structure Timed (α : Type) (cost : Nat) where
+  val : α
+  spent : Nat
+  paid : spent ≤ cost
+
+def Timed.full (value : α) (cost : Nat) : Timed α cost :=
+  ⟨value, cost, Nat.le_refl _⟩
+
+def Timed.map (f : α → β) (x : Timed α n) : Timed β n :=
+  ⟨f x.val, x.spent, x.paid⟩
+
+def Timed.bind (x : Timed α m) (f : α → Timed β n) : Timed β (m + n) :=
+  let y := f x.val
+  ⟨y.val, x.spent + y.spent, Nat.add_le_add x.paid y.paid⟩
+
+/-- A caller evaluates arguments once before entering the closed word body. -/
 structure WordCode where
   params : List String
   cost : Nat
-  read : Vector Word params.length → Word
+  run : Vector Word params.length → Timed Word cost
+  variableCost : Bool := false
+
+def WordCode.read (code : WordCode) (args : Vector Word code.params.length) : Word :=
+  (code.run args).val
 
 instance : Repr WordCode where
   reprPrec c _ := s!"word function ({c.params.length} arguments, {c.cost} steps)"
@@ -68,15 +87,6 @@ def Expr.argsCost : List Expr → Nat
   | [] => 0
   | arg :: args => arg.cost + Expr.argsCost args
 end
-
-structure WordFn where
-  name : String
-  params : List String
-  budget : Option Nat
-  body : Expr
-  locals : List (String × Expr) := []
-  source : SourceLocation := {}
-  deriving Repr, Inhabited
 
 inductive IndexExpr where
   | lit (n : Nat)
@@ -147,6 +157,15 @@ inductive ArrayStmt where
   | ascend (cursor array : String) (body : DescentStmt)
   | prefixes (cursor array : String) (body : List IndexStmt) (fn : String)
   | atIndex (cursor array : String) (offset : Expr) (hit miss : CheckedBlock)
+  deriving Repr, Inhabited
+
+structure WordFn where
+  name : String
+  params : List String
+  budget : Option Nat
+  body : List ArrayStmt
+  locals : List (String × Expr) := []
+  source : SourceLocation := {}
   deriving Repr, Inhabited
 
 structure StreamContract where

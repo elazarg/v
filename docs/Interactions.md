@@ -37,6 +37,7 @@ For example, `let (a, b) = call exchange(a, b);` can reuse both names because tr
 
 | Boundary | What the caller supplies | What it gets back |
 | --- | --- | --- |
+| [Word helper](Language.md#returning-early-from-a-word-function) | Word arguments evaluated once and the inferred upper price | One word. Metered callers recover savings after settlement. Neither the answer nor a particular saving is guaranteed across replacement. |
 | Pool to array `fn` | One exclusive array, optional shared readers, words by value | The loans end. Success may carry a word. Refusal preserves the destination and has no result word. |
 | Array helper to array helper | The current destination and evaluated word arguments | Fixed helpers can run after edits. Propagating a possible refusal requires an unchanged destination on that exit. |
 | `own fn` to array helper via `borrow` | The required array or product of owners | A fixed loan returns its array and can bind a word. A growing helper returns `loan(array)` or delivers its word in the success arm of `then word`. A preallocated one-reader stream can return `loan(array, array)` or deliver its word the same way. Report loans distinguish `ok` from `short`. |
