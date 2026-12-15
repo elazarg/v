@@ -259,13 +259,27 @@ theorem nested_rejoin (limit : Limit) (body rest : Path bounded k m Cost) (s : S
   ⟨rfl, rfl⟩
 
 end Path
+
+/-- The proof attached to a scan may use a different price from the
+    uniform visit bound. Both execute the same bounded traversal. -/
+structure Scan (k : Nat) where
+  cost : Cost
+  run : {n : Nat} → Scope bounded [] n → State k n → State k n × Nat
+  paid : ∀ {n} (ctx : Scope bounded [] n) (s : State k n),
+    (run ctx s).2 ≤ cost.eval (extent n ctx.base)
+
+def Scan.uniform (limit : Limit) (path : Path bounded k [] Cost) : Scan k where
+  cost := path.scanCost limit
+  run ctx := path.scan ctx limit
+  paid ctx := path.scan_paid ctx limit
+
 end V.Borrow.Indexed
 
 namespace V.Borrow
 
-def Tail.bounded {k : Nat} {room r : Bool} (limit : Indexed.Limit)
-    (body : Indexed.Path Indexed.bounded k [] Cost) (rest : Tail k room r) : Tail k room r :=
-  Tail.withIndices (body.scanCost limit)
-    (body.scan ⟨[], fun i => Fin.elim0 i⟩ limit) (body.scan_paid ⟨[], fun i => Fin.elim0 i⟩ limit) rest
+def Tail.bounded {k : Nat} {room r : Bool} (scan : Indexed.Scan k)
+    (rest : Tail k room r) : Tail k room r :=
+  Tail.withIndices scan.cost (scan.run ⟨[], fun i => Fin.elim0 i⟩)
+    (scan.paid ⟨[], fun i => Fin.elim0 i⟩) rest
 
 end V.Borrow

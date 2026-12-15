@@ -141,8 +141,8 @@ private def compileStatement (rule : LoopRule) (fs : Table) (f : ArrayFn) (room 
     let callee ← fixedHelper fs name false
     return .prefixes edit callee fs.dispatch (← next room)
   | .bounded limit body => do
-    let (visits, path) ← compileRepeat f limit body
-    return .bounded visits path (← next room)
+    let scan ← compileRepeat f limit body
+    return .bounded scan (← next room)
   | .ascend cursor array body => do
     checkArray f array
     let walk ← compileWalk .up f cursor body
