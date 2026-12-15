@@ -312,6 +312,14 @@ All 112 layouts per provider gave identical execution traces for the two inline 
 
 The repository's [paired booking library](../examples/library/paired-booking.vlib) also closes the exposed pair behind `Bundle`. Its [client](../examples/library/paired-booking.v) includes the wrapping and opening operations, so its prices differ from the table. [Provider tests](../tests/paired_booking.py) cover the same grid of widths zero through three and pool sizes two through eight. [Checkpoint tests](../tests/checkpoints.py) compare traces with and without annotations, check the funding threshold and reject missing or misplaced guarantees. A bundle prevents clients from mixing its components while sealed. Proving the provenance of arbitrary exposed pairs remains open.
 
+## Milestone 39 results
+
+[Word expressions](Language.md) now supply array and pool pushes, including nested word calls. Immediate equality guards have a consistent price in either operand order. A closed pool reports the [frame depth it needs to enter](Resources.md#metering-across-contexts), including branches that a particular run skips.
+
+The [replacement proof](Modularity.md#how-far-the-proofs-reach) now connects the executable provider comparison to the settlement of a resolved client binding. The next step is to derive those client lookups from linking the same source against each provider. For arrays the proof compares observable results at equal free space, including refusal. One linked optimization saves three steps on success and one on refusal. A general optimization pass still needs a proof that it selects only transformations satisfying that relation.
+
+The [descriptor exercise](../trials/13-cross-model/development/README.md) exposed a useful target for annotations. Account for a bounded number of expensive visits without splitting one efficient iteration into two. The test should keep the faster loop intact, meet its published bound, and reject a false limit on expensive visits.
+
 ## Generalization
 
 Keep the built-in walk as an exercised benchmark. The library version still needs more work and a second frame and cannot recover from a failed opening allocation. The report loan and direct prefix update share a cursor writer while charging for different numbers of inputs and different scan obligations. The [readiness](../experimental/continuations/README.md) and [economy](../experimental/economy/README.md) studies stay outside the compiler. A claim about an owner's existing spare capacity survives changes to other live allocations. A claim about all requests that fit right now does not.

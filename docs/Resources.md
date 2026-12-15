@@ -57,13 +57,13 @@ In an array body, `push a next(x);` consumes an already reserved slot. It pays t
 
 ## A queue that owns future work
 
-The [two-stack FIFO](../V/Queue.lean) represents its contents by `front ++ reverse(back)`. Its potential is twice the size of the back stack. Every push pays three credits, spends one and stores two. Every successful pop pays one new credit. The proof for a pop establishes
+The [two-stack FIFO](../V/Queue.lean) represents its contents by `front ++ reverse(back)`. Its potential is twice the size of the back stack. After evaluating its operand, a push pays three credits, spends one and stores two. Every successful pop pays one new credit. The proof for a pop establishes
 
 ```text
 1 + potential before = actual pop work + potential after
 ```
 
-When the front is empty, transferring k values consumes the 2k credits they carry. After two pushes in [the queue example](../examples/pool.v), the first pop spends five steps with just one step drawn from the free balance. The queue supplies the other four. Moving a queue preserves its potential. Dropping a nonempty queue requires one step per live cell up front and then releases all unused potential. This choice makes cleanup funding an explicit obligation.
+When the front is empty, transferring k values consumes the 2k credits they carry. After two pushes in [the queue example](../examples/pool.v), the first pop spends five steps with just one step drawn from the free balance. The queue supplies the other four. Moving a queue preserves its potential. Dropping a nonempty queue requires one step per live cell up front and then releases all unused potential. For example, creating a queue, pushing two literals and dropping it requires ten credits at entry. Six are spent. The four held credits return only after the three-step drop has been funded.
 
 ## Dynamic arrays and large integers
 
