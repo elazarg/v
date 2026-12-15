@@ -1,0 +1,46 @@
+export Slot, Offer, inquire, acceptSlot, releaseSlot;
+
+linear Slot { Held(pending); measure width = reserved; }
+exits Offer { Present(array); Open(Slot); Full(array); }
+
+fn containsId(mut array roster, word id) returns word steps infer {
+  for entry in roster {
+    if entry == id { return 1; }
+  }
+  return 0;
+}
+
+own fn inquire(array, word id) returns Offer
+prove {
+  progress with 0 free_cells;
+  grant <= 16*capacity + 32, extra_cells <= 2*capacity + 1, frames <= 2;
+  on Open measure width >= 1;
+} {
+  borrow containsId(id) into present;
+  if present {
+    wrap Offer.Present;
+  } else {
+    reserve 1;
+    match {
+      ready { wrap Slot.Held; wrap Offer.Open; }
+      refused { wrap Offer.Full; }
+    }
+  }
+}
+
+own fn acceptSlot(Slot, word id) returns array
+prove {
+  progress with 0 free_cells;
+  grant <= 6, extra_cells <= 0, frames <= 1;
+} {
+  match { Held { fill id; } }
+}
+
+own fn releaseSlot(Slot) returns array
+prove {
+  progress with 0 free_cells;
+  grant <= 6, extra_cells <= 0, frames <= 1;
+  spare >= input.width;
+} {
+  match { Held { cancel; } }
+}
