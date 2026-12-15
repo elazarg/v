@@ -123,6 +123,11 @@ structure Code (k : Nat) (A B : Type) [Footprint A] [Footprint B] [Tagged A] [Ta
   run : (args : Vector Word k) → (a : A) → (space : Nat) → (Nat → Except String Unit) →
     Except String {r : Receipt a B space // flow.Covers args r}
 
+/-- A visit or removal bounded both by a word and by the allocation
+    has two valid symbolic prices. Only the selected proof changes. -/
+inductive Code.ExtentBound where
+  | width | capacity
+
 /-- Only a continuation with a mandatory request needs growth headroom.
     Its capacity argument must also cover the possible larger owner. -/
 def Form.thenSpace (first : Form k) (getGrowth : Unit → Form k) (next : Form k) : Form k :=

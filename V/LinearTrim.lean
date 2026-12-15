@@ -94,15 +94,10 @@ private theorem trimMark_rel {n : Operand k} {xs : Vector Word k} {b out : Buffe
     | spare h => exact ⟨.spare (by omega), Nat.zero_le _⟩
   · exact ⟨.spare (by omega), Nat.zero_le _⟩
 
-/-- On success every pop consumes an initialized word. Both prices
-    hold for every width, even when the caller knows nothing about it. -/
-inductive TrimBound where
-  | width | capacity
-
 /-- For positive front trims, moving each survivor and popping the tail
     costs twice the length minus the count, plus two. Use capacity as an
     upper bound and subtract literal counts down to a zero constant. -/
-private def trimCost (n : Operand k) (side : TrimEnd) (bound : TrimBound) : Time k :=
+private def trimCost (n : Operand k) (side : TrimEnd) (bound : ExtentBound) : Time k :=
   match side with
   | .back =>
     let pops := match bound with
@@ -113,7 +108,7 @@ private def trimCost (n : Operand k) (side : TrimEnd) (bound : TrimBound) : Time
     | .lit x => if x.val = 0 then .const 2 else .poly (2 - x.val) 2 0
     | .param _ => .poly 2 2 0
 
-private theorem trimCost_bound (n : Operand k) (side : TrimEnd) (bound : TrimBound)
+private theorem trimCost_bound (n : Operand k) (side : TrimEnd) (bound : ExtentBound)
     (xs : Vector Word k) (b : Buffer) (fit : (n.read xs).val ≤ b.data.size) :
     side.price b.data.size (n.read xs).val ≤ (trimCost n side bound).eval (cells b - 1) xs := by
   change _ ≤ (trimCost n side bound).eval (1 + b.capacity - 1) xs
@@ -126,7 +121,7 @@ private theorem trimCost_bound (n : Operand k) (side : TrimEnd) (bound : TrimBou
     by_cases zero : (n.read xs).val = 0 <;> cases n <;>
       simp [trimCost, TrimEnd.price, Operand.read] at zero fit ⊢ <;> simp [zero] <;> omega
 
-private def trimFlow (n : Operand k) (side : TrimEnd) (bound : TrimBound) : Flow k :=
+private def trimFlow (n : Operand k) (side : TrimEnd) (bound : ExtentBound) : Flow k :=
   let cost := trimCost n side bound
   let ok : Effect k := { grant := .single cost, debit := cost }
   let short : Effect k := {
@@ -136,7 +131,7 @@ private def trimFlow (n : Operand k) (side : TrimEnd) (bound : TrimBound) : Flow
 
 /-- Check the initialized length and charge before any store or pop.
     Both ends leave the allocation available for reuse. -/
-def trim (n : Operand k) (side : TrimEnd := .back) (bound : TrimBound := .width) :
+def trim (n : Operand k) (side : TrimEnd := .back) (bound : ExtentBound := .width) :
     Body k .array patchResult :=
   show Code k Buffer patchResult.El from
     ⟨trimFlow n side bound, fun xs b space gate =>
@@ -161,7 +156,7 @@ def trim (n : Operand k) (side : TrimEnd := .back) (bound : TrimBound := .width)
           by simp [Effect.Covers]; exact Nat.le_refl _,
           by simp [Facts.Holds]; exact ⟨Nat.lt_of_le_of_lt (Nat.zero_le _) (Nat.lt_of_not_le fit), rfl⟩⟩⟩
 
-variable (n : Operand k) (side : TrimEnd) (bound : TrimBound) (xs : Vector Word k) (b : Buffer) (space : Nat)
+variable (n : Operand k) (side : TrimEnd) (bound : ExtentBound) (xs : Vector Word k) (b : Buffer) (space : Nat)
   (gate : Nat → Except String Unit)
 
 theorem trim_denied {msg : String}

@@ -16,20 +16,21 @@ private def loanOperands (params : List String) (name : String) (args : List Own
 private def priceLoan (k : Nat) (name : String) (c : Cost) :=
   (loanPrice k c).mapError fun msg => s!"borrowing '{name}': {msg}"
 
-/-- Symbolic flow carries a single debit expression. Prefer the estimate
-    with less dependence on the array length. Concrete gates can use both. -/
-private def priceFixed (name : String) (p : Borrow.Tail j false r) (args : Vector (Operand k) j) :
+/-- Symbolic flow carries a single debit expression. A linked capacity
+    retry can use the length ceiling even when a private limit loses all
+    precision at scope exit. The concrete gate retains both prices. -/
+private def priceFixed (bound : Code.ExtentBound) (name : String) (p : Borrow.Tail j false r) (args : Vector (Operand k) j) :
     Except String {cost : Time k // ∀ n xs, p.quote n (args.map (Operand.read xs)) ≤ cost.eval n xs} := do
   let ⟨general, paid⟩ ← priceLoan k name p.bound
-  match h : p.wordBound with
-  | none => pure ()
-  | some candidate =>
+  match bound, h : p.wordBound with
+  | .width, some candidate =>
     let other := candidate.val.pass args
     if other.linear.cap < general.linear.cap then
       return ⟨other, fun n xs => by
         simp only [other, Time.eval_pass, Borrow.Tail.quote]
         rw [h]
         exact Nat.min_le_right _ _⟩
+  | _, _ => pure ()
   return ⟨general, fun n xs => Nat.le_trans (p.quote_le n _) (paid n xs)⟩
 
 /-- Binding and discarding share the stream eligibility checks, the entry
@@ -63,7 +64,7 @@ private def fixedStream {g : Borrow.StreamFn} (c : Code.FixedStream.Checked g)
 /-- Array bodies are linked first. This one-way dependency lets a loan
     call a local helper without allowing a callback into an owned context. -/
 def loan (arrays : Borrow.Table) (a : Port) (params : List String) (name : String)
-    (args : List OwnArg) : Except String (Result params.length a) := do
+    (args : List OwnArg) (bound : Code.ExtentBound) : Except String (Result params.length a) := do
   let operands := loanOperands params name args
   let priceFor := priceLoan params.length name
   if let some g := arrays.functions.find? (·.decl.name == name) then
@@ -71,7 +72,7 @@ def loan (arrays : Borrow.Table) (a : Port) (params : List String) (name : Strin
     let words ← operands g.decl.params.length
     match g.impl with
     | .fixed p =>
-      let ⟨price, sound⟩ ← priceFixed name p words
+      let ⟨price, sound⟩ ← priceFixed bound name p words
       return ⟨.array, eq.symm ▸ .proved (Responsive.borrowFixed p words price sound)⟩
     | .growing p =>
       let ⟨price, sound⟩ ← priceFor p.bound
@@ -115,7 +116,7 @@ private def bindDelivery {k : Nat} (a input : Port) (path : List Bool) (name : S
   else throw s!"'{name}' may grow, use 'then word' with an 'else' block to handle refusal"
 
 def wordLoan (arrays : Borrow.Table) (a : Port) (params : List String)
-    (path : List Bool) (name : String) (args : List OwnArg) (hasElse : Bool) :
+    (path : List Bool) (name : String) (args : List OwnArg) (hasElse : Bool) (bound : Code.ExtentBound) :
     Except String (WordContinuation params.length a hasElse) := do
   let some g := arrays.functions.find? (·.decl.name == name) | do
     let some stream := arrays.streams.find? (·.decl.name == name)
@@ -135,7 +136,7 @@ def wordLoan (arrays : Borrow.Table) (a : Port) (params : List String)
   let words ← loanOperands params name args g.decl.params.length
   match helper with
   | .fixed p =>
-    let ⟨price, sound⟩ ← priceFixed name p words
+    let ⟨price, sound⟩ ← priceFixed bound name p words
     let ⟨_, ready⟩ ← Code.deliverFixed path a p words price sound
     return fun _ yes _ => ⟨_, _, (Ready.ofResponsive ready).seq yes.ready.receive⟩
   | .growing p =>

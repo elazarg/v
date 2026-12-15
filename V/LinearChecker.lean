@@ -108,7 +108,7 @@ private structure Derivations where
   byCapacity : Thunk Function
 
 private def Derivations.select (d : Derivations) (mode : CallMode)
-    (bound : Code.TrimBound) : Function :=
+    (bound : Code.ExtentBound) : Function :=
   match mode, bound with
   | .linked, .capacity => d.byCapacity.get
   | _, _ => d.primary
@@ -119,14 +119,14 @@ private structure Scope where
   origin : String
   params : List String
   fullRange : Fin params.length → Bool
-  trimBound : Code.TrimBound
+  extentBound : Code.ExtentBound
 
 private def Scope.uninformative (f : Scope) : Operand f.params.length → Bool
   | .lit w => w.val == radix - 1
   | .param i => f.fullRange i
 
 private def Scope.bind (f : Scope) (name : String) (wide : Bool) : Scope :=
-  ⟨f.origin, name :: f.params, Fin.cases wide f.fullRange, f.trimBound⟩
+  ⟨f.origin, name :: f.params, Fin.cases wide f.fullRange, f.extentBound⟩
 
 /-- A word test sends the same owner down either path. This internal
     sum is consumed immediately by the ordinary branch combinator. -/
@@ -297,7 +297,7 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Deriv
       finish ⟨reservation, eq.symm ▸ .proved (Responsive.reserve (← Operand.compile f.params n))⟩
     | .trim n side => do
       let ⟨eq⟩ ← expect a .array
-      finish ⟨patchResult, eq.symm ▸ .proved (Responsive.trim (← Operand.compile f.params n) side f.trimBound)⟩
+      finish ⟨patchResult, eq.symm ▸ .proved (Responsive.trim (← Operand.compile f.params n) side f.extentBound)⟩
     | .fill x => do
       let ⟨eq⟩ ← expect a .pending
       finish ⟨.array, eq.symm ▸ .proved (Responsive.fill (← Operand.compile f.params x))⟩
@@ -313,15 +313,15 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Deriv
     | .reorder source target => do
       let ⟨out, code⟩ ← Code.reorder f.params.length a source target
       finish ⟨out, (Elaborated.ofTotal code).charge 0⟩
-    | .borrow name args => Elaborated.loan arrays a f.params name args >>= finish
+    | .borrow name args => Elaborated.loan arrays a f.params name args f.extentBound >>= finish
     | .borrowInto path name args dest => do
       checkLocalWord f.params dest
-      let bindLoan ← Elaborated.wordLoan arrays a f.params path name args false
+      let bindLoan ← Elaborated.wordLoan arrays a f.params path name args false f.extentBound
       let ⟨b, code⟩ ← compileBlock arrays ts fs (f.bind dest true) a tail
       return ⟨b, .last (bindLoan b (← code.finish) ())⟩
     | .borrowThen path name args dest yes no => do
       checkLocalWord f.params dest
-      let bindLoan ← Elaborated.wordLoan arrays a f.params path name args true
+      let bindLoan ← Elaborated.wordLoan arrays a f.params path name args true f.extentBound
       let ⟨b, accepted⟩ ← compileBlock arrays ts fs (f.bind dest true) a yes
       let ⟨c, refused⟩ ← compileBlock arrays ts fs f a no
       let ⟨eq⟩ ← expect c b
@@ -329,7 +329,7 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Deriv
     | .call mode name args => do
       let some d := fs.find? (·.primary.decl.name == name)
         | throw s!"unknown ownership function '{name}'"
-      let g := d.select mode f.trimBound
+      let g := d.select mode f.extentBound
       let ⟨eq⟩ ← expect a g.input
       let getters ← arguments name g.decl.params.length (← args.mapM (Operand.compile f.params))
       let code : Elaborated f.params.length g.input g.output ← match mode with
@@ -369,7 +369,7 @@ decreasing_by
     omega
 
 private def elaborate (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Derivations)
-    (f : OwnFn) (bound : Code.TrimBound) : Except String Function := do
+    (f : OwnFn) (bound : Code.ExtentBound) : Except String Function := do
   unless f.params.Nodup do throw "duplicate word parameter"
   let a ← ts.resolveShape f.input
   let b ← ts.resolveShape f.output
@@ -394,7 +394,7 @@ private def elaborate (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Derivati
     time budget, try capacity throughout its linked dependencies. Each
     alternative is checked against the helper's own promises and shared
     across callers. Keep the first diagnostic if neither proof works. -/
-private def choose (f : OwnFn) (build : Code.TrimBound → Except String Function) :
+private def choose (f : OwnFn) (build : Code.ExtentBound → Except String Function) :
     Except String Derivations := do
   match build .width with
   | .ok impl =>

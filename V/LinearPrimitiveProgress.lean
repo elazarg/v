@@ -78,7 +78,7 @@ theorem patch (values : List (Operand k)) : (Code.patch values).Responsive := by
     simp only [Code.patch, fit, ↓reduceDIte, allow _ (Nat.le_of_eq need.symm)]
     rfl
 
-theorem trim (n : Operand k) (side : TrimEnd) (bound : TrimBound) :
+theorem trim (n : Operand k) (side : TrimEnd) (bound : ExtentBound) :
     (Code.trim n side bound).Responsive := by
   intro xs b s
   by_cases fit : (n.read xs).val ≤ b.data.size

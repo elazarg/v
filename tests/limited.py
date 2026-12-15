@@ -173,6 +173,50 @@ fn relay(mut array buf, word count) steps infer {
         require('grant: cannot prove' in error, error)
 
 
+def check_private_limit(cli, folder):
+    # The first element is private and may be any word. The array length
+    # still bounds the work of the subsequent scan.
+    helper = folder / 'private.vlib'
+    client = folder / 'private.v'
+    for signature, result, binding, base in [
+        ('', '', '', 11), ('returns word', 'return width;', ' into result', 14),
+    ]:
+        source = f"""
+fn amount(mut array b) returns word steps infer {{
+  for item in b {{ return item; }}
+  return 0;
+}}
+fn stamp(mut array b, word width) {signature} steps infer {{
+  for item in b limit width {{ set item = 7; }}
+  {result}
+}}
+own fn mark(array) returns array
+prove {{ grant <= 3*capacity + {base}, extra_cells <= 0, frames <= 2; }} {{
+  borrow amount() into count;
+  borrow stamp(count){binding};
+}}
+"""
+        helper.write_text(source)
+        checked = invoke(cli, 'check', helper)
+        require(f'grant at_most 3*capacity + {base} ' in checked, checked)
+        for count, expected in [(0, [0, 4]), (1, [7, 4]), (4294967295, [7, 7])]:
+            client.write_text(f"""pool steps 50 cells 5 slots 0 frames 2 {{
+  use "private.vlib";
+  draw 50;
+  array b;
+  push b {count};
+  push b 4;
+  let b = call mark(b);
+  drop b;
+}}
+""")
+            dropped, _ = trace_event(invoke(cli, 'trace', client).splitlines(), 'drop b ')
+            require(array_words(dropped) == expected, dropped)
+        helper.write_text(source.replace(f'capacity + {base}', f'capacity + {base-1}'))
+        error = invoke(cli, 'check', helper, accept=False)
+        require('grant: cannot prove' in error, error)
+
+
 def check_example(cli):
     library = LIBRARY / 'window.vlib'
     lines = invoke(cli, 'check', library).splitlines()
@@ -219,6 +263,7 @@ def main():
         check_quotes(cli, library)
         check_rejections(cli, folder)
         check_composition(cli, folder)
+        check_private_limit(cli, folder)
     check_example(cli)
     print('Limited scan checks passed.')
 
