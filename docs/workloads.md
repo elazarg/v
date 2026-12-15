@@ -10,6 +10,16 @@ Use `play` with a terminal source file. Enter one command per line, followed by 
 
 Run `check` to see the static event bounds. Add `--meter` to `play` to see the steps and frames used by each event alongside its configured caps.
 
+## Working with several buffers
+
+```sh
+lake exe v trace-index examples/library/gather.v
+lake exe v funding examples/library/matrix.v
+lake exe v trace examples/library/split-runs.v
+```
+
+[Gather](../examples/library/gather.vlib) fetches four offsets. One offset misses the table, so it writes three words. [Matrix multiplication](../examples/library/matrix.vlib) computes `[19, 22, 43, 50]` from two row-major squares. [Split runs](../examples/library/split-runs.vlib) partitions two arrays using successive loans. Check the two final multisets. Their internal order is unspecified.
+
 ## Conditional edits and nested visits
 
 ```sh

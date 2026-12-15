@@ -263,6 +263,14 @@ A two-input cursor can end with `commit report(count, points);` instead of a ret
 
 On success, the cursor scans once. Each field costs its expression plus one store. The expressions read the final local frame. [Cursor.writeFields_spec](../V/Cursor.lean) proves that the updated range consists of the evaluated fields, with length, capacity and the remaining words preserved. There is no growth, temporary array or intermediate result visible to the caller. Atomicity here concerns a single exclusive loan. The model has no concurrent observer. The [length quote](../V/Reservation.lean) uses the same test as execution.
 
+### Fixed edits with readers
+
+The [checked path](../V/IndexPath.lean) records a destination or reader slot with each address. The corresponding initialized length bounds the position. A reader load costs two steps, the same as a load through a checked destination position. The interpreter threads a fixed-length destination vector and a word frame through the edit. The readers stay outside this mutable state.
+
+For a loan with lengths `d, r₁, …, rₖ`, the public size is their sum. Every loop limit can safely use this size in its bound because each actual length is at most the sum. Execution uses the length named in each limit. The [fixed effect](../V/IndexedInputs.lean) certifies successful completion, fixed destination length and capacity, and zero scratch on every input. A missing position takes the ordinary miss arm.
+
+[Matrix multiplication](../examples/library/matrix.vlib) checks at `31*n*n + 44*n + 16`. On three four-word buffers the entry grant is 5,008 body steps. The loop makes four outer visits and stops each dot product after two terms. It spends 460 body steps, returning 4,548. The full pool needs 5,042 credits available initially and spends 497 including setup, dispatch and drops. Run `v funding examples/library/matrix.v` to see the limiting transfer.
+
 ### Variable-length output
 
 A stream signature takes one exclusive destination, one or more shared input arrays and optional word arguments. A pool call names the destination first. [The transfer](../V/Transfer.lean) removes that owner before looking up readers in the remaining store. Two input positions may name the same live array. The destination cannot be an input. The size `n` includes the entry destination length and each input position, including repeated names.

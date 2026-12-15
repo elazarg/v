@@ -143,7 +143,7 @@ The allowance accepts the same nonnegative affine expressions as `extra_cells`, 
 
 ## Checking a replacement
 
-Keep a reference library and its dependencies fixed. Choose the word functions, owning functions and capped stream aliases the client will use. Before compiling any client, compare a candidate with the reference.
+Keep a reference library and its dependencies fixed. Choose the word functions, fixed edits, owning functions and capped stream aliases the client will use. Before compiling any client, compare a candidate with the reference.
 
 ```sh
 lake exe v check examples/library/sample-log-buffered.vlib --against examples/library/sample-log.vlib appendSamples
@@ -160,6 +160,12 @@ The candidate takes the same number of words and its checked body price cannot e
 ```sh
 lake exe v check experimental/generic/descending.vlib --against experimental/generic/order.vlib precedes
 ```
+
+**Fixed edits**
+
+The reference and candidate must agree on the number of readers and word arguments and whether they return a word. Both must preserve destination length and capacity and finish without refusal or scratch. The [comparison](../V/FixedReplacement.lean) checks that neither the frame bound nor the work bound increases at any size. A reference that also exposes a word-dependent price needs a uniform `steps at_most` declaration for this check. Ordinary growing helpers still need an owning contract or capped alias for comparison.
+
+The same resource check can accept a gather routine that returns zero on every call. Test the meaning of the result separately. A caller can take different branches or use a different grant after relinking. [Tests](../tests/replacement.py) cover cheaper replacements, changed results, a lost fixed guarantee and increased prices.
 
 **Owning functions**
 

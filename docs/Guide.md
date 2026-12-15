@@ -509,7 +509,7 @@ Declare array functions in a library or inside the pool before its operations. A
 | `call f(buf, expr);` | Reborrow the array outside of a loop. Pay for argument expressions, one invocation step and the work of the child. The checker uses its exported bound. |
 | `call f(buf, expr) into w;` | Bind the returned word to an existing local or parameter for one extra step. Evaluate arguments before overwriting the destination. |
 | `mac digit factor carry;` | Pay 1 to compute `digit * factor + carry`. Write the low word to the current element and the high word to the carry parameter. Use distinct factor and carry parameters. |
-| `if value > limit { set value = limit; }` | In a single-array function or element scan, pay for the condition, one branch and the chosen arm. An optional `else` supplies the zero case. A computed early return can precede a reservation. |
+| `if value > limit { set value = limit; }` | In a single-array function, fixed edit with readers or element scan, pay for the condition, one branch and the chosen arm. An optional `else` supplies the zero case. A computed early return can precede a reservation. |
 | `if carry == 0 { return; }` | Pay 1 to test a word against a literal. On equality pay 1 more and return from the function. |
 | `push a carry;` | Pay 1 and consume the reserved slot. The fixed-length continuation sees the new length. |
 | `return call f(buf, expr);` | Forward a word or refusal. Pay for argument expressions, one invocation, one return and the child body. |
@@ -744,7 +744,7 @@ lake exe v trace-index examples/library/segmented-delta.v
 lake exe v funding examples/library/shortlist.v
 ```
 
-`trace-index` adds diagnostic events on standard error for pool calls to owned functions and for evaluated indexed loads, stores and swap operands. Ordinary pool receipts stay on standard output. It covers the checked index operations only. Other array instructions such as scans and built-in walks have no index events.
+`trace-index` adds diagnostic events on standard error for pool calls to owned functions and for evaluated indexed loads, stores and swap operands. Ordinary pool receipts stay on standard output. A reader load includes its formal name, as in `load offsets 0`. Destination accesses retain the short form, as in `store 0`. It covers the checked index operations only. Other array instructions such as scans and built-in walks have no index events.
 
 [Funding](Funding.md) reports the minimum opening draw for an admitted pool with subsequent draws and releases fixed. It identifies the first transfer that would fail one credit below that minimum. A call can require more credit at entry than it eventually spends.
 
@@ -796,6 +796,8 @@ prove { grant <= 5*capacity + 17, extra_cells <= 0, frames <= 2; } {
 ```
 
 The [first repair](../examples/library/checksum-repair.out) takes 32 steps. The same call on the corrected packet takes 23. Binding the result costs one step. The immutable word lasts until the end of the current block. The [signal review](../examples/library/signal-review.vlib) uses such a word to choose a private tag that survives until delivery or cancellation.
+
+For a [fixed edit with readers](Language.md#fixed-edits-with-readers), lend a product with the destination first. For instance, `borrow gather() into written;` expects `(array, (array, array))` and returns that product with the same capacities. The two readers keep every word. [Split runs](../examples/library/split-runs.vlib) uses `reorder` between loans to change which of two owners is writable.
 
 If the helper can grow the array, `borrow` returns a [fallible loan](Ownership.md#growing-array-loans). Match `ok` or `full` to recover the array, or pass the loan to another function. The [ingestion client](../examples/library/ingest.v) keeps a packet pending on refusal, frees a decode buffer and retries. [Compare the four call paths](Interactions.md#following-a-refusal-across-calls).
 
