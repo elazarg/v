@@ -138,6 +138,50 @@ private def condition (f : Scope) (a : Port) (expr : Expr) :
   let v ← LocalWord.compile f.params a expr f.uninformative
   return (bindLocal v expr.cost (testWord a (.param ⟨0, by omega⟩)), false)
 
+private def publicExit (ts : TypeEnv) (out : Port) (tag : String) : Except String (List Bool) := do
+  unless ts.publicExits out do throw s!"'{out.name}.{tag}' is not a public exit"
+  let some (_, bs) := out.alternatives.find? (·.1 == tag)
+    | throw s!"unknown exit '{out.name}.{tag}'"
+  return bs
+
+private def checkCondition (ts : TypeEnv) (out : Port) (names : List String)
+    (flow : Flow names.length) (claim : ExitClaim) : Except String (ExitFact flow) := do
+  let bs ← publicExit ts out claim.exitTag
+  let value ← Operand.compile names (.var claim.param)
+  if (flow.toTag bs).edges.isEmpty then throw "word condition requires a reachable exit"
+  ExitFact.check flow claim.exitTag bs value claim.positive
+
+private def fieldNames (fields : List Bool) :=
+  fields.map fun b => if b then "second" else "first"
+
+private def measureGoal (ts : TypeEnv) (input : Option Port) (out : Port) (names : List String)
+    (claim : MeasureClaim) : Except String (MeasureGoal names.length) := do
+  let (bs, root) ← match claim.exitTag with
+    | none => pure ([], out)
+    | some tag => pure (← publicExit ts out tag, ← payload tag out)
+  let path ← ts.projection root claim.path claim.target
+  let (floor, rhs) ← match claim.source with
+    | .word value => do
+      let op ← Operand.compile names value
+      let text := match op with
+        | .lit n => toString n.val
+        | .param i => names[i.val]
+      pure (MeasureFloor.word op, text)
+    | .input fields name => do
+      let some input := input | throw "a checkpoint needs a word or literal bound, use input projections in the function contract"
+      let source ← ts.projection input fields name
+      pure (MeasureFloor.input source, String.intercalate "." (["input"] ++ fieldNames fields ++ [name]))
+  let label := if claim.target == "spare" then "spare" else "measure " ++ claim.target
+  let loc := if claim.path.isEmpty then "" else " " ++ String.intercalate "." (fieldNames claim.path)
+  return { statement := s!"{label}{loc} >= {rhs}", claim := ⟨bs, path, floor⟩ }
+
+private def checkMeasure (ts : TypeEnv) (input out : Port) (names : List String)
+    (flow : Flow names.length) (claim : MeasureClaim) : Except String (MeasureProof flow) := do
+  let goal ← measureGoal ts (some input) out names claim
+  if (flow.toTag goal.claim.prefixTags).edges.isEmpty then
+    throw (if claim.target == "spare" then "spare requires a reachable exit" else "measure requires a reachable exit")
+  MeasureProof.check flow claim.exitTag goal.statement goal.claim
+
 private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Derivations) (f : Scope)
     (a : Port) (body : List OwnStmt) : Except String (Stages.Result f.params.length a) := do
   if let .focus right leftBlock :: .focus other rightBlock :: rest := body then
@@ -146,7 +190,7 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Deriv
       | .pair x y =>
         let l ← compileBlock arrays ts fs f (if right then y else x) leftBlock
         let r ← compileBlock arrays ts fs f (if right then x else y) rightBlock
-        let ⟨b, step⟩ := consecutive x y right ⟨l.1, l.2.finish⟩ ⟨r.1, r.2.finish⟩
+        let ⟨b, step⟩ := consecutive x y right ⟨l.1, (← l.2.finish)⟩ ⟨r.1, (← r.2.finish)⟩
         let ⟨c, tail⟩ ← compileBlock arrays ts fs f b rest
         return ⟨c, eq.symm ▸ tail.prepend step⟩
       | _ => throw "first and second require a pair of owners"
@@ -157,9 +201,12 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Deriv
     return ⟨c, step.seq rest⟩
   let finish (step : Result f.params.length a) := continueWith ⟨step.1, .last step.2⟩
   match stmt with
-    | .checkpoint =>
+    | .checkpoint line claim =>
+      let goals ← claim.toList.mapM fun c => do
+        let goal ← (measureGoal ts none a f.params c).mapError fun msg => s!"line {line}: checkpoint: {msg}"
+        return { goal with line }
       let ⟨b, rest⟩ ← compileBlock arrays ts fs f a tail
-      return ⟨b, .cut (.proved Responsive.skip) rest⟩
+      return ⟨b, .cut (.proved Responsive.skip) goals rest⟩
     | .save value =>
       finish ⟨.pair .cell a, Elaborated.save (← Operand.compile f.params value)⟩
     | .take name =>
@@ -167,7 +214,7 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Deriv
       match h : a with
       | .pair .cell inner =>
         let ⟨dest, code⟩ ← compileBlock arrays ts fs (f.bind name true) inner tail
-        let inner := code.finish
+        let inner ← code.finish
         return ⟨dest, h.symm ▸ .last (inner.map (Code.takeWord inner.code) Ready.takeWord)⟩
       | _ => throw "take requires a leading cell paired with an owner"
     | .word name expr =>
@@ -175,7 +222,7 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Deriv
       let value ← LocalWord.compile f.params a expr f.uninformative
       let inner := f.bind name (f.uninformative value.cap)
       let ⟨b, code⟩ ← compileBlock arrays ts fs inner a tail
-      return ⟨b, .last (bindLocal value (expr.cost + 1) code.finish)⟩
+      return ⟨b, .last (bindLocal value (expr.cost + 1) (← code.finish))⟩
     | .branch expr yes no =>
       let (test, onZero) ← condition f a expr
       let ⟨b, l⟩ ← compileBlock arrays ts fs f a yes
@@ -189,8 +236,8 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Deriv
       let ⟨b, fallback⟩ ← compileBlock arrays ts fs f a refused
       let ⟨c, code⟩ ← compileBlock arrays ts fs f (.pair .array a) block
       let ⟨eq⟩ ← expect c (.pair .array b)
-      let code : Elaborated f.params.length (.pair .array a) (.pair .array b) := eq ▸ code.finish
-      let fallback := fallback.finish
+      let code : Elaborated f.params.length (.pair .array a) (.pair .array b) := eq ▸ (← code.finish)
+      let fallback ← fallback.finish
       finish ⟨b, code.combine fallback (Code.reclaim (Code.scratch code.code fallback.code))
         (fun h r => (h.scratch r).reclaim)⟩
     | .commit values =>
@@ -231,14 +278,14 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Deriv
       checkLocalWord f.params dest
       let bindLoan ← Elaborated.wordLoan arrays a f.params path name args false
       let ⟨b, code⟩ ← compileBlock arrays ts fs (f.bind dest true) a tail
-      return ⟨b, .last (bindLoan b code.finish ())⟩
+      return ⟨b, .last (bindLoan b (← code.finish) ())⟩
     | .borrowThen path name args dest yes no => do
       checkLocalWord f.params dest
       let bindLoan ← Elaborated.wordLoan arrays a f.params path name args true
       let ⟨b, accepted⟩ ← compileBlock arrays ts fs (f.bind dest true) a yes
       let ⟨c, refused⟩ ← compileBlock arrays ts fs f a no
       let ⟨eq⟩ ← expect c b
-      finish ⟨b, bindLoan b accepted.finish (eq ▸ refused.finish)⟩
+      finish ⟨b, bindLoan b (← accepted.finish) (eq ▸ (← refused.finish))⟩
     | .call mode name args => do
       let some d := fs.find? (·.primary.decl.name == name)
         | throw s!"unknown ownership function '{name}'"
@@ -256,11 +303,11 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Deriv
       | .pair x y =>
         if right then
           let ⟨out, code⟩ ← compileBlock arrays ts fs f y block
-          let code := code.finish
+          let code ← code.finish
           finish ⟨.pair x out, eq.symm ▸ (code.map (Code.second (c := x) code.code) Ready.second).charge 0⟩
         else
           let ⟨out, code⟩ ← compileBlock arrays ts fs f x block
-          let code := code.finish
+          let code ← code.finish
           finish ⟨.pair out y, eq.symm ▸ (code.map (Code.first (c := y) code.code) Ready.first).charge 0⟩
       | _ => throw "first and second require a pair of owners"
     | .cases side arms => do
@@ -276,49 +323,10 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Deriv
 termination_by sizeOf body
 decreasing_by
   all_goals first | (simp <;> omega) | skip
-  ·
-    have := List.sizeOf_lt_of_mem _h
+  · have := List.sizeOf_lt_of_mem _h
     cases arm
     simp_all
     omega
-
-private def publicExit (ts : TypeEnv) (out : Port) (tag : String) : Except String (List Bool) := do
-  unless ts.publicExits out do throw s!"'{out.name}.{tag}' is not a public exit"
-  let some (_, bs) := out.alternatives.find? (·.1 == tag)
-    | throw s!"unknown exit '{out.name}.{tag}'"
-  return bs
-
-private def checkCondition (ts : TypeEnv) (out : Port) (names : List String)
-    (flow : Flow names.length) (claim : ExitClaim) : Except String (ExitFact flow) := do
-  let bs ← publicExit ts out claim.exitTag
-  let value ← Operand.compile names (.var claim.param)
-  if (flow.toTag bs).edges.isEmpty then throw "word condition requires a reachable exit"
-  ExitFact.check flow claim.exitTag bs value claim.positive
-
-private def fieldNames (fields : List Bool) :=
-  fields.map fun b => if b then "second" else "first"
-
-private def checkMeasure (ts : TypeEnv) (input out : Port) (names : List String)
-    (flow : Flow names.length) (claim : MeasureClaim) : Except String (MeasureProof flow) := do
-  let (bs, root) ← match claim.exitTag with
-    | none => pure ([], out)
-    | some tag => pure (← publicExit ts out tag, ← payload tag out)
-  let path ← ts.projection root claim.path claim.target
-  let (floor, rhs) ← match claim.source with
-    | .word value => do
-      let op ← Operand.compile names value
-      let text := match op with
-        | .lit n => toString n.val
-        | .param i => names[i.val]
-      pure (MeasureFloor.word op, text)
-    | .input fields name => do
-      let source ← ts.projection input fields name
-      pure (MeasureFloor.input source, String.intercalate "." (["input"] ++ fieldNames fields ++ [name]))
-  if (flow.toTag bs).edges.isEmpty then
-    throw (if claim.target == "spare" then "spare requires a reachable exit" else "measure requires a reachable exit")
-  let label := if claim.target == "spare" then "spare" else "measure " ++ claim.target
-  let loc := if claim.path.isEmpty then "" else " " ++ String.intercalate "." (fieldNames claim.path)
-  MeasureProof.check flow claim.exitTag s!"{label}{loc} >= {rhs}" ⟨bs, path, floor⟩
 
 private def elaborate (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Derivations)
     (f : OwnFn) (bound : Code.TrimBound) : Except String Function := do
@@ -327,7 +335,7 @@ private def elaborate (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Derivati
   let b ← ts.resolveShape f.output
   let ⟨result, code⟩ ← compileBlock arrays ts fs ⟨f.origin, f.params, (fun _ => false), bound⟩ a f.body
   let ⟨eq⟩ ← expect result b
-  let result : Elaborated f.params.length a b := eq ▸ code.finish
+  let result : Elaborated f.params.length a b := eq ▸ (← code.finish)
   let body := result.code
   let ⟨progress, progress_ok⟩ ← result.checkProgress f.params f.progress
   let certificates ← Certificate.checkAll f.params (body.flow.charge 1) f.hints

@@ -87,6 +87,45 @@ private def operandStep (depth : Nat) (exprs : List Expr) (ctor : List OwnArg �
     let args := exprs.mapIdx (lowerOperand depth stmt)
     args.filterMap Prod.fst ++ [ctor (args.map Prod.snd)]
 
+private def parseMeasurePathTail (tokens : List Token) (reversed : List Bool) :
+    Except String (List Bool × List Token) :=
+  match tokens with
+  | ⟨.symbol '.', _⟩ :: ⟨.word "first", _⟩ :: rest =>
+    parseMeasurePathTail rest (false :: reversed)
+  | ⟨.symbol '.', _⟩ :: ⟨.word "second", _⟩ :: rest =>
+    parseMeasurePathTail rest (true :: reversed)
+  | ⟨.symbol '.', _⟩ :: rest => expected "'first' or 'second'" rest
+  | _ => .ok (reversed.reverse, tokens)
+
+private def parseMeasurePath (tokens : List Token) (endToken : Lexeme) :
+    Except String (List Bool × List Token) :=
+  match tokens with
+  | ⟨.word "first", _⟩ :: rest => parseMeasurePathTail rest [false]
+  | ⟨.word "second", _⟩ :: rest => parseMeasurePathTail rest [true]
+  | ⟨token, _⟩ :: _ =>
+    if token == endToken then pure ([], tokens)
+    else expected s!"'first', 'second', or {endToken.describe}" tokens
+  | [] => expected s!"'first', 'second', or {endToken.describe}" tokens
+
+private def parseMeasureClaim (exitTag : Option String) (tokens : List Token) :
+    Except String (MeasureClaim × List Token) := do
+  let (target, rest) ← match tokens with
+    | ⟨.word "spare", _⟩ :: rest => pure ("spare", rest)
+    | _ => do
+      let (name, rest) ← parseName (← expect (.word "measure") tokens) "a measure name"
+      if name == "spare" then throw "'spare' is reserved for arrays"
+      pure (name, rest)
+  let (path, rest) ← parseMeasurePath rest (.paired '>' '=')
+  let rest ← expect (.paired '>' '=') rest
+  match rest with
+  | ⟨.word "input", _⟩ :: ⟨.symbol '.', _⟩ :: rest =>
+    let (fields, rest) := projectionPrefix rest
+    let (name, rest) ← parseName rest "an input measure name"
+    return ({ exitTag, path, target, source := .input fields name }, rest)
+  | _ =>
+    let (width, rest) ← parseProofOperand rest
+    return ({ exitTag, path, target, source := .word width }, rest)
+
 mutual
   private partial def parseOwnBody (depth : Nat) (tokens : List Token) :
       Except String (List OwnStmt × List Token) := do
@@ -132,7 +171,14 @@ mutual
       let (test, rest) ← parseExpr rest .owned
       let (yes, no, rest) ← alternatives rest
       return simple (.branch test yes no) rest
-    | ⟨.word "checkpoint", _⟩ :: rest => return simple .checkpoint (← expect (.symbol ';') rest)
+    | ⟨.word "checkpoint", line⟩ :: rest =>
+      let (goal, rest) ← match rest with
+        | ⟨.symbol ';', _⟩ :: _ => pure (none, rest)
+        | ⟨.word "measure", _⟩ :: _ | ⟨.word "spare", _⟩ :: _ => do
+          let (claim, rest) ← parseMeasureClaim none rest
+          pure (some claim, rest)
+        | _ => expected "'spare', 'measure' or ';' after 'checkpoint'" rest
+      return simple (.checkpoint line goal) (← expect (.symbol ';') rest)
     | ⟨.word "save", _⟩ :: rest => unary .save rest
     | ⟨.word "take", _⟩ :: rest =>
       let (name, rest) ← parseName rest "a local word name"
@@ -203,26 +249,6 @@ mutual
         return (stmt, ← expect (.symbol ';') rest)
     | _ => expected "an owned function statement or '}'" tokens
 end
-
-private def parseMeasurePathTail (tokens : List Token) (reversed : List Bool) :
-    Except String (List Bool × List Token) :=
-  match tokens with
-  | ⟨.symbol '.', _⟩ :: ⟨.word "first", _⟩ :: rest =>
-    parseMeasurePathTail rest (false :: reversed)
-  | ⟨.symbol '.', _⟩ :: ⟨.word "second", _⟩ :: rest =>
-    parseMeasurePathTail rest (true :: reversed)
-  | ⟨.symbol '.', _⟩ :: rest => expected "'first' or 'second'" rest
-  | _ => .ok (reversed.reverse, tokens)
-
-private def parseMeasurePath (tokens : List Token) (endToken : Lexeme) :
-    Except String (List Bool × List Token) :=
-  match tokens with
-  | ⟨.word "first", _⟩ :: rest => parseMeasurePathTail rest [false]
-  | ⟨.word "second", _⟩ :: rest => parseMeasurePathTail rest [true]
-  | ⟨token, _⟩ :: _ =>
-    if token == endToken then pure ([], tokens)
-    else expected s!"'first', 'second', or {endToken.describe}" tokens
-  | [] => expected s!"'first', 'second', or {endToken.describe}" tokens
 
 private partial def parseMeasureDecls (tokens : List Token) (reversed : List MeasureDecl) :
     Except String (List MeasureDecl × List Token) := do
@@ -301,25 +327,6 @@ private def parseOwnHint (tokens : List Token) : Except String (OwnHint × List 
   | ⟨.word "infer", line⟩ :: _ =>
     throw s!"line {line}: 'infer' requires a 'when' guard"
   | _ => parseOwnCaps tokens {}
-
-private def parseMeasureClaim (exitTag : Option String) (tokens : List Token) :
-    Except String (MeasureClaim × List Token) := do
-  let (target, rest) ← match tokens with
-    | ⟨.word "spare", _⟩ :: rest => pure ("spare", rest)
-    | _ => do
-      let (name, rest) ← parseName (← expect (.word "measure") tokens) "a measure name"
-      if name == "spare" then throw "'spare' is reserved for arrays"
-      pure (name, rest)
-  let (path, rest) ← parseMeasurePath rest (.paired '>' '=')
-  let rest ← expect (.paired '>' '=') rest
-  match rest with
-  | ⟨.word "input", _⟩ :: ⟨.symbol '.', _⟩ :: rest =>
-    let (fields, rest) := projectionPrefix rest
-    let (name, rest) ← parseName rest "an input measure name"
-    return ({ exitTag, path, target, source := .input fields name }, rest)
-  | _ =>
-    let (width, rest) ← parseProofOperand rest
-    return ({ exitTag, path, target, source := .word width }, rest)
 
 private structure OwnProof where
   hints : List OwnHint := []
