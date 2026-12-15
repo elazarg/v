@@ -132,6 +132,7 @@ mutual
       let (test, rest) ← parseExpr rest .owned
       let (yes, no, rest) ← alternatives rest
       return simple (.branch test yes no) rest
+    | ⟨.word "checkpoint", _⟩ :: rest => return simple .checkpoint (← expect (.symbol ';') rest)
     | ⟨.word "save", _⟩ :: rest => unary .save rest
     | ⟨.word "take", _⟩ :: rest =>
       let (name, rest) ← parseName rest "a local word name"

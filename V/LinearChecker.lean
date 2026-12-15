@@ -1,4 +1,5 @@
 import V.LinearTypes
+import V.LinearStages
 import V.LinearLoanElaboration
 import V.LinearDistribute
 import V.LinearReorder
@@ -33,19 +34,19 @@ private structure Arm (k : Nat) where
   tag : String
   input : Port
   output : Port
-  body : Elaborated k input output
+  body : Stages k input output
 
 /-- Assemble alternatives in declaration order. Each branch receives only
     its own payload, and the join requires a common nominal result. -/
 private def dispatch (arms : List (Arm k)) (out : Port) :
-    (p : Port) → Except String (Elaborated k p out)
+    (p : Port) → Except String (Stages k p out)
   | .choice _ label a rest => do
     let some arm := arms.find? (·.tag == label) | throw s!"missing match arm '{label}'"
     let ⟨hin⟩ ← expect arm.input a
     let ⟨hout⟩ ← expect arm.output out
-    let body : Elaborated k a out := hin ▸ hout ▸ arm.body
-    return Elaborated.branch body (← dispatch arms out rest)
-  | .void => .ok (.proved Responsive.absurd)
+    let body : Stages k a out := hin ▸ hout ▸ arm.body
+    return Stages.branch body (← dispatch arms out rest)
+  | .void => .ok (.last (.proved Responsive.absurd))
   | _ => .error "expected a sum type"
 
 /-- A side match distributes the sibling into every arm. The selected
@@ -138,23 +139,27 @@ private def condition (f : Scope) (a : Port) (expr : Expr) :
   return (bindLocal v expr.cost (testWord a (.param ⟨0, by omega⟩)), false)
 
 private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Derivations) (f : Scope)
-    (a : Port) (body : List OwnStmt) : Except String (Result f.params.length a) := do
+    (a : Port) (body : List OwnStmt) : Except String (Stages.Result f.params.length a) := do
   if let .focus right leftBlock :: .focus other rightBlock :: rest := body then
     if right != other then
       match eq : a with
       | .pair x y =>
         let l ← compileBlock arrays ts fs f (if right then y else x) leftBlock
         let r ← compileBlock arrays ts fs f (if right then x else y) rightBlock
-        let ⟨b, step⟩ := consecutive x y right l r
+        let ⟨b, step⟩ := consecutive x y right ⟨l.1, l.2.finish⟩ ⟨r.1, r.2.finish⟩
         let ⟨c, tail⟩ ← compileBlock arrays ts fs f b rest
-        return ⟨c, eq.symm ▸ step.seq tail⟩
+        return ⟨c, eq.symm ▸ tail.prepend step⟩
       | _ => throw "first and second require a pair of owners"
-  let stmt :: tail := body | return ⟨a, .proved Responsive.skip⟩
-  let finish (first : Result f.params.length a) : Except String (Result f.params.length a) := do
+  let stmt :: tail := body | return ⟨a, .last (.proved Responsive.skip)⟩
+  let continueWith (first : Stages.Result f.params.length a) : Except String (Stages.Result f.params.length a) := do
     let ⟨b, step⟩ := first
     let ⟨c, rest⟩ ← compileBlock arrays ts fs f b tail
     return ⟨c, step.seq rest⟩
+  let finish (step : Result f.params.length a) := continueWith ⟨step.1, .last step.2⟩
   match stmt with
+    | .checkpoint =>
+      let ⟨b, rest⟩ ← compileBlock arrays ts fs f a tail
+      return ⟨b, .cut (.proved Responsive.skip) rest⟩
     | .save value =>
       finish ⟨.pair .cell a, Elaborated.save (← Operand.compile f.params value)⟩
     | .take name =>
@@ -162,28 +167,30 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Deriv
       match h : a with
       | .pair .cell inner =>
         let ⟨dest, code⟩ ← compileBlock arrays ts fs (f.bind name true) inner tail
-        return ⟨dest, h.symm ▸ code.map (Code.takeWord code.code) Ready.takeWord⟩
+        let inner := code.finish
+        return ⟨dest, h.symm ▸ .last (inner.map (Code.takeWord inner.code) Ready.takeWord)⟩
       | _ => throw "take requires a leading cell paired with an owner"
     | .word name expr =>
       checkLocalWord f.params name
       let value ← LocalWord.compile f.params a expr f.uninformative
       let inner := f.bind name (f.uninformative value.cap)
       let ⟨b, code⟩ ← compileBlock arrays ts fs inner a tail
-      return ⟨b, bindLocal value (expr.cost + 1) code⟩
+      return ⟨b, .last (bindLocal value (expr.cost + 1) code.finish)⟩
     | .branch expr yes no =>
       let (test, onZero) ← condition f a expr
       let ⟨b, l⟩ ← compileBlock arrays ts fs f a yes
       let ⟨c, r⟩ ← compileBlock arrays ts fs f a no
       let ⟨eq⟩ ← expect c b
-      let r : Elaborated f.params.length a b := eq ▸ r
-      let arms : Elaborated f.params.length (TestResult a) b :=
+      let r : Stages f.params.length a b := eq ▸ r
+      let arms : Stages f.params.length (TestResult a) b :=
         if onZero then l.branch r else r.branch l
-      finish ⟨b, (test.seq arms).charge 0⟩
+      continueWith ⟨b, (arms.prepend test).charge⟩
     | .scratch block refused =>
       let ⟨b, fallback⟩ ← compileBlock arrays ts fs f a refused
       let ⟨c, code⟩ ← compileBlock arrays ts fs f (.pair .array a) block
       let ⟨eq⟩ ← expect c (.pair .array b)
-      let code : Elaborated f.params.length (.pair .array a) (.pair .array b) := eq ▸ code
+      let code : Elaborated f.params.length (.pair .array a) (.pair .array b) := eq ▸ code.finish
+      let fallback := fallback.finish
       finish ⟨b, code.combine fallback (Code.reclaim (Code.scratch code.code fallback.code))
         (fun h r => (h.scratch r).reclaim)⟩
     | .commit values =>
@@ -224,14 +231,14 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Deriv
       checkLocalWord f.params dest
       let bindLoan ← Elaborated.wordLoan arrays a f.params path name args false
       let ⟨b, code⟩ ← compileBlock arrays ts fs (f.bind dest true) a tail
-      return ⟨b, bindLoan b code ()⟩
+      return ⟨b, .last (bindLoan b code.finish ())⟩
     | .borrowThen path name args dest yes no => do
       checkLocalWord f.params dest
       let bindLoan ← Elaborated.wordLoan arrays a f.params path name args true
       let ⟨b, accepted⟩ ← compileBlock arrays ts fs (f.bind dest true) a yes
       let ⟨c, refused⟩ ← compileBlock arrays ts fs f a no
       let ⟨eq⟩ ← expect c b
-      finish ⟨b, bindLoan b accepted (eq ▸ refused)⟩
+      finish ⟨b, bindLoan b accepted.finish (eq ▸ refused.finish)⟩
     | .call mode name args => do
       let some d := fs.find? (·.primary.decl.name == name)
         | throw s!"unknown ownership function '{name}'"
@@ -249,9 +256,11 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Deriv
       | .pair x y =>
         if right then
           let ⟨out, code⟩ ← compileBlock arrays ts fs f y block
+          let code := code.finish
           finish ⟨.pair x out, eq.symm ▸ (code.map (Code.second (c := x) code.code) Ready.second).charge 0⟩
         else
           let ⟨out, code⟩ ← compileBlock arrays ts fs f x block
+          let code := code.finish
           finish ⟨.pair out y, eq.symm ▸ (code.map (Code.first (c := y) code.code) Ready.first).charge 0⟩
       | _ => throw "first and second require a pair of owners"
     | .cases side arms => do
@@ -263,11 +272,12 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Deriv
         let ⟨output, code⟩ ← compileBlock arrays ts fs f input arm.2
         compiled := (Arm.mk arm.1 input output code) :: compiled
       let top :: _ := compiled | throw "empty match"
-      finish ⟨top.output, (prepare.seq (← dispatch compiled top.output row)).charge 0⟩
+      continueWith ⟨top.output, ((← dispatch compiled top.output row).prepend prepare).charge⟩
 termination_by sizeOf body
 decreasing_by
-  all_goals first | (simp; omega) | skip
-  · have := List.sizeOf_lt_of_mem _h
+  all_goals first | (simp <;> omega) | skip
+  ·
+    have := List.sizeOf_lt_of_mem _h
     cases arm
     simp_all
     omega
@@ -317,7 +327,7 @@ private def elaborate (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Derivati
   let b ← ts.resolveShape f.output
   let ⟨result, code⟩ ← compileBlock arrays ts fs ⟨f.origin, f.params, (fun _ => false), bound⟩ a f.body
   let ⟨eq⟩ ← expect result b
-  let result : Elaborated f.params.length a b := eq ▸ code
+  let result : Elaborated f.params.length a b := eq ▸ code.finish
   let body := result.code
   let ⟨progress, progress_ok⟩ ← result.checkProgress f.params f.progress
   let certificates ← Certificate.checkAll f.params (body.flow.charge 1) f.hints

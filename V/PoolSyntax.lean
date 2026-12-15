@@ -210,6 +210,7 @@ inductive TrimEnd where
   deriving Repr, Inhabited
 
 inductive OwnStmt where
+  | checkpoint
   | save (value : OwnArg)
   | take (name : String)
   | word (name : String) (expr : Expr)
@@ -251,7 +252,7 @@ def OwnStmt.references : OwnStmt → List OwnReference
   | .branch _ yes no | .scratch yes no => yes.flatMap references ++ no.flatMap references
   | .focus _ body => body.flatMap references
   | .cases _ arms => arms.flatMap fun arm => arm.2.flatMap references
-  | .save .. | .take .. | .word .. | .commit .. | .start | .advance ..
+  | .checkpoint | .save .. | .take .. | .word .. | .commit .. | .start | .advance ..
   | .reserve .. | .trim .. | .fill .. | .cancel | .reorder .. => []
 decreasing_by
   all_goals decreasing_tactic
