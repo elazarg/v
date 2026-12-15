@@ -1,6 +1,6 @@
 # Evaluating V on an unseen library
 
-**Ten trials completed.** Separate Sol sessions proposed tasks without project history. The main session implemented the first two. Fresh Sol sessions wrote the remaining submissions using public documentation. The main session evaluated all ten. These are tests of the language on unseen tasks. Human usability remains unmeasured.
+**Ten unseen trials and two follow-up exercises.** Separate Sol sessions proposed tasks without project history. The main session implemented the first two. Fresh Sol sessions wrote the remaining submissions using public documentation. The main session evaluated all ten. These are tests of the language on unseen tasks. Human usability remains unmeasured.
 
 | Trial | Frozen result | Development result |
 | --- | --- | --- |
@@ -15,7 +15,9 @@
 | [Stock transfers](../trials/09-stock/REPORT.md) | Two submissions each scored 100/100. Both passed all 25 schedules with zero free cells and all 92 prefix checks. | A client using three contract calls verified the same bound with both libraries and a faulty control. Only the behavioral test detected the missing debit. |
 | [Print queue](../trials/10-print/REPORT.md) | 0/26 schedules admitted with either provider. Two dynamic suffix removals made the declared grant unprovable. | A second price proof admits the unchanged client for 26/26 schedules and 99/99 prefixes per provider. Direct prefix removal eliminates a word-sized indexing assumption. A faulty provider passes the contract check and fails 22 schedules. |
 
-All [example libraries](../examples/library) and all ten trials now count as development material. Future trials must use fresh material. The prediction below records the state before the first trial.
+A separate [weighted histogram exercise](../trials/11-histogram/REPORT.md) tested the new shared-reader forms. The implementing team chose the task and supplied a syntax brief. The first submission passed and a seeded replay checked 156 cases. A second author wrote [two change detectors and a shared client](../trials/12-changes/REPORT.md) from the public documentation and CLI without a syntax brief. Both passed the first check and all 150 reference cases. A faulty implementation passed the same resource check and failed 80 data comparisons. The implementing team also chose this task. Keep both exercises separate from the ten unseen trials.
+
+All [example libraries](../examples/library), the ten trials and both exercises now count as development material. Future trials must use fresh material. The prediction below records the state before the first trial.
 
 ## Question and prediction
 

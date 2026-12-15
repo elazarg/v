@@ -1,0 +1,25 @@
+// Replace each destination word whose offset names an initialized table entry.
+// Keep other destination words and return the number of entries written.
+fn gather(mut array dst, array offsets, array table) returns word steps infer {
+  let position = 0;
+  let offset = 0;
+  let value = 0;
+  let written = 0;
+
+  repeat len(offsets) {
+    if index target = position in dst {
+      if index request = position in offsets {
+        load offsets[request] into offset;
+        if index selected = offset in table {
+          load table[selected] into value;
+          store dst[target] value;
+          set written = written + 1;
+        }
+      } else { break; }
+    } else { break; }
+    set position = position + 1;
+    if position == 0 { break; }
+    next;
+  }
+  return written;
+}

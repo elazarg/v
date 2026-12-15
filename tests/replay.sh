@@ -79,3 +79,6 @@ replay "$queue/development/funding.json" "$queue/audit.py"
 replay "$queue/development/compact.json" "$queue/development.py"
 replay "$queue/development/scalar.json" "$queue/scalar.py"
 printf 'Print queue matched both providers, all prefixes and opening credit boundaries.\n'
+
+python3 -B trials/11-histogram/replay.py "$v"
+python3 -B trials/12-changes/replay.py "$v"

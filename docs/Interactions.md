@@ -83,6 +83,12 @@ Try `lake exe v explore examples/library/heartbeat-policy.v --draw 356,357`. Thi
 
 The public flag makes this factoring possible. A guard that depends on private state stays inside the helper. V reports that the write may be skipped and disallows borrowing that helper as a guaranteed commit.
 
+## Can a checked position move between arrays?
+
+A position belongs to the buffer that passed the check. In [matrix multiplication](../examples/library/matrix.vlib) the outer destination position stays available during the inner traversal. Two further checks supply positions for the left and right inputs. Only a complete dot product writes the destination. Missing input words leave that cell unchanged. The [regressions](../tests/indexed_inputs.py) also try using a position with another buffer and writing to a reader.
+
+[Block rules](../V/ArrayControl.lean) handle conditions, returns and shared suffixes in both fixed edits with readers and element scans. The former carry checked positions. The latter expose one live element. An append-capable tail separately tracks permission to spend one reserved slot. A stream that can emit still needs to plan space before it edits the destination.
+
 ## Which paths reach the next statement?
 
 The [counter library](../examples/library/counters.vlib) checks the amount before checking a bucket. [Reversing the checks](../tests/ordinary_blocks.py) gives the same data and a different receipt. With a zero amount and a valid bucket the original pays four steps and the reversed version pays six. With a nonzero amount and an absent bucket those charges exchange places.

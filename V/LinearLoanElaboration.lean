@@ -2,6 +2,7 @@ import V.LinearElaboration
 import V.LinearDeliveryFocus
 import V.LinearLoan
 import V.LinearStreamLoan
+import V.LinearFixedStreamLoan
 import V.LinearCommit
 import V.LoanPrice
 
@@ -39,7 +40,7 @@ private def admittedStream {A : Type} [Owned.Footprint A] [Tagged A]
     Except String {u : Code params.length Code.streamInput.El (A ⊕ (Code.streamInput.El ⊕ Empty))
       // u.Responsive} := do
   unless g.decl.inputs.length == 1 do
-    throw s!"borrowing '{name}' requires one shared input or an unguarded two-reader cursor ending in commit"
+    throw s!"borrowing '{name}' requires one shared input, a fixed edit, or an unguarded two-reader cursor ending in commit"
   let words ← loanOperands params name args g.decl.params.length
   let checked : { cert // g.admission = some cert } ← match h : g.admission with
     | some cert => pure ⟨cert, h⟩
@@ -49,6 +50,15 @@ private def admittedStream {A : Type} [Owned.Footprint A] [Tagged A]
     return ⟨_, Code.streamLoan_responsive g checked.val checked.property form.1 form.2
       words price sound deliver⟩
   throw s!"borrowing '{name}' requires at most one new word per input and no extra output"
+
+private def fixedStream {g : Borrow.StreamFn} (c : Code.FixedStream.Checked g)
+    (params : List String) (name : String) (args : List OwnArg) :
+    let input := Code.FixedStream.input c.tail
+    Except String {u : Code.WithResult params.length input input (Borrow.Result g.decl.returnsWord)
+      // u.Responsive} := do
+  let words ← loanOperands params name args g.decl.params.length
+  let ⟨price, sound⟩ ← priceLoan params.length name g.bound
+  return ⟨_, Code.FixedStream.responsive c words price sound⟩
 
 /-- Array bodies are linked first. This one-way dependency lets a loan
     call a local helper without allowing a callback into an owned context. -/
@@ -77,6 +87,10 @@ def loan (arrays : Borrow.Table) (a : Port) (params : List String) (name : Strin
   if let some (.commit ..) := g.decl.body.getLast? then
     throw (s!"borrowing '{name}' requires an unguarded two-reader cursor ending in commit. " ++
       "An early return can skip the write. When the guard is public, test it in the owning caller before borrowing")
+  if let some c := Code.FixedStream.check g then
+    let ⟨eq⟩ ← expect a (Code.FixedStream.input c.tail)
+    let step ← fixedStream c params name args
+    return ⟨Code.FixedStream.input c.tail, eq.symm ▸ .proved step.property.discard⟩
   let ⟨eq⟩ ← expect a Code.streamInput
   let step ← admittedStream g params name args .discard
   return ⟨loanResult, eq.symm ▸ .proved step.property⟩
@@ -107,6 +121,11 @@ def wordLoan (arrays : Borrow.Table) (a : Port) (params : List String)
     let some stream := arrays.streams.find? (·.decl.name == name)
       | throw s!"unknown array function '{name}'"
     if returns : stream.decl.returnsWord = true then
+      if let some c := Code.FixedStream.check stream then
+        let step ← fixedStream c params name args
+        let ⟨_, ready⟩ ← Code.deliverFixedAt path a (Code.FixedStream.input c.tail)
+          returns step.val step.property
+        return fun _ yes _ => ⟨_, _, (Ready.ofResponsive ready).seq yes.ready.receive⟩
       let step ← admittedStream stream params name args (.keepWord returns)
       return ← bindDelivery a Code.streamInput path name hasElse step.val step.property
     throw s!"'{name}' is a stream helper that does not return a word"

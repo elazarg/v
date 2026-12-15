@@ -12,6 +12,10 @@ fi
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 
+# Keep the tested executable stable if another build relinks the CLI.
+cp "$v" "$scratch/v"
+v="$scratch/v"
+
 cat >"$scratch/terminal.v" <<'V'
 fn ticks(n) steps exact 1 + 2*n {
   repeat n { inc; }
@@ -607,6 +611,9 @@ python3 -B tests/scalars.py "$v"
 python3 -B tests/word_functions.py "$v"
 python3 -B tests/ordinary_blocks.py "$v"
 python3 -B tests/nested_visits.py "$v"
+python3 -B tests/indexed_inputs.py "$v"
+python3 -B tests/split_runs.py "$v"
+python3 -B tests/first_use.py "$v"
 python3 -B tests/operands.py "$v"
 python3 -B tests/parcel_audit.py "$v"
 python3 -B tests/preview.py "$v"

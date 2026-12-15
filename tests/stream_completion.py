@@ -230,6 +230,133 @@ def check_fixed_visits(cli, path):
         check_array(lines, 'drop b ', src, len(src))
         check_array(lines, 'drop c ', [value], 1)
 
+    # A zero emit rate on a preallocated batch does not change its public sum.
+    fixture(path, declarations + '''
+      own fn plain(array, array) returns loan { borrow apply(); }
+    ''')
+    invoke(cli, 'check', path)
+    fixture(path, declarations + '''
+      own fn bad(array, array) returns (array, array) { borrow apply() into value; }
+    ''')
+    reject(cli, path, "use 'then word'")
+
+
+def check_fixed_edits(cli, path):
+    helper = '''
+      fn lookup(mut array dst, array keys, array table, word pos) returns word steps at_most 40 {
+        let key = 0;
+        let value = 17;
+        if index i = pos in keys {
+          load keys[i] into key;
+          if index j = key in table {
+            load table[j] into value;
+            if index k = 0 in dst { store dst[k] value; }
+          }
+        }
+        return value;
+      }
+    '''
+    # The tag relation must preserve every separate spare guarantee across
+    # the bare edit, including that of the destination whose words change.
+    owner = '''
+      linear Bundle {
+        Packed(array, (array, array));
+        measure room = spare first;
+        measure keys = spare second.first;
+        measure table = spare second.second;
+      }
+      own fn edit(Bundle) returns (array, (array, array))
+      prove {
+        grant <= 44, extra_cells <= 0, frames <= 2;
+        spare first >= input.room;
+        spare second.first >= input.keys;
+        spare second.second >= input.table;
+        progress with 0 free_cells;
+      } {
+        match { Packed { borrow lookup(0); } }
+      }
+      own fn record((array, (array, array)), array, word pos)
+          returns ((array, (array, array)), array)
+      prove { grant <= 51, extra_cells <= 0, frames <= 2; progress with 0 free_cells; } {
+        borrow first.lookup(pos) into value;
+        second { commit(value); match { ok {} short {} } }
+      }
+    '''
+    # A hit returns a real zero. Both paths reserve the padded entry grant,
+    # reuse the same storage and restore the readers in declaration order.
+    for pos, dst, report, spent in ((0, 0, 0, 30), (1, 83, 17, 19)):
+        body = f'''
+          array dst; push dst 83;
+          array keys; push keys 1;
+          array table; push table 33; push table 0;
+          array report; push report 19;
+          let ((dst, (keys, table)), report) = call record((dst, (keys, table)), report, {pos});
+          drop dst; drop keys; drop table; drop report;
+        '''
+        fixture(path, helper + owner, body, steps=59, cells=9, frames=2)
+        check_summary(cli, path, cells=9, frames=2)
+        lines = invoke(cli, 'trace', path).splitlines()
+        receipt(lines, 'call record(', need=44, spent=spent, returned=44 - spent,
+                held=0, cells=9, peak=9)
+        check_array(lines, 'drop dst ', [dst], 1)
+        check_array(lines, 'drop keys ', [1], 1)
+        check_array(lines, 'drop table ', [33, 0], 2)
+        check_array(lines, 'drop report ', [report], 1)
+        fixture(path, helper + owner, body, steps=58, cells=9, frames=2)
+        reject(cli, path, 'need 44 free steps, only 43 guaranteed')
+
+    for before, after, error in (
+        ('grant <= 44', 'grant <= 43', 'grant: cannot prove'),
+        ('input.table', 'input.keys', 'cannot prove spare'),
+        ('borrow lookup(0)', 'borrow second.lookup(0)', "expected '(array, (array, array))'"),
+        ('first.lookup(pos)', 'lookup(pos)', "expected '(array, (array, array))'"),
+    ):
+        fixture(path, helper + owner.replace(before, after))
+        reject(cli, path, error)
+
+    # A nested scan quotes the quadratic on the sum of the actual lengths,
+    # independently of the number of readers in the right-associated row.
+    for count in (1, 3):
+        readers = [f'src{i}' for i in range(count)]
+        params = ', '.join(f'array {name}' for name in readers)
+        port, handles = 'array', readers[-1]
+        for name in reversed(['dst'] + readers[:-1]):
+            port, handles = f'(array, {port})', f'({name}, {handles})'
+        declarations = f'''
+          fn copyLast(mut array dst, {params}) steps infer {{
+            let x = 0;
+            repeat len({readers[-1]}) {{
+              if index i = 0 in {readers[-1]} {{
+                load {readers[-1]}[i] into x;
+                repeat len(dst) {{
+                  if index j = 0 in dst {{ store dst[j] x; }}
+                  next;
+                }}
+              }}
+              next;
+            }}
+          }}
+          own fn copy{port} returns {port}
+          prove {{ grant <= 6*capacity*capacity + 7*capacity + 6, extra_cells <= 0, frames <= 2; }} {{
+            borrow copyLast();
+          }}
+        '''
+        body = '\n'.join([
+            'array dst; push dst 0;',
+            *(f'array {name}; push {name} {i};' for i, name in enumerate(readers, 1)),
+            f'let {handles} = call copy{handles};',
+            'drop dst;', *(f'drop {name};' for name in readers),
+        ])
+        n = count + 1
+        need = 6 * n * n + 7 * n + 6
+        fixture(path, declarations, body, cells=2 * n, frames=2)
+        lines = invoke(cli, 'trace', path).splitlines()
+        receipt(lines, 'call copy(', need=need, spent=19, returned=need - 19,
+                held=0, cells=2 * n, peak=2 * n)
+        check_array(lines, 'drop dst ', [count], 1)
+        for i, name in enumerate(readers, 1):
+            check_array(lines, f'drop {name} ', [i], 1)
+
 
 def check_replacement(cli, path):
     # A resource promise alone allows a provider that returns a different
@@ -363,6 +490,7 @@ def main():
         check_contract(cli, path)
         check_saved_sibling(cli, path)
         check_fixed_visits(cli, path)
+        check_fixed_edits(cli, path)
         check_replacement(cli, path)
         check_finish_errors(cli, path)
         check_diagnostics(cli, path)

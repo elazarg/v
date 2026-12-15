@@ -170,6 +170,14 @@ The [array loan](../V/LinearArrayLoan.lean) uses the same entry grant and execut
 
 At capacity `c`, a resize can need a replacement block of `max(1, 2*c)` cells while the old block is still live. The [storage proof](../V/Borrow.lean) carries that ceiling through guards, local initialization, forwarding and fallible calls. The ownership summary uses the conservative affine bound `2*c + 1` for both peak and growth on success. A refused loan uses zero additional cells and preserves known spare capacity. A successful loan may have consumed a spare slot, so a caller cannot generally reuse the old spare guarantee.
 
+### Fixed loans with readers
+
+An owner can lend a right-associated product of arrays. The first array is writable and each remaining array supplies one reader, in declaration order. The [fixed loan proof](../V/LinearFixedStreamLoan.lean) returns the entire product with unchanged capacities and lengths. The reader values are unchanged. Distinct owners must be supplied here. At a direct pool call, several read-only positions can instead refer to one handle.
+
+[Split runs](../examples/library/split-runs.vlib) places the smallest values in the first array and the largest in the second. It borrows each array for a sort, pairs opposite ranks and switches the writable side between passes. The first pass stores the wrapping sum of a pair. Subtraction recovers either original word, even if the addition wrapped. Keeping the larger word on the right leaves the smaller one on the left after the last subtraction. The library preserves both lengths and promises progress with zero free cells. The [tests](../tests/split_runs.py) compare the two multisets with a sorted reference.
+
+A plain `borrow` discards a returned word. Use `into` to keep it in the owning frame. The same [delivery rule](../V/LinearLoan.lean) restores any enclosing siblings for single-array and product loans. A preallocated stream with a zero output rate still has its published two-exit interface. Only a fixed edit supplies the single-exit proof.
+
 ### Stream loans
 
 A one-reader batch takes the pair `(destination, reader)`. It must have a checked preallocation before edits, one shared reader, at most one output per input word and no extra emissions. A [relay](../examples/library/relay.vlib) can return the resulting built-in `loan` directly.

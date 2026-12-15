@@ -26,13 +26,14 @@ def offset (fixed : Bool) (args : Vector Word 3) :=
   add args[0] (if fixed then one else args[1])
 
 def guard (fixed reload : Bool) : Indexed.Guard 3 :=
-  let loc := fun (k : Fin 2) => (⟨1, fun ctx => ctx.bindings k⟩ : Indexed.Location (Scope bounded 2))
-  let load := Action.load (k := 3) (loc 1) 2
-  let store := Action.store (k := 3) (loc 0) (fun v => add v[2] one) 3
-  let finish : Path bounded 3 2 := Guard.finish.weaken.weaken
+  let outer : Indexed.Location (Scope bounded [.destination, .destination]) := ⟨1, fun ctx => ctx.bindings 1⟩
+  let inner : Indexed.Location (Scope bounded [.destination, .destination]) := ⟨1, fun ctx => ctx.bindings 0⟩
+  let load := Action.load (k := 3) outer 2
+  let store := Action.store (k := 3) inner (fun v => add v[2] one) 3
+  let finish : Path bounded 3 [.destination, .destination] := Guard.finish.weaken.weaken
   let hit := Path.step load (.step store (if reload then .step load finish else finish))
-  .probe ⟨1, fun {n} _ v => probeWord n v[0]⟩
-    (.probe ⟨3, fun {n} _ v => probeWord n (offset fixed v)⟩ hit Guard.finish.weaken) Guard.finish
+  .probe (d := .destination) ⟨1, fun {n} _ v => probeWord n v[0]⟩
+    (.probe (d := .destination) ⟨3, fun {n} _ v => probeWord n (offset fixed v)⟩ hit Guard.finish.weaken) Guard.finish
 
 structure Receipt where
   result : Completion true
@@ -65,7 +66,7 @@ theorem guard_receipt (fixed reload : Bool) (b : Buffer) (v : Vector Word 3) :
   cases reload <;> by_cases hi : v[0].val < b.data.size <;>
     by_cases hj : (offset fixed v).val < b.data.size <;>
     simp [runGuard, guard, expected, price, Guard.eval, Guard.finish, probeWord, hi, hj,
-      Path.weaken, Path.step, Path.probe, Path.charge, Action.load, Action.store, Buffer.write] <;> try exact ⟨rfl, rfl⟩
+      Scope.extend, Path.weaken, Path.step, Path.probe, Path.charge, Action.load, Action.store, Buffer.write] <;> try exact ⟨rfl, rfl⟩
   refine ⟨?_, rfl⟩
   change (b.data.toVector.set (offset fixed v).val (add b.data[v[0].val] one) hj)[v[0].val] = _
   rw [Vector.getElem_set]

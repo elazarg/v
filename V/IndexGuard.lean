@@ -8,20 +8,20 @@ def probeWord (n : Nat) (offset : Word) : Option (Fin n) :=
 
 /-- A standalone checked block runs one scoped path with a free exit.
     There is no visit counter, setup charge or successor. -/
-abbrev Guard (k : Nat) := Path bounded k 0
+abbrev Guard (k : Nat) := Path bounded k []
 
 namespace Guard
 
-variable {k m n : Nat}
+variable {k n : Nat} {m : List Domain}
 
 def finish : Path bounded k m := ⟨0, fun _ s => ⟨⟨s, none, 0⟩, Nat.le_refl _⟩⟩
 
 def eval (g : Guard k) (s : State k n) : State k n × Nat :=
-  let out := (g.run ⟨(), Fin.elim0⟩ s).val
+  let out := (g.run ⟨[], fun i => Fin.elim0 i⟩ s).val
   (out.state, out.work)
 
 theorem paid (g : Guard k) (s : State k n) : (eval g s).2 ≤ g.cost :=
-  (g.run ⟨(), Fin.elim0⟩ s).property
+  (g.run ⟨[], fun i => Fin.elim0 i⟩ s).property
 
 end Guard
 end V.Borrow.Indexed
