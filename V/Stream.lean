@@ -624,7 +624,7 @@ def StreamFn.summary (f : StreamFn) : String :=
   let refusal := match f.decl.contract, f.admission with
     | some _, some cert => s!" preallocate once on full unchanged steps at_most {cert.refusal}"
     | _, _ => ""
-  if f.fixed.isSome then s!"{signature} length unchanged capacity unchanged readers unchanged"
+  if f.fixed.isSome then s!"{signature} length unchanged capacity unchanged readers unchanged scratch 0"
   else s!"{signature} append at_most {growth}{commit}{f.plan.describe f.decl}{refusal}"
 
 end V.Borrow

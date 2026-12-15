@@ -206,6 +206,41 @@ def check_control(cli, path):
     reject(cli, path, 'requires a result on success')
 
 
+def check_two_writes(cli, path):
+    # The second pass sees the first pass's writes in the same loan.
+    fn = """
+      fn twice(mut array dst, array input) steps infer {
+        let i = 0;
+        let x = 0;
+        repeat len(input) {
+          if index src = i in input {
+            if index out = i in dst {
+              load input[src] into x;
+              store dst[out] x;
+            }
+          }
+          set i = i + 1;
+          next;
+        }
+        set i = 0;
+        repeat len(dst) {
+          if index out = i in dst {
+            load dst[out] into x;
+            set x = x + x;
+            store dst[out] x;
+          }
+          set i = i + 1;
+          next;
+        }
+      }
+    """
+    arrays = {'dst': [7, 11], 'src': [9]}
+    call = 'twice(dst, src)'
+    fixture(path, fn, source(arrays, call), steps=300, cells=5)
+    check_call(cli, path, arrays, call, [18, 22])
+    trace(cli, path, ['load input 0', 'store 0', 'load 0', 'store 0', 'load 1', 'store 1'])
+
+
 def check_rejections(cli, path):
     for original, invalid, error in (
         ('store dst[target] result;', 'store left[x] result;', 'read-only'),
@@ -234,7 +269,8 @@ def main():
         for name in ('matrix', 'gather'):
             library = LIBRARY / f'{name}.vlib'
             example = library.with_suffix('.v')
-            invoke(cli, 'check', library)
+            effect = invoke(cli, 'check', library)
+            require('readers unchanged scratch 0' in effect, effect)
             actual = invoke(cli, 'trace', example)
             require(actual == example.with_suffix('.out').read_text(), actual)
             shutil.copyfile(library, path.with_name(library.name))
@@ -242,6 +278,7 @@ def main():
         check_gather(cli, path)
         check_positions(cli, path)
         check_control(cli, path)
+        check_two_writes(cli, path)
         check_rejections(cli, path)
     print('Indexed reader checks passed.')
 
