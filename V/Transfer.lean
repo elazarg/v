@@ -240,6 +240,9 @@ def quote (env : List Entry) (s : Store) (op : Op)
         simp [Store.held])
     else throw s!"handle '{dest}' is already live"
   | .push name expr =>
+    -- As for call arguments, fund the read before evaluating any helper.
+    -- The combined transfer below still charges that read just once.
+    preflight expr.readCost 0
     let value ← expr.evalPool s
     let t ← s.take name
     match h : t.asset with

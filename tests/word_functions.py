@@ -149,6 +149,16 @@ def check_preflight(cli, path):
         fixture(path, decl, body, steps=1)
         reject(cli, path, f'need {need} free steps, only 1 guaranteed')
 
+    for kind in ('array', 'queue'):
+        fixture(path, decl, f'{kind} a; push a h16(absent); drop a;', steps=1)
+        reject(cli, path, f'need {price + 1} free steps, only 0 guaranteed')
+
+        # A successful push charges the argument once, including in the audit.
+        fixture(path, FUNCTIONS, f'{kind} a; push a double(3); drop a;')
+        action, ledger = trace_event(invoke(cli, 'trace', path).splitlines(), 'push a 6 ')
+        require(fields(action)['reads'] == 5, action)
+        require(fields(ledger)['work'] == 5 + (2 if kind == 'array' else 1), ledger)
+
     # All call sites must link even if a pool never selects the branch.
     fixture(path, FUNCTIONS, 'if 0 { word out = double(1, 2); drop out; } else {};')
     reject(cli, path, 'wrong number of arguments')
