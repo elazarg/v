@@ -4,7 +4,7 @@ namespace V.Library
 
 open System
 
-private structure UnitSource where
+structure UnitSource where
   path : FilePath
   source : Parser.Preamble
   scope : Scope
@@ -66,8 +66,8 @@ end
 
 /-- Only after seeing every import route can the linker decide whether
     a particular declaration has a public spelling in this program. -/
-private def Loaded.linkPool (loaded : Loaded) (root : Scope) (pool : Pool) (decls : List Decl := []) :
-    List Decl × Driver × List (FilePath × String) := Id.run do
+private def Loaded.linkPool (loaded : Loaded) (root : Scope) (pool : Pool) :
+    Pool × List (FilePath × String) := Id.run do
   let mut pool := { pool with imports := [] }
   let mut origins := []
   for unit in loaded.units do
@@ -83,14 +83,28 @@ private def Loaded.linkPool (loaded : Loaded) (root : Scope) (pool : Pool) (decl
       functions := functions ++ pool.functions
       types := types ++ pool.types
       owners := owners ++ pool.owners }
-  return (decls, .pool pool, origins)
+  return (pool, origins)
+
+/-- Backends need the defining scope to resolve private word calls. Keep that
+    scope and its declarations from the same parse as the linked pool. -/
+structure Bundle where
+  pool : Pool
+  origins : List (FilePath × String)
+  units : List UnitSource
+
+def loadBundle (path : FilePath) : IO Bundle := do
+  unless path.extension == some "vlib" do throw (IO.userError "expected a .vlib library")
+  let (loaded, root) ← loadLibrary (← IO.FS.realPath path) [] {}
+  let (pool, origins) := loaded.linkPool root
+    { steps := 0, cells := 0, slots := 0, frames := 0, body := [], wordPrices := root.words.prices }
+  return ⟨pool, origins, loaded.units.reverse⟩
 
 /-- Retain canonical source paths so tools can distinguish identically named
     functions in separate programs. Only library functions have entries. -/
 def loadWithOrigins (path : FilePath) : IO (List Decl × Driver × List (FilePath × String)) := do
   if path.extension == some "vlib" then
-    let (loaded, root) ← loadLibrary (← IO.FS.realPath path) [] {}
-    return loaded.linkPool root { steps := 0, cells := 0, slots := 0, frames := 0, body := [], wordPrices := root.words.prices }
+    let bundle ← loadBundle path
+    return ([], .pool bundle.pool, bundle.origins)
   let (decls, driver) ← readParsed path parseFile
   let .pool pool := driver | return (decls, driver, [])
   let pool := { pool with
@@ -100,7 +114,8 @@ def loadWithOrigins (path : FilePath) : IO (List Decl × Driver × List (FilePat
   let canonical ← IO.FS.realPath path
   let (loaded, root) ← loadImports canonical [] {} pool.imports
   let pool ← checked path (root.words.bindPool pool)
-  return loaded.linkPool root pool decls
+  let (pool, origins) := loaded.linkPool root pool
+  return (decls, .pool pool, origins)
 
 /-- Parse a program and resolve each library once in dependency order. -/
 def load (path : FilePath) : IO (List Decl × Driver) := do

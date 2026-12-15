@@ -134,13 +134,14 @@ private def recoveryPolicy (fs : List Linear.Function) (types : List LinearType)
   unless f.space.dominated (.const 0) do throw "recovery requires progress with zero free cells"
   return f
 
-def link (p : Pool) (name : String) (resume cancel : Option String)
+/-- Reuse the checked table when a client also needs the individual kernels. -/
+def linkTable (table : Borrow.Table) (name : String) (resume cancel : Option String)
     (recover : Option String := none) : Except String Handler := do
-  let fs := (← Borrow.link p).owners
+  let fs := table.owners
   let f ← Entry.checked 1 fs name
-  let recovery ← recover.mapM (recoveryPolicy fs p.types)
+  let recovery ← recover.mapM (recoveryPolicy fs table.types)
   unless hasOutput f.input do throw "pipe needs a state array and an output array"
-  if ModuleName.isPrivate f.output.name || !f.output.publicExits p.types then
+  if ModuleName.isPrivate f.output.name || !f.output.publicExits table.types then
     throw "pipe requires a public function and public exits"
   let row := casesOf f.output
   if row.isEmpty then throw "pipe handler must return public exits"
@@ -158,6 +159,10 @@ def link (p : Pool) (name : String) (resume cancel : Option String)
   | some a, some r, some c =>
     return ⟨f, some ⟨← followup fs r a f.output, ← followup fs c a f.input⟩, recovery⟩
   | _, _, _ => throw "More requires --resume NAME and --cancel NAME"
+
+def link (p : Pool) (name : String) (resume cancel : Option String)
+    (recover : Option String := none) : Except String Handler := do
+  linkTable (← Borrow.link p) name resume cancel recover
 
 private def blank (n : Nat) : Buffer :=
   ⟨Array.replicate n ⟨0, by decide⟩, n, by simp⟩
