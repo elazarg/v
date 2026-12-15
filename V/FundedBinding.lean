@@ -18,7 +18,7 @@ structure OwnerBinding (s : Store) (a b : Port) where
   input : Pattern.check a source = .ok inputs
   output : Pattern.check b dest = .ok outputs
   take : inputs.take s = .ok taken
-  put : ∀ x, ∃ next, outputs.put taken.rest x = .ok next
+  fresh : (outputs.names ++ taken.rest.live.map Prod.fst).Nodup
 
 variable {p : Pool} {s : Store} {k : Nat} {a b : Port}
 
@@ -68,7 +68,7 @@ private theorem OwnerBinding.of_run (plan : Plan p) (env : List Entry)
     c.Admitted plan env xs body := by
   cases lookup with
   | resolved f xs resolved =>
-    obtain ⟨⟨store, installed⟩, put⟩ := c.put r.val.out
+    obtain ⟨⟨store, installed⟩, put⟩ := (c.outputs.put_iff c.taken.rest r.val.out).mpr c.fresh
     let depth := ((f.body.charge 1).estimate xs c.taken.value).depth
     let check := fun need depth => plan.state.preflightCall (c.reads + need) depth
     let transfer := fun message =>

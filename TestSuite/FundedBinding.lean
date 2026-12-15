@@ -33,7 +33,7 @@ example (table : Borrow.Table) (body : Body 2 .array .array) {req : Form 2}
     values := [1,8], inputs := .leaf "a", outputs := .leaf "a"
     taken := ⟨bookingInput, .empty, .refl _⟩
     read := rfl, input := rfl, output := rfl, take := rfl
-    put := fun _ => ⟨_, rfl⟩ }
+    fresh := by simp [Pattern.names, Store.empty] }
   have funded := (beforeInstall table).portable_bindWithSpace [] table c bookingWords
     lookup lookup (Code.PortableAt.refl ready) space (by rw [show c.reads = 0 from rfl, Nat.zero_add]; exact steps) frames
   obtain ⟨_, next, _, ok, _⟩ := funded.1
