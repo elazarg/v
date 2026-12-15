@@ -153,6 +153,21 @@ def scan (b : Body k r) (data : Vector Word n) (args : Vector Word k) (reverse :
     {p : Pass k n r // p.work ≤ 1 + n * (1 + b.limit)} :=
   b.scanCount data args reverse n (Nat.le_refl _)
 
+/-- A different proof of early termination changes only the loop bound. -/
+theorem scan_congr {a b : Body k r} (same : a.run = b.run)
+    (data : Vector Word n) (args : Vector Word k) (reverse : Bool) :
+    (a.scan data args reverse).val = (b.scan data args reverse).val := by
+  suffices ∀ (p : Pass k n r) (offset left : Nat) (h : offset + left ≤ n),
+      go reverse a p offset left h = go reverse b p offset left h from this _ _ _ _
+  intro p offset left h
+  induction left generalizing p offset with
+  | zero => rfl
+  | succ left ih =>
+    simp only [go, visit, same]
+    split
+    · rfl
+    · exact ih _ _ _
+
 /-- The caller evaluates and pays for the limit once before entry.
     Updates to the arguments during the pass cannot change the count. -/
 def scanUpTo (b : Body k r) (data : Vector Word n) (args : Vector Word k)

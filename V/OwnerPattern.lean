@@ -100,6 +100,38 @@ def put {p : Port} (pat : Pattern p) (s : Store) (x : p.El) :
     Except String {out : Store // out.live = pat.bindings x ++ s.live} :=
   install s (pat.bindings x)
 
+/-- The destination names do not depend on any result or private payload. -/
+def names : {p : Port} → Pattern p → List String
+  | _, .leaf name => [name]
+  | _, .pair l r => l.names ++ r.names
+
+theorem binding_names {p : Port} (pat : Pattern p) (x : p.El) :
+    (pat.bindings x).map Prod.fst = pat.names := by
+  induction pat with
+  | leaf => rfl
+  | pair l r ih jh => simp [bindings, names, ih, jh]
+
+private theorem install_fresh (s : Store) (xs : List Binding)
+    (h : ((xs ++ s.live).map Prod.fst).Nodup) : ∃ out, install s xs = .ok out := by
+  induction xs with
+  | nil => exact ⟨_, rfl⟩
+  | cons head tail ih =>
+    rcases head with ⟨name, asset⟩
+    simp only [List.cons_append, List.map_cons, List.nodup_cons] at h
+    obtain ⟨⟨rest, hr⟩, ok⟩ := ih h.2
+    have fresh : rest.Fresh name := by rw [Store.Fresh, hr]; exact h.1
+    simp [install, ok, fresh, bind, Except.bind, pure, Except.pure]
+
+/-- A single freshness check suffices for every possible exit of a provider. -/
+theorem put_iff {p : Port} (pat : Pattern p) (s : Store) (x : p.El) :
+    (∃ next, pat.put s x = .ok next) ↔ (pat.names ++ s.live.map Prod.fst).Nodup := by
+  rw [← pat.binding_names x, ← List.map_append]
+  constructor
+  · rintro ⟨⟨out, installed⟩, _⟩
+    rw [← installed]
+    exact out.unique
+  · exact install_fresh _ _
+
 theorem footprint {p : Port} {pat : Pattern p} {x : p.El} {s rest : Store}
     (h : s.live.Perm (pat.bindings x ++ rest.live)) :
     s.held = held x + rest.held ∧ s.cells = cells x + rest.cells := by

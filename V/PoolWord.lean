@@ -94,10 +94,10 @@ def assignWord (s : Store) (name : String) (expr : Expr) : Except String (Transf
       balance := by rw [t.held_eq, h]; simp [Store.held, Asset.held] }
   | _ => throw s!"'{name}' is not a word"
 
-/-- Immediate equality is the original exact count test. A computed
+/-- Immediate equality or inequality is the original exact count test. A computed
     condition evaluates a word and tests it for nonzero. -/
 def conditionCost : Expr → Nat
-  | .compare .eq lhs (.lit _) => lhs.cost + 1
+  | .compare .eq lhs (.lit _) | .compare .ne lhs (.lit _) => lhs.cost + 1
   | test => test.cost + 1
 
 def testCondition (s : Store) (test : Expr) : Except String (Transfer s) := do
@@ -106,6 +106,9 @@ def testCondition (s : Store) (test : Expr) : Except String (Transfer s) := do
     | .compare .eq lhs (.lit value) => do
       let n ← lhs.evalPool s
       pure (n == value, s!"{n} == {value}")
+    | .compare .ne lhs (.lit value) => do
+      let n ← lhs.evalPool s
+      pure (n != value, s!"{n} != {value}")
     | _ => do
       let w ← test.toWord s
       pure (w.val != 0, s!"{w.val} != 0")

@@ -38,15 +38,32 @@ All handles share one namespace. The [store](../V/Allocator.lean) carries a proo
 
 At every transition, live cell and slot counts must fit the header. Free capacity is the limit minus current occupancy. Dropping a queue or array, popping a queue element, and dispatching or cancelling a job make capacity available to later operations. An array pop keeps its allocation for reuse. [The pool checker](../V/Pool.lean) tracks peak occupancy and peak frame reservations independently. No capacity can be exchanged for computational steps.
 
+## Metering across contexts
+
+What does a quoted step or frame buy? A step pays for an operation of the abstract machine. A frame reserves space for one activation using the conventions below. Cells and slots are counted separately.
+
+| Context | Data and work | Frame convention |
+| --- | --- | --- |
+| Word helper | Unsigned 32-bit words. Evaluate arguments once, then charge the body, including its return. | Inlined into the caller. |
+| Array call | Word elements. The caller funds argument reads, one dispatch and the body grant. A refusal consumes its actual work. | The body includes its own frame. Direct nested calls add depth. |
+| Owning call | Words and exact counts with checked conversions. The grant includes dispatch. Fund argument reads separately. | Reserve the estimated depth including the entry frame. A contract call uses the public cap even if this execution takes a shallow branch. |
+| Pool | One finite ledger across operations. Queues store naturals, arrays store words. | The driver adds no frame. The reported peak is the largest reservation needed for admission. |
+| Register job | Natural-number register. A grant funds the worker. Dispatch spends a separate administrative step. | The job slot holds the root. A leaf can run with zero additional frames. |
+| [Terminal](Terminal.md) | Natural-number state persists. The budget resets for each event, including startup. | The handler itself needs zero. Calling a register function needs one plus its frame bound. |
+
+For example, ten separate events squaring a field initially equal to two each cost four steps and leave 2¹⁰²⁴ in the field. A natural-number operation has unit cost even when the host requires many machine instructions. Neither operand size nor formatting output is metered in bytes. [Executable boundary checks](../tests/uniformity.py) include that example and a public 99-frame contract whose caller must reserve 100 frames.
+
+In an array body, `push a next(x);` consumes an already reserved slot. It pays the formula cost, including the operand read that supplies the stored value. A variable or literal costs one. A pool push also covers its own allocation and possible copying. It reads a non-literal expression once before the transfer and adds that charge to the usual push price.
+
 ## A queue that owns future work
 
-The [two-stack FIFO](../V/Queue.lean) represents its contents by `front ++ reverse(back)`. Its potential is twice the size of the back stack. Every push pays three credits, spends one and stores two. Every successful pop pays one new credit. The proof for a pop establishes
+The [two-stack FIFO](../V/Queue.lean) represents its contents by `front ++ reverse(back)`. Its potential is twice the size of the back stack. After evaluating its operand, a push pays three credits, spends one and stores two. Every successful pop pays one new credit. The proof for a pop establishes
 
 ```text
 1 + potential before = actual pop work + potential after
 ```
 
-When the front is empty, transferring k values consumes the 2k credits they carry. After two pushes in [the queue example](../examples/pool.v), the first pop spends five steps with just one step drawn from the free balance. The queue supplies the other four. Moving a queue preserves its potential. Dropping a nonempty queue requires one step per live cell up front and then releases all unused potential. This choice makes cleanup funding an explicit obligation.
+When the front is empty, transferring k values consumes the 2k credits they carry. After two pushes in [the queue example](../examples/pool.v), the first pop spends five steps with just one step drawn from the free balance. The queue supplies the other four. Moving a queue preserves its potential. Dropping a nonempty queue requires one step per live cell up front and then releases all unused potential. For example, creating a queue, pushing two literals and dropping it requires ten credits at entry. Six are spent. The four held credits return only after the three-step drop has been funded.
 
 ## Dynamic arrays and large integers
 
@@ -148,7 +165,7 @@ The [entry gate](../V/ArrayRoutine.lean) takes the smaller certified estimate wh
 - An ordinary early return is successful. It keeps completed writes and skips the rest of the loop and function. An unsuccessful reservation or short report guarantees the unchanged owner. The guarantee follows from placement before edits, so no backup copy is needed.
 - The checker resolves array and owning calls and checks their names, arities, alias rules, owner patterns and word literals even inside unused success, recovery and conditional blocks. It also checks worker names for both forms of `spawn` throughout nested recovery blocks. Existence of a live word, queue or buffer is required only on the selected path. Pool inputs are closed. Preflight evaluates the functions on these inputs, checks ownership and storage along the path taken and credits the exact refund for ordinary array calls. Dispatched jobs and calls through capped contracts expose only the guaranteed refund during preflight.
 
-The array checker uses the same [search for a polynomial proof](Design.md#searching-for-a-bound-proof) as register functions. A guard costs one plus the coefficientwise maximum of returning and continuing. A reservation costs one plus the maximum of returning and copying up to `n` words before continuing. An element loop costs at most `1 + n * (1 + body bound)`. The example's `update` infers `3*n + 4` and advertises `3*n + 7`, which direct callers reserve. [Array checker](../V/ArrayChecker.lean)
+The array checker uses the same [search for a polynomial proof](Design.md#searching-for-a-bound-proof) as register functions. The immediate return guards `if x == 0 { return; }`, `if 0 == x { return; }` and `if x != 0 {} else { return; }` use the same instruction. A guard costs one plus the coefficientwise maximum of returning and continuing. A reservation costs one plus the maximum of returning and copying up to `n` words before continuing. An element loop costs at most `1 + n * (1 + body bound)`. The example's `update` infers `3*n + 4` and advertises `3*n + 7`, which direct callers reserve. [Array checker](../V/ArrayChecker.lean)
 
 ### Pricing an existing spare slot
 
@@ -253,7 +270,7 @@ A pool word is a named cell. Its value can be read any number of times. The hand
 
 * `word count = min(limit, len(weights) / 2);` evaluates a natural number. Length means initialized length. A literal, a word read and a length query cost one step each. Division by a positive literal adds two steps including the divisor, and `min` adds one to the costs of both arguments. Binding or `set` adds one. This example costs six steps. Binding needs one new cell and assignment reuses the existing one.
 * Counts stay exact through minima and division by positive literals. Other arithmetic, comparisons and `select` require word inputs. Storage and word operands reject counts above 4,294,967,295. [Expr.toWord_exact](../V/PoolWord.lean) proves that successful conversion preserves the value. Word operations wrap at 32 bits. In particular, `1 / 0` now produces zero in a pool too.
-* `if count == 0 { ... } else { ... };` compares a count expression to an immediate natural. It costs the left expression plus one. Other conditions evaluate a word and spend one more step to test for nonzero. Only one block runs.
+* `if count == 0 { ... } else { ... };` compares a count expression to an immediate natural. Either operand order and both `==` and `!=` cost the count expression plus one. Other conditions evaluate a word and spend one more step to test for nonzero. Only one block runs.
 * `call smallest(low, weights, word count)` passes a copy. Immediate literals are free. Every other argument costs its expression price, one for a name or three for `word count + 1`. The trace reports this work as `reads` in addition to the body reservation. Admission requires both, even on refusal. [Pool.apply_resources](../V/Transfer.lean) and [Transfer.reads_accounted](../V/PoolWord.lean) relate the call to the same loan with literal arguments, including its preflight, result and refund.
 * `then { ... }` runs on success, including an early return. `then word x` binds a fresh word for one step and one cell. Either that binding or `then push q` can precede the success block. The loan ends before delivery. A refused call skips both delivery and success, returning the owner and its refund before `else`. Missing storage for a successful delivery is a checking error.
 

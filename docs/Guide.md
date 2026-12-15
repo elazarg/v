@@ -511,7 +511,7 @@ Declare array functions in a library or inside the pool before its operations. A
 | `mac digit factor carry;` | Pay 1 to compute `digit * factor + carry`. Write the low word to the current element and the high word to the carry parameter. Use distinct factor and carry parameters. |
 | `if value > limit { set value = limit; }` | In a single-array function, fixed edit with readers or element scan, pay for the condition, one branch and the chosen arm. An optional `else` supplies the zero case. A computed early return can precede a reservation. |
 | `if carry == 0 { return; }` | Pay 1 to test a word against a literal. On equality pay 1 more and return from the function. |
-| `push a carry;` | Pay 1 and consume the reserved slot. The fixed-length continuation sees the new length. |
+| `push a carry;` | Pay the expression cost (1 for a single word) and consume the reserved slot. The fixed-length continuation sees the new length. |
 | `return call f(buf, expr);` | Forward a word or refusal. Pay for argument expressions, one invocation, one return and the child body. |
 | `return;` | Pay 1 and return from the function. Put it last in its block. |
 
@@ -550,7 +550,7 @@ Inside an owning function, use [`borrow first.appendRecord(item) then word check
 
 This grammar covers the main forms. See [ownership](Ownership.md#ownership-proof-clauses) for additional proof clauses, [modularity](Modularity.md#what-crosses-the-boundary) for contract calls and [the parser](../V/Parser) for all accepted syntax.
 
-A file may end with one pool or one [terminal](Terminal.md#syntax). `check` validates the whole file. `run` executes a top-level register function. `price` accepts register and array functions, preferring a register function when names coincide. Pool-local functions participate in pool preflight and appear in `check` and `trace`. Use `trace` for a pool and `play` for a terminal.
+A file may end with one pool or one [terminal](Terminal.md#syntax). `check` validates the whole file. `run` executes a top-level register function. `price` accepts register and array functions. A name shared by both is a duplicate declaration. Pool-local functions participate in pool preflight and appear in `check` and `trace`. Use `trace` for a pool and `play` for a terminal.
 
 ```text
 file        ::= declaration+ | declaration* (pool | terminal)
@@ -560,7 +560,7 @@ import      ::= "use" quoted-relative-vlib-path ";"
 pool        ::= "pool" "steps" natural "cells" natural "slots" natural
                 "frames" natural "{" import* (wordfn | owndecl | arrayfn)* (operation ";")* "}"
 operation   ::= "draw" natural | "release" natural | "burn" natural
-              | "queue" name | "array" name | "push" name natural | "pop" name
+              | "queue" name | "array" name | "push" name wordexpr | "pop" name
               | "read" name natural | "write" name natural natural
               | "muladd" name natural natural | "move" name name | "drop" name
               | "spawn" name name "(" natural "," (natural | "pop" name) ")"
@@ -628,7 +628,7 @@ arraystmt   ::= "try" "reserve" name "else" "return" ";"
               | "if" wordexpr "{" arraystmt* "}" ("else" "{" arraystmt* "}")?
               | "set" wordref "=" wordexpr ";" | emit
               | child ("into" wordref)? ";" | "return" child ";"
-              | "push" name wordref ";" | "return" wordexpr? ";"
+              | "push" name wordexpr ";" | "return" wordexpr? ";"
 visitlimit  ::= natural | "len" "(" name ")" | "bits" "(" "len" "(" name ")" ")"
 wordprobe   ::= "index" name "=" wordexpr "in" name
 editblock   ::= "{" (slotstmt | "if" (wordexpr | wordprobe) editblock ("else" editblock)?)* "}"

@@ -54,7 +54,8 @@ private def ArrayStmt.mapExpressions (f : Expr → Except String Expr) :
   | .atIndex cursor array offset hit miss =>
       return .atIndex cursor array (← f offset) (← hit.mapExpressions f (mapProbe f))
         (← miss.mapExpressions f (mapProbe f))
-  | stmt@(.reserve ..) | stmt@(.mac ..) | stmt@(.push ..) => pure stmt
+  | .push name value => return .push name (← f value)
+  | stmt@(.reserve ..) | stmt@(.mac ..) => pure stmt
 
 /-- Transform the executable expressions in an array routine. -/
 def ArrayFn.mapExpressions (f : Expr → Except String Expr) (fn : ArrayFn) : Except String ArrayFn := do
@@ -89,21 +90,35 @@ decreasing_by
 def OwnFn.mapExpressions (f : Expr → Except String Expr) (fn : OwnFn) : Except String OwnFn := do
   return { fn with body := ← fn.body.mapM (OwnStmt.mapExpressions f) }
 
-/-- Transform the executable expressions in a pool command and its continuations. -/
-def Op.mapExpressions (f : Expr → Except String Expr) : Op → Except String Op
-  | .word name value => return .word name (← f value)
-  | .assign name value => return .assign name (← f value)
-  | .branch test yes no =>
-      return .branch (← f test) (← yes.mapM (mapExpressions f)) (← no.mapM (mapExpressions f))
-  | .apply fn target inputs args delivery success none =>
-      return .apply fn target inputs (← args.mapM f) delivery (← success.mapM (mapExpressions f)) none
-  | .apply fn target inputs args delivery success (some fallback) =>
-      return .apply fn target inputs (← args.mapM f) delivery (← success.mapM (mapExpressions f))
-        (some (← fallback.mapM (mapExpressions f)))
-  | .bindOwner dest fn source args => return .bindOwner dest fn source (← args.mapM f)
-  | op@(.draw ..) | op@(.release ..) | op@(.burn ..) | op@(.queue ..) | op@(.array ..)
-  | op@(.push ..) | op@(.pop ..) | op@(.read ..) | op@(.write ..) | op@(.muladd ..)
-  | op@(.move ..) | op@(.drop ..) | op@(.spawn ..) | op@(.spawnFrom ..)
-  | op@(.grant ..) | op@(.dispatch ..) | op@(.cancel ..) => pure op
+mutual
+  /-- Link each child with its own diagnostic site. Site lookup is deferred
+      until an error, so successful linking never indexes into a list. -/
+  def Op.mapExpressions (f : Expr → Except String Expr) (op : Op) :
+      Except (OpSite → String) Op := do
+    let resolve := fun e => (f e).mapError fun msg site => site.addContext op msg
+    match op with
+    | .word name value => return .word name (← resolve value)
+    | .assign name value => return .assign name (← resolve value)
+    | .branch test yes no =>
+      return .branch (← resolve test) (← mapBlock f 0 yes) (← mapBlock f yes.length no)
+    | .apply fn target inputs args delivery success none =>
+      return .apply fn target inputs (← args.mapM resolve) delivery (← mapBlock f 0 success) none
+    | .apply fn target inputs args delivery success (some fallback) =>
+      return .apply fn target inputs (← args.mapM resolve) delivery (← mapBlock f 0 success)
+        (some (← mapBlock f success.length fallback))
+    | .bindOwner dest fn source args => return .bindOwner dest fn source (← args.mapM resolve)
+    | .push name value => return .push name (← resolve value)
+    | .draw .. | .release .. | .burn .. | .queue .. | .array .. | .pop .. | .read ..
+    | .write .. | .muladd .. | .move .. | .drop .. | .spawn .. | .spawnFrom ..
+    | .grant .. | .dispatch .. | .cancel .. => return op
+
+  private def Op.mapBlock (f : Expr → Except String Expr) (offset : Nat) :
+      List Op → Except (OpSite → String) (List Op)
+    | [] => pure []
+    | child :: rest => do
+      let linked ← (child.mapExpressions f).mapError fun render site =>
+        render (site.children[offset]?.getD default)
+      return linked :: (← mapBlock f (offset + 1) rest)
+end
 
 end V

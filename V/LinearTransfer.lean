@@ -47,6 +47,9 @@ def bindOwner (fs : List Linear.Function) (s : Store) (space : Nat)
   let message := fun _ : Unit =>
     let params := String.intercalate ", " (source.pretty :: args.map toString)
     s!"call {fn}({params}) -> {dest} {f.output.name} need={r.need} spent={r.spent} returned={r.returned} held={held r.out}"
-  return (replaceOwners t outputs r next installed message).val
+  -- Pool peaks report the reservation checked at dispatch. The receipt
+  -- records only the depth reached on this particular return path.
+  let quoted := (replaceOwners t outputs r next installed message).val
+  return { quoted with frames := ((f.body.charge 1).estimate words t.value).depth }
 
 end V.Pool

@@ -28,7 +28,7 @@ def observe {b : Buffer} {space budget depth : Nat}
     with the two-stage library on all three paths, for every input. -/
 theorem append_refines {k : Nat} (i : Fin k) (args : Vector Word k) (b : Buffer)
     (space : Nat) :
-    observe ((Borrow.Program.reserve (.push i (.exit .bare))).run b args space) =
+    observe ((Borrow.Program.reserve (.push ⟨fun xs => xs[i], 1⟩ (.exit .bare))).run b args space) =
       appendOne b args[i] space := by
   have full := b.fits
   dsimp only [appendOne, Action.seq, Receipt.seq]
@@ -72,7 +72,7 @@ open V.Borrow
 
 def appendDecl : ArrayFn := {
   name := "append", array := "b", inputs := [], params := ["x"], budget := none,
-  body := [.reserve "b", .push "b" "x", .ret none] }
+  body := [.reserve "b", .push "b" (.var "x"), .ret none] }
 
 /- A concrete syntax tree passes the real array compiler. All successful
     and refused calls obey the independent reservation semantics. -/
@@ -83,7 +83,7 @@ theorem compile_append : ∃ p, compile appendDecl = .ok p ∧
   refine ⟨_, rfl, ?_⟩
   intro b args space
   refine Eq.trans ?_ (Owned.append_refines ⟨0, by decide⟩ args b space)
-  change Owned.observe (((Program.reserve (.push ⟨0, by decide⟩ (.exit .bare))).init 0 (@id (Vector Word 1))).run b args space) = _
+  change Owned.observe (((Program.reserve (.push ⟨fun xs => xs[0], 1⟩ (.exit .bare))).init 0 (@id (Vector Word 1))).run b args space) = _
   simp only [Owned.observe, Program.init, Outcome.full, id_eq, Nat.zero_add]
   rfl
 

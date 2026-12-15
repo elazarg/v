@@ -239,19 +239,20 @@ def quote (env : List Entry) (s : Store) (op : Op)
         rw [t.held_eq]
         simp [Store.held])
     else throw s!"handle '{dest}' is already live"
-  | .push name value =>
+  | .push name expr =>
+    let value ← expr.evalPool s
     let t ← s.take name
     match h : t.asset with
     | .queue q =>
-      return fixed (t.rest.put name (.queue (q.push value)) t.gone) 3 0 1
+      return (fixed (t.rest.put name (.queue (q.push value)) t.gone) 3 0 1
         s!"push {name} {value}" (by
           rw [t.held_eq, h]
           simp only [Store.held, Store.total_put, Asset.held, Queue.push_potential]
-          omega)
+          omega)).withReads expr.readCost
     | .buffer b =>
       let word ← wordLiteral value
       let edit := b.push word
-      return bufferChanged t h edit.after edit.work edit.scratch s!"push {name} {value}"
+      return (bufferChanged t h edit.after edit.work edit.scratch s!"push {name} {value}").withReads expr.readCost
     | .linear p _ => throw s!"'{name}' is a linear '{p.name}'"
     | .word _ | .job _ => throw s!"'{name}' is not a queue"
   | .pop name =>

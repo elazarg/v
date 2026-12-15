@@ -86,17 +86,17 @@ private def checkVocabulary (types other : List LinearType) (roots : List String
       for (_, shape) in t.cases do
         for name in shape.names do needed := needed.insert name
 
-private structure Provider (k : Nat) (a b : Port) where
+structure Provider (k : Nat) (a b : Port) where
   body : Body k a b
   spec : Interface k
   ok : spec.Conforms body
 
-private def provide (f : Function) (types : List LinearType) :
+def provide (f : Function) (types : List LinearType) :
     Except String (Provider f.decl.params.length f.input f.output) := do
   let ⟨spec, ok⟩ ← f.interface (f.output.publicExits types)
   return ⟨f.body.charge 1, spec, ok⟩
 
-private def compare (p q : Provider k a b) (names : List String) :
+def compare (p q : Provider k a b) (names : List String) :
     Except String (Replacement k a b) := do
   match h : p.spec.progress with
   | none => throw "reference needs an explicit progress allowance"
