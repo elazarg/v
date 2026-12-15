@@ -1,0 +1,86 @@
+// A line editor for a byte UART. Keep a nonzero prefix and a zero suffix.
+// Control word 0 describes the last write, word 1 the line under construction.
+export Action, editLine;
+
+exits Action {
+  Read(array, array);
+  Write(array, array);
+  Reject(array, array);
+  End(array, array);
+}
+
+fn position(mut array control) returns word steps infer {
+  let count = 0;
+  if index i = 1 in control { load control[i] into count; }
+  return count;
+}
+
+fn note(mut array control, word used, word sent) steps infer {
+  if index i = 0 in control { store control[i] sent; }
+  if index i = 1 in control { store control[i] used; }
+}
+
+fn appendByte(mut array line, word used, word value) returns word steps infer {
+  let written = 0;
+  if used == 0 {
+    for i in 0 .. len(line) { store line[i] 0; }
+  }
+  if index next = used in line {
+    store line[next] value;
+    set written = 1;
+  }
+  return written;
+}
+
+fn eraseLast(mut array line) steps infer {
+  for byte in reverse line {
+    if byte != 0 {
+      set byte = 0;
+      return;
+    }
+  }
+}
+
+fn formatLine(mut array line, word remaining) steps infer {
+  for byte in line limit remaining {
+    if byte == 9 { set byte = 32; }
+    set remaining = remaining - 1;
+  }
+}
+
+own fn editLine(array, array, word event) returns Action
+prove {
+  grant <= 20*capacity + 100, extra_cells <= 0, frames <= 2, growth <= 0;
+  progress with 0 free_cells;
+} {
+  borrow first.position() into used;
+  if (event == 10) + (event == 256) {
+    if (used == 0) * (event == 256) {
+      wrap Action.End;
+    } else {
+      borrow second.formatLine(used);
+      borrow first.note(0, used);
+      wrap Action.Write;
+    }
+  } else {
+    if event == 8 {
+      if used != 0 {
+        borrow second.eraseLast();
+        word shorter = used - 1;
+        borrow first.note(shorter, 0);
+        wrap Action.Read;
+      } else { wrap Action.Reject; }
+    } else {
+      if event == 0 {
+        wrap Action.Reject;
+      } else {
+        borrow second.appendByte(used, event) into ok;
+        if ok != 0 {
+          word longer = used + 1;
+          borrow first.note(longer, 0);
+          wrap Action.Read;
+        } else { wrap Action.Reject; }
+      }
+    }
+  }
+}

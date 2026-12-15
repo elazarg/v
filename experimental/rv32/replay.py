@@ -121,15 +121,16 @@ def indicator(env, folder):
         rejected(env, SERVICE, replace(budget, **{limit: value}), folder / limit, msg)
     for name, before, after, msg in [
         ('underpriced', 'grant <= 88', 'grant <= 87', 'grant'),
-        ('unsupported', 'let space = 0;', 'let space = 0; for x in output { set space = x; }',
-         'expected a fixed edit'),
+        ('unsupported', 'let space = 0;',
+         'let space = 0; if index at = 0 in output { swap output[at] output[at]; }',
+         'swap is outside the native subset'),
     ]:
         path = folder / (name + '.vlib')
         source = SERVICE.read_text().replace(before, after)
         if name == 'unsupported':
-            # The scan is valid V. Let it reach lowering so this specifically
+            # The swap is valid V. Let it reach lowering so this specifically
             # checks rejection by the target and not by source admission.
-            source = source.replace('grant <= 88', 'grant <= 3*capacity + 100')
+            source = source.replace('grant <= 88', 'grant <= 100')
         path.write_text(source)
         rejected(env, path, budget, folder / name, msg)
 
@@ -157,10 +158,77 @@ def packet(env, folder):
     live(out, wire, payload)
 
 
+def editor(env, folder):
+    out = folder / 'editor'
+    budget = Budget(32, 455, 2, 38)
+    # Include full-buffer rejection, deletion while empty, reusing a stale
+    # output buffer, tabs near the end of the prefix and EOF with pending data.
+    wire = (b'\x08\x00\nabc\x08X\tY\t\n' + b'A' * 33 + b'\x08B\n' +
+            bytes(range(256)) + b'\nlast\n')
+    vectors = [(x,) for x in wire + b'unfinished'] + [(256,)]
+    lower(env, HERE / 'editor.vlib', 'editLine', budget, out, vectors)
+    link(out, budget.width)
+    rows = audit(out, budget.width, vectors)
+    pending = bytearray()
+    payload = bytearray()
+    for i, ((event,), row) in enumerate(zip(vectors, rows)):
+        tag = 0
+        if event in (10, 256):
+            tag = 3 if event == 256 and not pending else 1
+            text = pending.replace(b'\t', b' ')
+            require(row[1] == len(text) and bytes(row[5:5+row[1]]) == text, row)
+            if i < len(wire):
+                payload.extend(text)
+            pending.clear()
+        elif event == 8:
+            if pending:
+                pending.pop()
+            else:
+                tag = 2
+        elif event == 0 or len(pending) == budget.width:
+            tag = 2
+        else:
+            pending.append(event)
+        require(row[0] == tag and row[2] == len(pending), (event, row))
+        require(bytes(row[5:5+len(pending)]) == pending, (event, row))
+    live(out, wire, payload)
+
+
+def limbs(env, folder):
+    out = folder / 'limbs'
+    budget = Budget(9, 164, 2, 15)
+    rng = random.Random(51)
+    mask = 2**32 - 1
+    vectors = []
+    for count in (0, 1, 4, 8, 9, 10, 255):
+        for stop in range(budget.width + 1):
+            data = [rng.getrandbits(32) for _ in range(budget.width)]
+            if stop < budget.width:
+                # Force a zero result at this visit without changing earlier ones.
+                carry = mask
+                for x in data[::-1][:stop]:
+                    carry = (x * mask + carry) >> 32
+                data[-1-stop] = carry
+            vectors.append((count, 0, 0, 37, 42, *data))
+    lower(env, HERE / 'limbs.vlib', 'multiply', budget, out, vectors)
+    link(out, budget.width)
+    rows = audit(out, budget.width, vectors)
+    for vector, row in zip(vectors, rows):
+        expected = list(vector[5:])
+        carry = mask
+        for j in range(1, min(budget.width, vector[0]) + 1):
+            carry, expected[-j] = divmod(expected[-j] * mask + carry, mask + 1)
+            if expected[-j] == 0:
+                break
+        require(row[:-1] == (0, carry, carry, 37, 42, *expected), (vector, row))
+
+
 if __name__ == '__main__':
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
         env = prepare(folder)
         indicator(env, folder)
         packet(env, folder)
+        editor(env, folder)
+        limbs(env, folder)
     print('Freestanding controller replay passed.')

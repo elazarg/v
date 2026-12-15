@@ -97,7 +97,7 @@ Before promoting a general rule, test it in at least two unrelated programs and 
 | 49. Run a controller across a device boundary | [Hosted adapter tested](../experimental/device/README.md) | Drive the [indicator](Indicator.md) over a duplex socket, including reset, incomplete commands, disconnect and timeout. A standalone target still needs startup, storage and device support. |
 | 50. Compare a controller on a target | [Two RV32 images tested](#milestone-50-results) | Boot the indicator and a modular rolling checksum in QEMU. Compare exit tags, every buffer word and live UART output. |
 | 51. Close remaining expression gaps | Next core work | Compare a guarded calculation in a branch condition, a stream and a batch. Preserve count semantics, spare-capacity rules and any proofs of progress that depend on the value. |
-| 52. Connect source and target execution | Next experiment | Prove that lowering preserves word calculations and checked memory access, including wrap and zero division. Compare measured dispatch work independently of source admission. |
+| 52. Connect source and target execution | [Scan arithmetic proved](#scan-results) | Prove that lowering preserves word calculations and checked memory access, including wrap and zero division. Compare measured dispatch work independently of source admission. |
 
 Advance by demonstrated capability. If an experiment exposes a more basic obstruction, record the failing case and change the next milestone explicitly. Replays of known tasks remain development evidence.
 
@@ -394,6 +394,12 @@ The [virtual device](../experimental/device/README.md) exercises the indicator t
 The [freestanding experiment](../experimental/rv32/README.md) lowers two existing language constructs directly into machine code. A handler lends one buffer at a time and returns both owners under a named exit. The new IR keeps those operations visible to the evaluator and LLVM emitter. The backend reuses the source checker and the same module identities, including private helper names that collide across imports.
 
 The [indicator](Indicator.md) and [packet statistics](../experimental/rv32/packet/packet.vlib) matched the reference at all 1,038 tested dispatches in QEMU. The live driver uses a polling UART. A separate instrumented image can seed arbitrary state and report the full result. The live indicator uses 508 bytes of code and 24 bytes of BSS in this build. Its 88-step allowance continues to apply to the abstract machine. Machine-code equivalence, target timing guarantees and real device integration remain open.
+
+## Scan results
+
+[Element scans](../experimental/rv32/README.md#scan-semantics-and-proof-boundary) now reach RV32. The source evaluator and IR interpreter share an in-bounds traversal. A Lean proof relates the emitted cursor calculation in a word model to the source index. The whole visit still requires a simulation proof. The line editor and limb arithmetic test add 391 dispatches to the target replay. Clearing a buffer exposed a dependency on `memset`, now supplied as a stackless target routine.
+
+The editor also exposed a source issue. A limit returned by a loan lost its useful bound when it went out of scope. The [existing retry for trims](Ownership.md) now chooses a capacity-based estimate for limited scans too. Both estimates remain available to a concrete call. No syntax change was needed.
 
 ## Generalization
 

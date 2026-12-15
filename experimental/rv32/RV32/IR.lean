@@ -6,9 +6,16 @@ import V.WordExpr
 namespace RV32
 open V
 
+/-- An element denotes a saved address in a live probe or scan. Its
+    binding depth is independent of the word used to obtain the address. -/
+inductive Place where
+  | slot (i : Nat)
+  | element (depth : Nat)
+  deriving Repr, Inhabited
+
 inductive Term where
   | lit (value : Word)
-  | slot (i : Nat)
+  | read (fromPlace : Place)
   | bin (op : Bin) (x y : Term)
   | cmp (op : Cmp) (x y : Term)
   | choose (c x y : Term)
@@ -16,14 +23,18 @@ inductive Term where
   | call (fn : Nat) (args : List Term)
   deriving Repr, Inhabited
 
-/-- An address is the index saved on entry to the hit arm of a probe.
-    Its depth distinguishes nested probes even if the offset word changes. -/
+inductive Extent where
+  | all
+  | limit (maxVisits : Term)
+  | divided (divisor : Nat)
+  deriving Repr, Inhabited
+
 inductive Stmt where
-  | assign (i : Nat) (value : Term)
+  | assign (dest : Place) (value : Term)
   | branch (test : Term) (yes no : List Stmt)
-  | probe (depth : Nat) (offset : Term) (yes no : List Stmt)
-  | load (depth dest : Nat)
-  | store (depth : Nat) (value : Term)
+  | probe (offset : Term) (yes no : List Stmt)
+  | scan (reverse : Bool) (extent : Extent) (body : List Stmt)
+  | mac (item factor carry : Place)
   | ret (value : Term)
   deriving Repr, Inhabited
 

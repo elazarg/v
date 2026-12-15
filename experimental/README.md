@@ -4,7 +4,7 @@ Run the exploratory replays separately. The main build has no dependency on this
 
 | Study | Observation | What would justify a language feature? |
 | --- | --- | --- |
-| [Freestanding RV32](rv32/README.md) | A shared controller IR feeds an interpreter and an LLVM backend. Two V libraries boot in QEMU with matching state and UART output. | Prove that the lowering preserves behavior and identify the physical resource guarantees a target can support. |
+| [Freestanding RV32](rv32/README.md) | A shared controller IR feeds an interpreter and an LLVM backend. Four controllers boot in QEMU with matching exit tags and buffer state. Three also exercise live UART output. | Prove that the lowering preserves behavior and identify the physical resource guarantees a target can support. |
 | [Virtual device](device/README.md) | A hosted V controller exchanges bytes with a virtual sensor and lamp, including partial output and failure. | Compare the shutdown policy on physical hardware. The RV32 test exercises a polling UART. |
 | [One scan for words and pairs](generic/README.md) | The same traversal works with two layouts and two comparison policies. Changing the comparator can change the answer and the refund. | Check two instantiations in one library and make incomplete records visible to the client. |
 | [LLVM feedback](llvm/README.md) | Folding additions, eliminating guards and reusing checked loads saved V steps. A store through a potentially equal address makes reuse unsound even when the final buffer agrees. | Validate a family of memory rewrites with a shared proof of address separation. Keep semantic validation, V pricing and target observations separate. |

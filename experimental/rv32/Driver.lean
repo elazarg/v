@@ -56,5 +56,5 @@ def main (args : List String) : IO Unit := do
     x := state
   IO.FS.writeFile (dir / "expected.txt") (String.intercalate "\n" receipts.toList)
   IO.FS.writeFile (dir / "controller.vir") (reprStr image ++ "\n")
-  IO.FS.writeFile (dir / "controller.ll") (LLVM.render image)
+  IO.FS.writeFile (dir / "controller.ll") (← check (LLVM.render image))
   IO.println s!"{entry} grant={plan.grant} frames={plan.frames} cells={plan.cells} compared={receipts.size}"

@@ -34,7 +34,7 @@ def prepare(scratch):
     (scratch / 'RV32').mkdir()
     env = dict(os.environ, LEAN_PATH=os.pathsep.join(filter(None, (
         str(scratch), os.environ.get('LEAN_PATH')))))
-    for name in ('IR', 'Eval', 'Lower', 'LLVM'):
+    for name in ('IR', 'Loop', 'Eval', 'Lower', 'LLVM'):
         path = Path('RV32') / name
         run('lake', 'env', 'lean', '-R', HERE, '-o', scratch / path.with_suffix('.olean'),
             HERE / path.with_suffix('.lean'), env=env)
@@ -72,6 +72,7 @@ def link(out, width):
         '-o', out / 'optimized.ll')
     run('clang-21', *FLAGS, '-c', out / 'optimized.ll', '-o', out / 'controller.o')
     controller = stack_frame(out / 'controller.su', 'v_step')
+    run('clang-21', *FLAGS, '-c', HERE / 'memory.S', '-o', out / 'memory.o')
     for mode in ('uart', 'audit'):
         define = ['-DAUDIT'] if mode == 'audit' else []
         run('clang-21', *FLAGS, f'-DWIDTH={width}', f'-DSTACK_BYTES={STACK_BYTES}',
@@ -82,9 +83,9 @@ def link(out, width):
         if total > STACK_BYTES:
             raise ValueError(f'{mode} frames exceed stack reservation')
         elf = out / f'{mode}.elf'
-        run('ld.lld', '-m', 'elf32lriscv', f'--defsym=STACK_BYTES={STACK_BYTES}',
+        run('ld.lld', '-m', 'elf32lriscv', '--gc-sections', f'--defsym=STACK_BYTES={STACK_BYTES}',
             '-T', HERE / 'virt.ld', '-o', elf,
-            out / f'{mode}-boot.o', out / f'{mode}.o', out / 'controller.o')
+            out / f'{mode}-boot.o', out / f'{mode}.o', out / 'controller.o', out / 'memory.o')
         print(f'{mode} static frame sum={total} bytes (controller={controller})', flush=True)
         run('llvm-size-21', '-A', elf)
 

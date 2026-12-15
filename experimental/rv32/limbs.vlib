@@ -1,0 +1,36 @@
+// An arithmetic test for the scan backend. The output array is a big-endian
+// integer. Multiply its low limbs by 2^32 - 1 with a full incoming carry.
+// A zero result limb terminates this bounded operation after the write.
+export Status, multiply;
+
+exits Status {
+  Read(array, array);
+  End(array, array);
+}
+
+fn scale(mut array data, word count) returns word steps infer {
+  let factor = 4294967295;
+  let carry = 4294967295;
+  for digit in reverse data limit count {
+    mac digit factor carry;
+    set count = 0;
+    if digit == 0 { return carry; }
+  }
+  return carry;
+}
+
+fn report(mut array state, word high) steps infer {
+  for i in 0 .. len(state) / 2 { store state[i] high; }
+}
+
+own fn multiply(array, array, word event) returns Status
+prove { grant <= 20*capacity + 100, extra_cells <= 0, frames <= 2, growth <= 0;
+        progress with 0 free_cells; } {
+  if event == 256 {
+    wrap Status.End;
+  } else {
+    borrow second.scale(event) into high;
+    borrow first.report(high);
+    wrap Status.Read;
+  }
+}
