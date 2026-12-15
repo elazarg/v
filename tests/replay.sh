@@ -105,5 +105,6 @@ python3 -B trials/12-changes/replay.py "$v"
   replay development/results.json score.py development/table.vlib
   replay development/results.json score.py development/amortized.vlib
   python3 -B development/compare.py "$v"
+  python3 -B development/regression.py "$v"
 )
 printf 'Descriptor shaping matched the archived score, controls and cost comparison.\n'

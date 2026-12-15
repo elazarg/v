@@ -38,3 +38,15 @@ The [comparison](compare.py) removes just the proof and rechecks the same code. 
 Two executable edits distinguish both rows from the original fused loop above. First, the checker rejects that loop with the annotation alone. Beyond the trial's size domain, an array can have enough words for a successful probe even when adding two to a cursor wraps. The new loop explicitly handles that case as overflow. The guard costs twelve steps across three advances on this example. Second, two zero tests use the nonzero arm with an empty body, saving fourteen steps across seven tests. This remaining difference between equivalent spellings deserves attention. Only the proof clause is free.
 
 All 290 development schedules passed against the original private answers. The frozen independent result is unchanged. [Negative tests](../../../tests/visit_budget.py) reject an overstated stride, a missing range or index check, and a cursor overwritten by a load.
+
+## Boundary, length and export regressions
+
+Run the [regression](regression.py) from the repository root after `lake build`.
+
+```sh
+python3 -B trials/13-cross-model/development/regression.py .lake/build/bin/v
+```
+
+The 50 new schedules cover boundaries near 2¹⁶ and 2¹⁷, ranges touching the end of the 32-bit address space, and arrays up to 513 words. The original scorer checks resource receipts and compares returned words and both arrays with the oracle. The archived submission, `table.vlib` and `amortized.vlib` each passed 50 of 50 schedules and expose exactly `opA` and `opB` in `v check`.
+
+The replay makes both mutations in temporary copies of the archived submission. Truncating the merge boundary to 16 bits passes all 290 archived schedules and 33 of the 50 new schedules. The extra-export mutation passes the resource and behavior checks and fails the public interface check.
