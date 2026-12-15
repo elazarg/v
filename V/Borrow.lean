@@ -1,4 +1,4 @@
-import V.ArrayLoop
+import V.ArrayExpr
 import V.LinearTime
 
 namespace V.Borrow
@@ -68,17 +68,17 @@ def exit (ret : Exit (Vector Word k) r) : Tail k room r where
 
 /-- Appending consumes the slot. A fixed continuation sees exactly one
     additional initialized word and cannot spend the same slot again. -/
-def push (x : Fin k) (rest : Tail k false r) : Tail k true r where
-  bound := .add (.lit 1) (Cost.shift 1 rest.bound)
+def push (value : Formula (Vector Word k)) (rest : Tail k false r) : Tail k true r where
+  bound := .add (.lit value.cost) (Cost.shift 1 rest.bound)
   depth := rest.depth
   run b args h :=
-    let a : Buffer := ⟨b.data.push args[x], b.capacity, by rw [Array.size_push]; exact h rfl⟩
+    let a : Buffer := ⟨b.data.push (value.read args), b.capacity, by rw [Array.size_push]; exact h rfl⟩
     let out := rest.run a args (by simp)
     have size : a.data.size = b.data.size + 1 := Array.size_push ..
     have paid : out.work ≤ (Cost.shift 1 rest.bound).eval b.data.size := by
       rw [Cost.eval_shift, ← size]
       exact out.paid
-    ⟨out.result, out.after, 1 + out.work, Nat.add_le_add_left paid _, out.capacity,
+    ⟨out.result, out.after, value.cost + out.work, Nat.add_le_add_left paid _, out.capacity,
       by have := out.length; simp only [Bool.toNat_true, Bool.toNat_false] at *; omega, out.peak⟩
 
 /-- Both alternatives inherit identical entry permissions. They can

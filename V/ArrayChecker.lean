@@ -195,10 +195,10 @@ private def compileStatement (rule : LoopRule) (fs : Table) (f : ArrayFn) (room 
     return .allowSpare p
   | .push array word => do
     checkArray f array
-    let index ← wordIndex f word
+    let value ← formula (param f) word
     if reserved : room = true then
       let tail ← next false
-      return reserved.symm ▸ Tail.push index tail
+      return reserved.symm ▸ Tail.push value tail
     else
       throw "push requires a successful reserve"
   | .tryCall .. => .error "try call must precede any edits or reservation"

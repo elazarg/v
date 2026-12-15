@@ -60,6 +60,11 @@ mutual
     if mode != .plain then
       if let .ok (op, tail) := parseCmp rest then
         let (right, rest) ← parseSum mode tail
+        -- Immediate equality guards have one canonical orientation.
+        match op, left, right with
+        | _, _, .lit _ => pure ()
+        | .eq, .lit _, _ | .ne, .lit _, _ => return (.compare op right left, rest)
+        | _, _, _ => pure ()
         return (.compare op left right, rest)
     return (left, rest)
 
@@ -76,6 +81,8 @@ mutual
   private partial def parseValue (mode : ExprMode) (tokens : List Token) :
       Except String (Expr × List Token) := do
     match mode, tokens with
+    | .array, ⟨.word "len", _⟩ :: ⟨.symbol '(', _⟩ :: _ =>
+      throw "array word expressions cannot read len(...), pass a checked word count or count during traversal"
     | .pool, ⟨.word "len", _⟩ :: ⟨.symbol '(', _⟩ :: _
     | .owned, ⟨.word "len", _⟩ :: ⟨.symbol '(', _⟩ :: _ =>
       let (path, rest) ← parseArrayLength tokens (mode == .owned)

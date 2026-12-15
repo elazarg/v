@@ -132,7 +132,7 @@ inductive ArrayStmt where
   | each (item array : String) (body : List ArrayStmt) (reverse : Bool) (limit : Option OwnArg)
   | drain (x left y right : String) (predicate : Expr) (item : String) (body : List ArrayStmt)
   | mac (item factor carry : String)
-  | push (array word : String)
+  | push (array : String) (value : Expr)
   | set (name : String) (value : Expr)
   | call (fn array : String) (args : List Expr) (dest : Option String)
   | tryCall (fn array : String) (args : List Expr) (dest : Option String)
@@ -344,7 +344,7 @@ inductive Op where
   | burn (amount : Nat)
   | queue (name : String)
   | array (name : String)
-  | push (name : String) (value : Nat)
+  | push (name : String) (value : Expr)
   | pop (name : String)
   | read (name : String) (index : Nat)
   | write (name : String) (index value : Nat)
@@ -370,7 +370,8 @@ def Op.label : Op → String
   | .burn n => s!"burn {n}"
   | .queue name => s!"queue {name}"
   | .array name => s!"array {name}"
-  | .push name n => s!"push {name} {n}"
+  | .push name (.lit n) => s!"push {name} {n}"
+  | .push name _ => s!"push {name}"
   | .pop name => s!"pop {name}"
   | .read name i => s!"read {name} {i}"
   | .write name i n => s!"write {name} {i} {n}"

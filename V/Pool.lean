@@ -53,7 +53,7 @@ def State.preflightCall (s : State p) (need frames : Nat) : Except String Unit :
   let _ ← s.requireSteps need
   let _ ← s.requireFrames frames
 
-private theorem State.preflight_funded (s : State p) {reads grant depth : Nat}
+theorem State.preflight_funded (s : State p) {reads grant depth : Nat}
     (steps : reads + grant ≤ s.free) (frames : depth ≤ p.frames) :
     ∀ n, n ≤ grant → s.preflightCall (reads + n) depth = .ok () := by
   intro n le
@@ -242,7 +242,7 @@ private def route (env : List Entry) (op : Op) (s : Store) (full : Bool)
   | .branch .. => return (result.map Fin.val != some 1, none)
   | .apply fn _ _ _ (.push dest) _ _ =>
     let some word := result | throw s!"'{fn}' did not return a word"
-    return (false, some (← quote env s (.push dest word.val)))
+    return (false, some (← quote env s (.push dest (.lit word.val))))
   | .apply fn _ _ _ (.bind dest) _ _ =>
     let some word := result | throw s!"'{fn}' did not return a word"
     return (false, some (← bindWord s dest word))
@@ -389,6 +389,49 @@ private theorem Plan.appendWith_withoutTrace (plan : Plan p) (env : List Entry) 
     returned array can be its destination. Only refusal selects recovery. -/
 def Plan.append (plan : Plan p) (env : List Entry) (op : Op) : Except String (Plan p) :=
   (plan.appendWith true env op).mapError (· default)
+
+/-- A binding has no delivery or continuations. Once its transfer fits, all
+    admission checks pass and the installed store becomes the next state. -/
+theorem Plan.append_bind_of_quote (plan : Plan p) (env : List Entry)
+    {dest source : OwnShape} {fn : String} {args : List Expr}
+    {t : Transfer plan.state.store}
+    (q : quote env plan.state.store (.bindOwner dest fn source args) plan.functions
+      (p.cells - plan.state.store.cells) plan.state.preflightCall = .ok t)
+    (draw : t.draw ≤ plan.state.host) (steps : t.need ≤ plan.state.free)
+    (cells : t.after.cells + t.scratch ≤ p.cells) (slots : t.after.slots ≤ p.slots)
+    (frames : t.frames ≤ p.frames) (full : t.full = false) :
+    ∃ next, plan.append env (.bindOwner dest fn source args) = .ok next ∧
+      next.state.store = t.after ∧ next.state.free + t.need = plan.state.free + t.give ∧
+      next.state.peakFrames = max plan.state.peakFrames t.frames ∧
+      (next.execute ()).extra = (plan.execute ()).extra + (t.settle ()).extra ∧
+      (next.execute ()).spent = (plan.execute ()).spent + (t.settle ()).spent := by
+  have admitted : ∃ a, plan.state.admit t = .ok a ∧ a.val.store = t.after ∧
+      a.val.peakFrames = max plan.state.peakFrames t.frames := by
+    have need : t.credit.need ≤ plan.state.free := steps
+    unfold State.admit State.requireSteps State.requireFrames requireLimit
+    simp only [draw, need, cells, slots, frames, ↓reduceDIte]
+    exact ⟨_, rfl, rfl, rfl⟩
+  obtain ⟨a, ha, store, peak⟩ := admitted
+  have committed : ∃ b, plan.commit true t (some (.bindOwner dest fn source args)) = .ok b ∧
+      b.state = a.val ∧
+      (b.execute ()).extra = (plan.execute ()).extra + (t.settle ()).extra ∧
+      (b.execute ()).spent = (plan.execute ()).spent + (t.settle ()).spent := by
+    unfold commit
+    rw [ha]
+    exact ⟨_, rfl, rfl, rfl, rfl⟩
+  obtain ⟨b, hb, state, settled⟩ := committed
+  refine ⟨b, ?_, state ▸ store, ?_, ?_, settled⟩
+  · have advance : plan.advance true env (.bindOwner dest fn source args) = .ok (b, false) := by
+      unfold Plan.advance
+      simp only [q, Bind.bind, Except.bind, hb, full]
+      rfl
+    unfold append appendWith
+    change (plan.finish true env (.bindOwner dest fn source args)).mapError _ = _
+    rw [Plan.finish.eq_def, advance]
+    rfl
+  · rw [state]
+    exact a.property.2.2.2.1
+  · rw [state, peak]
 
 /-- Every source operation is admitted, in order, including the operations
     between allocation and disposal. Each intermediate plan has a valid State. -/

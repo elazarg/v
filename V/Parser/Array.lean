@@ -257,7 +257,8 @@ mutual
     | ⟨.word "if", _⟩ :: ⟨.word "len", _⟩ :: ⟨.symbol '(', _⟩ :: rest =>
       let (array, rest) ← parseName rest "an array parameter name"
       let rest ← expect (.symbol ')') rest
-      let rest ← expect (.symbol '<') rest
+      let rest ← (expect (.symbol '<') rest).mapError fun _ =>
+        "array length guards require 'if len(destination) < limit' in a batch, use a word count for other tests"
       let (limit, rest) ← parseName rest "a word parameter name"
       let rest ← expect (.symbol '{') rest
       let (below, rest) ← parseArrayFnBody rest
@@ -273,8 +274,10 @@ mutual
         | _ => pure ([], rest)
       -- Preserve the one-tick immediate guards used for entry pricing and streams.
       match test, yes, no with
+      | .compare .ne (.var x) (.lit n), [], [.ret result]
       | .compare .eq (.var x) (.lit n), [.ret result], [] =>
         return (.guardEq x n result, rest)
+      | .compare .ne (.var x) (.lit n), [], [.emit a value none]
       | .compare .eq (.var x) (.lit n), [.emit a value none], [] =>
         return (.emit a value (some (x, n)), rest)
       | _, _, _ => return (.branch test yes no, rest)
@@ -344,7 +347,7 @@ mutual
       return (.mac item factor carry, ← expect (.symbol ';') rest)
     | ⟨.word "push", _⟩ :: rest =>
       let (array, rest) ← parseName rest "an array parameter name"
-      let (word, rest) ← parseWordRef rest
+      let (word, rest) ← parseArrayExpr rest
       return (.push array word, ← expect (.symbol ';') rest)
     | ⟨.word "set", _⟩ :: rest =>
       let (name, value, rest) ← parseWordAssignment rest

@@ -631,6 +631,7 @@ python3 -B tests/readiness.py "$v"
 python3 -B tests/residuals.py "$v"
 python3 -B tests/limited.py "$v"
 python3 -B tests/word_scope.py "$v"
+python3 -B tests/uniformity.py "$v"
 python3 -B tests/owner_alias.py "$v"
 
 printf 'CLI smoke tests passed.\n'

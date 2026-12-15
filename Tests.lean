@@ -1,3 +1,4 @@
+import TestSuite.FundedBinding
 import Workloads
 import Workloads.Ownership
 import Workloads.Linear

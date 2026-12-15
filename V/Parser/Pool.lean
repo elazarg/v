@@ -136,7 +136,10 @@ private def parseSimpleOp (tokens : List Token) : Except String (Op × List Toke
     | ⟨.word "burn", _⟩ :: rest => count .burn rest
     | ⟨.word "queue", _⟩ :: rest => named .queue rest
     | ⟨.word "array", _⟩ :: rest => named .array rest
-    | ⟨.word "push", _⟩ :: rest => namedCount .push rest
+    | ⟨.word "push", _⟩ :: rest =>
+      let (name, rest) ← parseName rest "a handle name"
+      let (value, rest) ← parseExpr rest .pool
+      return (.push name value, rest)
     | ⟨.word "pop", _⟩ :: rest => named .pop rest
     | ⟨.word "read", _⟩ :: rest => namedCount .read rest
     | ⟨.word "write", _⟩ :: rest =>

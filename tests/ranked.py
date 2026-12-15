@@ -97,7 +97,7 @@ def check_forecast(cli, folder, success_work):
     path = folder / 'forecast.v'
     source = (LIBRARY / path.name).read_text()
     for cells, peak, frames, upper, need, spent, jobs, report in (
-        (7, 4, 1, 17, 8, 6, [8, 2], []),
+        (7, 4, 4, 17, 8, 6, [8, 2], []),
         (8, 8, 4, 28, 1703, 17, [8, 2, 6, 6], []),
         (9, 9, 4, 1716, 1705, success_work, [8, 2, 6, 6], [8, 6, 6]),
     ):

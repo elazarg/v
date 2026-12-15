@@ -15,6 +15,9 @@ def resolve (env : WordEnv) : Expr → Except String Expr
       | throw s!"unknown word function '{name}' (calls require an earlier declaration)"
     unless args.length == code.params.length do
       throw s!"wrong number of arguments for word function '{name}': expected {code.params.length}, got {args.length}"
+    for arg in args do
+      if let .lit n := arg then
+        unless n < radix do throw s!"word operand {n} exceeds 4294967295"
     return .invoke name (← args.mapM (resolve env)) (some code)
   | .bin op x y => return .bin op (← resolve env x) (← resolve env y)
   | .compare op x y => return .compare op (← resolve env x) (← resolve env y)
@@ -71,7 +74,7 @@ def bindPool (imports : WordEnv) (p : Pool) : Except String Pool := do
   let functions ← p.functions.mapM env.bindArray
   let owners ← p.owners.mapM env.bindOwner
   let body ← p.body.zipIdx.mapM fun (op, i) =>
-    (op.mapExpressions env.resolve).mapError ((p.sites[i]?.getD default).addContext op)
+    (op.mapExpressions env.resolve).mapError fun render => render (p.sites[i]?.getD default)
   return { p with functions, owners, body, words := [], wordPrices := env.prices }
 
 end WordEnv
