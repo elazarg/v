@@ -1,0 +1,24 @@
+{
+  "schedules": 290,
+  "mutant_failures": {
+    "eop_on_every_piece": 33,
+    "merge_crosses_end_of_packet": 18,
+    "boundary_relative_to_start": 28,
+    "contiguity_wraps_address_space": 3,
+    "partial_write_on_overflow": 76,
+    "growth_without_terminator": 29,
+    "vacated_slots_left_stale": 77,
+    "flag_only_word_is_live": 4,
+    "large_limit_not_clamped": 3,
+    "malformed_descriptor_split": 2,
+    "merge_ending_on_boundary_refused": 6
+  },
+  "control": {
+    "accepted": true,
+    "passed": 26
+  },
+  "submission": {
+    "accepted": true,
+    "passed": 290
+  }
+}
