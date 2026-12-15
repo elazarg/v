@@ -23,3 +23,18 @@ The [comparison](compare.py) removes two `next;` instructions, one in each split
 The checker multiplies the most expensive path by the visit limit. Separate visits let it take the larger of loading and processing. The fused loop pays for both in every iteration of the estimate. Only the second estimate fits `160*n + 128`. The merge estimate is `101*n + 37` in both cases. The first development attempt omitted a redundant residual-count check in the fused loop and inferred `181*n + 55`. The replay keeps the check identical in both versions.
 
 A useful next test would let an author prove a bound on visits that load new records and spend that allowance across a loop. A successful annotation should keep the faster source and should reject an allowance that is one record too small. This experiment gives no general ordering of actual execution costs and proves no functional equivalence of these algorithms.
+
+## Follow-up with a checked progress annotation
+
+[The new implementation](amortized.vlib) keeps loading and processing in the same visit. The first pass uses `repeat len(a) prove { amortize end by 2; }`. Every visit reaching `next;` has checked the last word of a two-word slot and advanced `end` by two. The [pricing proof](../../../docs/Resources.md#amortized-visits) therefore charges for at most half as many advances as words and one possible final break. The other passes use ordinary inference.
+
+The [comparison](compare.py) removes just the proof and rechecks the same code. On the eight-word example the split operation has the following receipts.
+
+| Version | Inferred ceiling | Reserved | Spent | Fits the published ceiling |
+| --- | --- | ---: | ---: | --- |
+| Guarded, proof omitted | `181*n + 57` | 1,505 | 517 | No |
+| Guarded, proof present | `144*n + 92` | 1,244 | 517 | Yes |
+
+Two executable edits distinguish both rows from the original fused loop above. First, the checker rejects that loop with the annotation alone. Beyond the trial's size domain, an array can have enough words for a successful probe even when adding two to a cursor wraps. The new loop explicitly handles that case as overflow. The guard costs twelve steps across three advances on this example. Second, two zero tests use the nonzero arm with an empty body, saving fourteen steps across seven tests. This remaining difference between equivalent spellings deserves attention. Only the proof clause is free.
+
+All 290 development schedules passed against the original private answers. The frozen independent result is unchanged. [Negative tests](../../../tests/visit_budget.py) reject an overstated stride, a missing range or index check, and a cursor overwritten by a load.

@@ -50,9 +50,8 @@ def before (price : Cost)
 private def instruction (f : ArrayFn) (r : Bool) :
     ArrayStmt → Except String (Edit f.params.length r → Edit f.params.length r)
   | .bounded limit body => do
-    let (visits, path) ← compileRepeat f limit body
-    return before (path.scanCost visits) (fun ctx => path.scan ctx visits)
-      (fun ctx => path.scan_paid ctx visits)
+    let scan ← compileRepeat f limit body
+    return before scan.cost scan.run scan.paid
   | .atIndex cursor array offset hit miss => do
     let guard ← compileGuard f cursor offset hit miss array
     return before (.lit guard.cost) (fun ctx s =>

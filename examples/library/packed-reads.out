@@ -1,0 +1,10 @@
+draw 1000 | work=0 host=0 free=1000 held=0 cells=0 slots=0 burned=0
+array readings length=0 capacity=0 words=[] | work=1 host=0 free=999 held=0 cells=1 slots=0 burned=0
+push readings 120 length=1 capacity=1 words=[120] | work=2 host=0 free=997 held=0 cells=2 slots=0 burned=0
+push readings 3 length=2 capacity=2 words=[120, 3] | work=3 host=0 free=994 held=0 cells=3 during=4 slots=0 burned=0
+push readings 137 length=3 capacity=4 words=[120, 3, 137] | work=4 host=0 free=990 held=0 cells=5 during=7 slots=0 burned=0
+push readings 8 length=4 capacity=4 words=[120, 3, 137, 8] | work=1 host=0 free=989 held=0 cells=5 slots=0 burned=0
+push readings 152 length=5 capacity=8 words=[120, 3, 137, 8, 152] | work=6 host=0 free=983 held=0 cells=9 during=13 slots=0 burned=0
+call unpackReadings(readings, 0) -> ok result=268 reserved=125 spent=101 returned=24 length=5 capacity=8 words=[120, 123, 137, 145, 152] | work=102 host=0 free=881 held=0 cells=9 slots=0 burned=0
+drop readings length=5 capacity=8 words=[120, 123, 137, 145, 152] | work=1 host=0 free=880 held=0 cells=0 slots=0 burned=0
+total host=0 free=880 work=120 burned=0

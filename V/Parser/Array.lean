@@ -154,7 +154,7 @@ private def parseIndexLoop (cursor : String) (tokens : List Token) :
   let (body, rest) ← parseIndexBlock rest
   return (.indexed cursor array divisor body, rest)
 
-private def parseRepeatBound (tokens : List Token) : Except String (RepeatBound × List Token) := do
+private def parseVisitLimit (tokens : List Token) : Except String (RepeatBound × List Token) := do
   match tokens with
   | ⟨.number n, _⟩ :: rest => return (.fixed n, rest)
   | ⟨.word "len", _⟩ :: _ =>
@@ -164,6 +164,17 @@ private def parseRepeatBound (tokens : List Token) : Except String (RepeatBound 
     let (name, rest) ← parseArrayLength (← expect (.symbol '(') rest)
     return (.bits name, ← expect (.symbol ')') rest)
   | _ => expected "a literal, len(array) or bits(len(array))" tokens
+
+private def parseRepeatBound (tokens : List Token) : Except String (RepeatBound × List Token) := do
+  let (limit, rest) ← parseVisitLimit tokens
+  let ⟨.word "prove", _⟩ :: rest := rest | return (limit, rest)
+  let rest ← expect (.symbol '{') rest
+  let rest ← expect (.word "amortize") rest
+  let (cursor, rest) ← parseWordRef rest
+  let rest ← expect (.word "by") rest
+  let (stride, rest) ← parseNat rest "a positive word stride"
+  let rest ← expect (.symbol ';') rest
+  return (.amortized limit cursor stride, ← expect (.symbol '}') rest)
 
 private structure PathParser (P N : Type) where
   probe : List Token → Except String (P × List Token)

@@ -320,6 +320,12 @@ The [replacement proof](Modularity.md#how-far-the-proofs-reach) now connects the
 
 The [descriptor exercise](../trials/13-cross-model/development/README.md) exposed a useful target for annotations. Account for a bounded number of expensive visits without splitting one efficient iteration into two. The test should keep the faster loop intact, meet its published bound, and reject a false limit on expensive visits.
 
+## Milestone 40 results
+
+[Amortized visits](Resources.md#amortized-visits) now let the author name a cursor and a stride. V proves enough progress on the expensive paths to lower the estimate. In the [descriptor follow-up](../trials/13-cross-model/development/README.md#follow-up-with-a-checked-progress-annotation) one clause reduced the split ceiling from `181*n + 57` to `144*n + 92` at identical execution cost. The same proof prices [a mix of decoding and checksum visits](../examples/library/packed-reads.v) and a [shared reader](../tests/visit_budget.py).
+
+The proof currently recognizes one forward stride with explicit overflow and slot checks. Next test whether evidence can cross a helper boundary without losing the checked cursor facts. Keep the existing rejection of changed or wrapped cursors. The descriptor exercise also exposed an avoidable cost difference between testing a word for zero and using the empty arm of a nonzero test.
+
 ## Generalization
 
 Keep the built-in walk as an exercised benchmark. The library version still needs more work and a second frame and cannot recover from a failed opening allocation. The report loan and direct prefix update share a cursor writer while charging for different numbers of inputs and different scan obligations. The [readiness](../experimental/continuations/README.md) and [economy](../experimental/economy/README.md) studies stay outside the compiler. A claim about an owner's existing spare capacity survives changes to other live allocations. A claim about all requests that fit right now does not.

@@ -237,6 +237,23 @@ A nested loop contributes its own `2 + L*C` to the enclosing path. [The composit
 
 [Traversal.paid](../V/Traversal.lean) proves this work bound independently of whether the algorithm has reached its goal. The author chooses the limit. For example, [galloping search](../examples/library/gallop.vlib) first doubles the one-based position, then halves the remaining interval. Using `bits(len(a))` for both passes reduces the six-word call grant from 883 to 158 compared with allowing 32 visits in the second pass. [Tests](../tests/gallop.py) compare both probe sequences and check the results against a lower-bound search.
 
+### Amortized visits
+
+For `repeat len(a) prove { amortize pos by 2; }`, V checks a claim about each path that can reach `next;`. The word either stays unchanged or advances exactly two without wrapping and with its new value at most the initialized length. A successful check of `pos + 1` in the buffer supplies the length fact. A separate `if pos > 4294967293 { break; }` rules out wraparound. Both facts must hold on the path that advances. A checked address from a different expression cannot justify the increment.
+
+Let `D` be the stride, `M` the maximum visit price, `I` the largest continuing price without progress, and `B` the largest break price. A missing kind of exit costs zero. Let `L` be the visit ceiling and `n` the initialized length, summed over the buffers in a shared-reader call. V uses the following loop allowance.
+
+```text
+slope = ceil((M - I) / D)
+steps = 2 + B + I*L + slope*n
+```
+
+Each visit receives `I` steps. A visit advancing by `D` can spend another `slope*D` because that much potential disappears from `slope * max(0, n - pos)`. The final break can consume `B` once. Exhausting the visit limit requires no extra break. This proves payment even when a word starts beyond the buffer or an early break changes it arbitrarily. The original visit limit and program behavior are unchanged. The separate break allowance and rounding can make small calls more expensive to admit.
+
+In [packed readings](../examples/library/packed-reads.v), one visit decodes a pair and advances. The next adds the decoded reading to a checksum without advancing. Here `M = 30`, `I = 9`, `B = 13` and `D = 2`. Including initialization and return, the ceiling changes from `30*n + 12` to `20*n + 25`. The five-word example [spends 101](../examples/library/packed-reads.out) with either proof.
+
+[Path evidence](../V/VisitProgress.lean) propagates obligations through the existing branches, checked indices and shared tails. [Formula evidence](../V/VisitEvidence.lean) relates the recognized guards and writes to their compiled evaluators. [The potential theorem](../V/VisitAmortization.lean) proves payment for the same traversal interpreter. The proof covers resource use. The author still has to choose enough visits to finish the algorithm.
+
 ### Descending through an array
 
 `descend i in a { ... }` starts at index zero when the array is nonempty. Inside the body, `if index child = E { ... } else { ... }` computes a natural number from the cursor, literals and length using the same affine arithmetic as a counted loop. The [checker](../V/IndexProof.lean) requires `E ≥ 2*i + 1` for all live cursors, even if a particular word condition might imply a stronger fact. Thus `2*i` is rejected because it would keep the root at zero. The test `E < len(a)` is dynamic. Its true arm gains a checked index called `child`. The false arm has no such index. A sibling test may retain an earlier successful binding.

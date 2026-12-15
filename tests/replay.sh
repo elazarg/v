@@ -103,6 +103,7 @@ python3 -B trials/12-changes/replay.py "$v"
   sha256sum --quiet -c frozen.sha256 submission.sha256
   replay results.json score.py "$(cat final.txt)"
   replay development/results.json score.py development/table.vlib
+  replay development/results.json score.py development/amortized.vlib
   python3 -B development/compare.py "$v"
 )
 printf 'Descriptor shaping matched the archived score, controls and cost comparison.\n'

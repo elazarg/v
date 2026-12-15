@@ -99,6 +99,7 @@ inductive RepeatBound where
   | fixed (visits : Nat)
   | length (array : String)
   | bits (array : String)
+  | amortized (limit : RepeatBound) (cursor : String) (stride : Nat)
   deriving Repr, Inhabited
 
 /-- A block may fall through to its enclosing continuation. A probe

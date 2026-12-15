@@ -144,6 +144,26 @@ A missing parent takes the `else`. The loaded word survives the check, while `i`
 - Inside a `repeat`, another `repeat` may use any of the three limits. Its `break;` and `next;` belong to the inner loop. After the inner loop the outer visit still needs a decision. [Selection sort](../examples/library/selection-sort.vlib) keeps an outer target while scanning a suffix. Element loans and tree walks cannot contain a `repeat`.
 - The [grant](Resources.md#bounded-visits) covers two setup steps and the most expensive path for every allowed visit. Execution pays for the paths taken. The author still has to justify that the chosen count suffices for the algorithm.
 
+### Paying for occasional expensive visits
+
+A library can tell V which cursor pays for the expensive paths of a loop. In this example, `pos` is a word parameter and `sum` and `item` are locals.
+
+```v
+repeat len(samples) prove { amortize pos by 3; } {
+  if pos > 4294967292 { break; }
+  if index third = pos + 2 in samples {
+    load samples[third] into item;
+    set sum = sum + item;
+    set pos = pos + 3;
+  } else { break; }
+  next;
+}
+```
+
+Every continuing visit here advances by three and stays within the initialized prefix. Other paths may reach `next;` without changing `pos`, as in the [packed readings example](../examples/library/packed-reads.v). V pays for those paths on every visit. A `break;` can change the cursor freely. The proof has no runtime cost. The guards are ordinary charged instructions.
+
+Use one positive literal stride and a parameter, local or state field. The current proof recognizes the overflow guard and last-slot probe shown above, followed on the successful path by a single addition of that stride. The guard prevents word wraparound even for arrays longer than the word range. Annotated loops must be outside other visits and contain no nested repeats. Omitting the clause keeps the ordinary per-visit bound. See [how V checks and prices the proof](Resources.md#amortized-visits).
+
 ## Owners and loans
 
 An `own fn` consumes one ownership context and returns its successor. For example, `own fn f(array, array, word width) returns (array, array)` takes two simultaneous array owners. Products are binary and may be nested with explicit parentheses. An empty block passes its owner through. `first { ... }` and `second { ... }` run a block on one component while its sibling stays live, including any private credits. `reorder (a, (b, c)) to ((c, a), b);` rearranges those owners using each leaf exactly once. Names in a permutation are local to that instruction.
