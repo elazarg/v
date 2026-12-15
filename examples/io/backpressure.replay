@@ -1,0 +1,13 @@
+wait
+read 02
+read 41
+read 02
+read 42
+read 00
+write 1
+wait
+write 2
+read 04
+read ff
+read 00
+end

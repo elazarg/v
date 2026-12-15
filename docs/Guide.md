@@ -6,6 +6,7 @@ Run the commands below from the repository root.
 
 - [Compare pool runs](#compare-pool-runs) to find out when an allocation succeeds and what a retry costs.
 - [Array libraries](#reuse-an-array-library) cover imports, provider contracts, fallible growth, search and call estimates.
+- [Binary I/O](Pipes.md) connects an owning library function to stdin, stdout or a replay with partial writes.
 - [Games and algorithms](#play-a-game-or-try-an-algorithm) include interactive terminals and recorded sessions.
 - [Checking and running](#check-a-program-and-run-it) covers fuel and frame limits. [Pricing a lowering](#price-a-lowering) compares implementation costs.
 - [Pool budgets](#budget-a-pool) cover credit, allocation, borrowing and results.

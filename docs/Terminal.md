@@ -1,5 +1,7 @@
 # Terminals
 
+For binary stdin and stdout from an owning library, see [Binary I/O](Pipes.md).
+
 A terminal reads one command per input line. Its natural-number state persists across commands. The `start` block runs once with the declared initial state. The step and frame limits apply independently to `start` and each invocation of a handler.
 
 ## Run a terminal
