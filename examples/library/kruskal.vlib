@@ -1,0 +1,123 @@
+use "forest.vlib";
+export Kruskal, KruskalEdge, KruskalReport, startKruskal, offerEdge, finishKruskal, discardKruskal;
+
+// Save the last valid edge weight and the high and low words of the total.
+linear Kruskal { Active(cell, (cell, (cell, array))); Oversize(array); }
+exits KruskalEdge { Chosen(Kruskal); Redundant(Kruskal); Invalid(Kruskal); OutOfOrder(Kruskal); }
+exits KruskalReport { Written(array, array); Short(Kruskal, array); TooMany(array, array); }
+
+// The initialized length of the array is the number of vertices.
+// The input words are replaced with singleton components, up to 2^31 vertices.
+// Larger arrays are held unchanged for return by finishKruskal.
+own fn startKruskal(array) returns Kruskal
+prove {
+  grant <= 3*capacity + 21, extra_cells <= 3, frames <= 2;
+  progress with 3 free_cells;
+} {
+  word vertices = min(2147483649, len(self));
+  if vertices > 2147483648 {
+    wrap Kruskal.Oversize;
+  } else {
+    borrow forest_init();
+    save 0;
+    save 0;
+    save 0;
+    wrap Kruskal.Active;
+  }
+}
+
+// Offer an undirected edge with a nonnegative word weight. Valid edges must
+// be offered in nondecreasing weight order. A redundant edge, including a
+// self-loop, advances the ordering boundary. An invalid endpoint takes
+// precedence over an order error. Either rejection preserves the session.
+own fn offerEdge(Kruskal, word left, word right, word weight) returns KruskalEdge
+prove {
+  grant <= 58*capacity + 212, extra_cells <= 0, frames <= 3;
+  on Invalid grant <= 16, extra_cells <= 0, growth <= 0;
+  on OutOfOrder grant <= 23, extra_cells <= 0, growth <= 0;
+  progress with 0 free_cells;
+} {
+  match {
+    Oversize { wrap Kruskal.Oversize; wrap KruskalEdge.Invalid; }
+    Active {
+      word vertices = min(2147483648, len(second.second.second));
+      if (left >= vertices) + (right >= vertices) {
+        wrap Kruskal.Active;
+        wrap KruskalEdge.Invalid;
+      } else {
+        take last;
+        if weight < last {
+          save last;
+          wrap Kruskal.Active;
+          wrap KruskalEdge.OutOfOrder;
+        } else {
+          take high;
+          take low;
+          borrow forest_union(left, right) into chosen;
+          // At most vertices - 1 edges contribute. Two words suffice.
+          word nextLow = low + select(chosen, weight, 0);
+          word nextHigh = high + (nextLow < low);
+          save nextLow;
+          save nextHigh;
+          save weight;
+          wrap Kruskal.Active;
+          if chosen {
+            wrap KruskalEdge.Chosen;
+          } else {
+            wrap KruskalEdge.Redundant;
+          }
+        }
+      }
+    }
+  }
+}
+
+// Write the exact total as (high, low) in the report's first two words.
+// Return the forest array and the report, preserving the report's suffix.
+// With a short report, return the session and report for a retry.
+// TooMany returns both arrays unchanged if the graph exceeds 2^31 vertices.
+own fn finishKruskal(Kruskal, array) returns KruskalReport
+prove {
+  grant <= 26, extra_cells <= 0, frames <= 2;
+  on Short grant <= 13, extra_cells <= 0, growth <= 0;
+  progress with 0 free_cells;
+} {
+  match first {
+    Oversize { wrap KruskalReport.TooMany; }
+    Active {
+      word reportWidth = min(2, len(second));
+      if reportWidth < 2 {
+        first { wrap Kruskal.Active; }
+        wrap KruskalReport.Short;
+      } else {
+        reorder ((last, (high, (low, forest))), report) to (last, (high, (low, (forest, report))));
+        take lastWeight;
+        take highWord;
+        take lowWord;
+        second { borrow writeKruskalWeight(highWord, lowWord); }
+        wrap KruskalReport.Written;
+      }
+    }
+  }
+}
+
+fn writeKruskalWeight(mut array report, word high, word low) steps infer {
+  if index first = 0 in report {
+    if index second = 1 in report {
+      store report[first] high;
+      store report[second] low;
+    }
+  }
+}
+
+// Release the session without writing a report.
+own fn discardKruskal(Kruskal) returns array
+prove {
+  grant <= 2, extra_cells <= 0, frames <= 1;
+  progress with 0 free_cells;
+} {
+  match {
+    Oversize {}
+    Active { take last; take high; take low; }
+  }
+}

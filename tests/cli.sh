@@ -635,5 +635,11 @@ python3 -B tests/uniformity.py "$v"
 python3 -B tests/packed_reads.py "$v"
 python3 -B tests/visit_budget.py "$v"
 python3 -B tests/owner_alias.py "$v"
+python3 -B tests/forest.py "$v"
+python3 -B tests/kruskal.py "$v"
+python3 -B tests/median.py "$v"
+python3 -B tests/distance.py "$v"
+python3 -B tests/fuzzy.py "$v"
+python3 -B tests/cobs.py "$v"
 
 printf 'CLI smoke tests passed.\n'

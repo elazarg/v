@@ -1,0 +1,26 @@
+draw 2000 | work=0 host=0 free=2000 held=0 cells=0 slots=0 burned=0
+array forest length=0 capacity=0 words=[] | work=1 host=0 free=1999 held=0 cells=1 slots=0 burned=0
+push forest 99 length=1 capacity=1 words=[99] | work=2 host=0 free=1997 held=0 cells=2 slots=0 burned=0
+push forest 99 length=2 capacity=2 words=[99, 99] | work=3 host=0 free=1994 held=0 cells=3 during=4 slots=0 burned=0
+push forest 99 length=3 capacity=4 words=[99, 99, 99] | work=4 host=0 free=1990 held=0 cells=5 during=7 slots=0 burned=0
+push forest 99 length=4 capacity=4 words=[99, 99, 99, 99] | work=1 host=0 free=1989 held=0 cells=5 slots=0 burned=0
+push forest 99 length=5 capacity=8 words=[99, 99, 99, 99, 99] | work=6 host=0 free=1983 held=0 cells=9 during=13 slots=0 burned=0
+push forest 99 length=6 capacity=8 words=[99, 99, 99, 99, 99, 99] | work=1 host=0 free=1982 held=0 cells=9 slots=0 burned=0
+push forest 99 length=7 capacity=8 words=[99, 99, 99, 99, 99, 99, 99] | work=1 host=0 free=1981 held=0 cells=9 slots=0 burned=0
+push forest 99 length=8 capacity=8 words=[99, 99, 99, 99, 99, 99, 99, 99] | work=1 host=0 free=1980 held=0 cells=9 slots=0 burned=0
+call forest_init(forest) -> ok reserved=25 spent=25 returned=0 length=8 capacity=8 words=[2147483648, 2147483648, 2147483648, 2147483648, 2147483648, 2147483648, 2147483648, 2147483648] | work=26 host=0 free=1954 held=0 cells=9 slots=0 burned=0
+call forest_union(forest, 0, 1) -> ok result=1 reserved=339 spent=139 returned=200 length=8 capacity=8 words=[2147483649, 0, 2147483648, 2147483648, 2147483648, 2147483648, 2147483648, 2147483648] | work=140 host=0 free=1814 held=0 cells=9 slots=0 burned=0
+call forest_union(forest, 2, 3) -> ok result=1 reserved=339 spent=139 returned=200 length=8 capacity=8 words=[2147483649, 0, 2147483649, 2, 2147483648, 2147483648, 2147483648, 2147483648] | work=140 host=0 free=1674 held=0 cells=9 slots=0 burned=0
+call forest_union(forest, 4, 5) -> ok result=1 reserved=339 spent=139 returned=200 length=8 capacity=8 words=[2147483649, 0, 2147483649, 2, 2147483649, 4, 2147483648, 2147483648] | work=140 host=0 free=1534 held=0 cells=9 slots=0 burned=0
+call forest_union(forest, 6, 7) -> ok result=1 reserved=339 spent=139 returned=200 length=8 capacity=8 words=[2147483649, 0, 2147483649, 2, 2147483649, 4, 2147483649, 6] | work=140 host=0 free=1394 held=0 cells=9 slots=0 burned=0
+call forest_union(forest, 0, 2) -> ok result=1 reserved=339 spent=139 returned=200 length=8 capacity=8 words=[2147483651, 0, 0, 2, 2147483649, 4, 2147483649, 6] | work=140 host=0 free=1254 held=0 cells=9 slots=0 burned=0
+call forest_union(forest, 4, 6) -> ok result=1 reserved=339 spent=139 returned=200 length=8 capacity=8 words=[2147483651, 0, 0, 2, 2147483651, 4, 4, 6] | work=140 host=0 free=1114 held=0 cells=9 slots=0 burned=0
+call forest_connected(forest, 0, 4) -> ok result=0 reserved=309 spent=109 returned=200 length=8 capacity=8 words=[2147483651, 0, 0, 2, 2147483651, 4, 4, 6] | work=110 host=0 free=1004 held=0 cells=9 slots=0 burned=0
+call forest_union(forest, 0, 4) -> ok result=1 reserved=339 spent=139 returned=200 length=8 capacity=8 words=[2147483655, 0, 0, 2, 0, 4, 4, 6] | work=140 host=0 free=864 held=0 cells=9 slots=0 burned=0
+call forest_find(forest, 7) -> ok result=0 reserved=135 spent=112 returned=23 length=8 capacity=8 words=[2147483655, 0, 0, 2, 0, 4, 0, 0] | work=113 host=0 free=751 held=0 cells=9 slots=0 burned=0
+call forest_connected(forest, 0, 7) -> ok result=1 reserved=309 spent=128 returned=181 length=8 capacity=8 words=[2147483655, 0, 0, 2, 0, 4, 0, 0] | work=129 host=0 free=622 held=0 cells=9 slots=0 burned=0
+call forest_union(forest, 7, 0) -> ok result=0 reserved=339 spent=134 returned=205 length=8 capacity=8 words=[2147483655, 0, 0, 2, 0, 4, 0, 0] | work=135 host=0 free=487 held=0 cells=9 slots=0 burned=0
+call forest_union(forest, 3, 8) -> ok result=0 reserved=339 spent=33 returned=306 length=8 capacity=8 words=[2147483655, 0, 0, 2, 0, 4, 0, 0] | work=34 host=0 free=453 held=0 cells=9 slots=0 burned=0
+call forest_find(forest, 4294967295) -> ok result=4294967295 reserved=135 spent=12 returned=123 length=8 capacity=8 words=[2147483655, 0, 0, 2, 0, 4, 0, 0] | work=13 host=0 free=440 held=0 cells=9 slots=0 burned=0
+drop forest length=8 capacity=8 words=[2147483655, 0, 0, 2, 0, 4, 0, 0] | work=1 host=0 free=439 held=0 cells=0 slots=0 burned=0
+total host=0 free=439 work=1561 burned=0

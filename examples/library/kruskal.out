@@ -1,0 +1,30 @@
+draw 4000 | work=0 host=0 free=4000 held=0 cells=0 slots=0 burned=0
+array forest length=0 capacity=0 words=[] | work=1 host=0 free=3999 held=0 cells=1 slots=0 burned=0
+push forest 0 length=1 capacity=1 words=[0] | work=2 host=0 free=3997 held=0 cells=2 slots=0 burned=0
+push forest 0 length=2 capacity=2 words=[0, 0] | work=3 host=0 free=3994 held=0 cells=3 during=4 slots=0 burned=0
+push forest 0 length=3 capacity=4 words=[0, 0, 0] | work=4 host=0 free=3990 held=0 cells=5 during=7 slots=0 burned=0
+push forest 0 length=4 capacity=4 words=[0, 0, 0, 0] | work=1 host=0 free=3989 held=0 cells=5 slots=0 burned=0
+push forest 0 length=5 capacity=8 words=[0, 0, 0, 0, 0] | work=6 host=0 free=3983 held=0 cells=9 during=13 slots=0 burned=0
+array report length=0 capacity=0 words=[] | work=1 host=0 free=3982 held=0 cells=10 slots=0 burned=0
+push report 0 length=1 capacity=1 words=[0] | work=2 host=0 free=3980 held=0 cells=11 slots=0 burned=0
+push report 0 length=2 capacity=2 words=[0, 0] | work=3 host=0 free=3977 held=0 cells=12 during=13 slots=0 burned=0
+call startKruskal(forest) -> graph Kruskal need=36 spent=33 returned=0 held=3 | work=33 host=0 free=3941 held=3 cells=15 slots=0 burned=0
+call offerEdge(graph, 0, 1, 10) -> edge KruskalEdge need=302 spent=186 returned=116 held=3 | work=186 host=0 free=3755 held=3 cells=15 slots=0 burned=0
+call nextEdge(edge, 1, 2, 10) -> edge KruskalEdge need=304 spent=207 returned=97 held=3 | work=207 host=0 free=3548 held=3 cells=15 slots=0 burned=0
+call nextEdge(edge, 0, 2, 18) -> edge KruskalEdge need=304 spent=183 returned=121 held=3 | work=183 host=0 free=3365 held=3 cells=15 slots=0 burned=0
+call nextEdge(edge, 2, 3, 17) -> edge KruskalEdge need=25 spent=25 returned=0 held=3 | work=25 host=0 free=3340 held=3 cells=15 slots=0 burned=0
+call nextEdge(edge, 2, 99, 19) -> edge KruskalEdge need=18 spent=18 returned=0 held=3 | work=18 host=0 free=3322 held=3 cells=15 slots=0 burned=0
+call nextEdge(edge, 2, 3, 4294967295) -> edge KruskalEdge need=304 spent=207 returned=97 held=3 | work=207 host=0 free=3115 held=3 cells=15 slots=0 burned=0
+call reportGraph((edge, report)) -> result KruskalReport need=28 spent=31 returned=0 held=0 | work=31 host=0 free=3087 held=0 cells=12 during=15 slots=0 burned=0
+call closeReport(result) -> (forest, report) (array, array) need=2 spent=2 returned=0 held=0 | work=2 host=0 free=3085 held=0 cells=12 slots=0 burned=0
+drop report length=2 capacity=2 words=[1, 19] | work=1 host=0 free=3084 held=0 cells=9 slots=0 burned=0
+drop forest length=5 capacity=8 words=[2147483651, 0, 0, 0, 2147483648] | work=1 host=0 free=3083 held=0 cells=0 slots=0 burned=0
+array forest length=0 capacity=0 words=[] | work=1 host=0 free=3082 held=0 cells=1 slots=0 burned=0
+array shortReport length=0 capacity=0 words=[] | work=1 host=0 free=3081 held=0 cells=2 slots=0 burned=0
+push shortReport 77 length=1 capacity=1 words=[77] | work=2 host=0 free=3079 held=0 cells=3 slots=0 burned=0
+call startKruskal(forest) -> graph Kruskal need=21 spent=18 returned=0 held=3 | work=18 host=0 free=3058 held=3 cells=6 slots=0 burned=0
+call finishKruskal((graph, shortReport)) -> result KruskalReport need=13 spent=13 returned=0 held=3 | work=13 host=0 free=3045 held=3 cells=6 slots=0 burned=0
+call closeReport(result) -> (forest, shortReport) (array, array) need=5 spent=8 returned=0 held=0 | work=8 host=0 free=3040 held=0 cells=3 during=6 slots=0 burned=0
+drop shortReport length=1 capacity=1 words=[77] | work=1 host=0 free=3039 held=0 cells=1 slots=0 burned=0
+drop forest length=0 capacity=0 words=[] | work=1 host=0 free=3038 held=0 cells=0 slots=0 burned=0
+total host=0 free=3038 work=962 burned=0
