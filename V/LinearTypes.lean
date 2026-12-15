@@ -2,16 +2,22 @@ import V.Linear
 
 namespace V.Linear
 
-/-- Keep the source declaration beside its resolved port. A user-defined
-    name can refer only to earlier entries or to a primitive. -/
+/-- Each public name has a path from this owner to the underlying stock.
+    A forwarding declaration shares the already resolved suffix. -/
+private structure TypeEntry where
+  decl : LinearType
+  port : Port
+  measures : List (String × MeasurePath)
+
+/-- A user-defined name can refer only to earlier entries or to a primitive. -/
 structure TypeEnv where
-  private entries : Std.HashMap String (LinearType × Port) := {}
+  private entries : Std.HashMap String TypeEntry := {}
 
 namespace TypeEnv
 
 private def find? (ts : TypeEnv) (name : String) : Option Port :=
   match ts.entries[name]? with
-  | some (_, port) => some port
+  | some e => some e.port
   | none => primitives.find? (·.name == name)
 
 private def lookup (ts : TypeEnv) (name : String) : Except String Port :=
@@ -25,14 +31,14 @@ def resolveShape (ts : TypeEnv) : OwnShape → Except String Port
 
 /-- Use the same public exit rule as summary printing. -/
 def publicExits (ts : TypeEnv) (p : Port) : Bool :=
-  p.publicExits (ts.entries[p.name]?.map Prod.fst).toList
+  p.publicExits (ts.entries[p.name]?.map (·.decl)).toList
 
 private def inaccessible (name : String) : Except String α :=
   .error s!"constructors of '{name}' are private to its defining module"
 
 def checkMatch (ts : TypeEnv) (origin name : String) : Except String Unit := do
-  if let some (d, _) := ts.entries[name]? then
-    unless d.origin == origin || d.publicCases do inaccessible name
+  if let some e := ts.entries[name]? then
+    unless e.decl.origin == origin || e.decl.publicCases do inaccessible name
 
 /-- These hints only explain a rejection. Authority to construct a value
     comes from a declaration in the current module, including for exits. -/
@@ -46,8 +52,8 @@ private def primitiveHint (p : Port) : String := Id.run do
   return s!"cannot wrap primitive '{p.name}'"
 
 def wrapTarget (ts : TypeEnv) (origin name : String) : Except String Port := do
-  if let some (d, port) := ts.entries[name]? then
-    if d.origin == origin then return port
+  if let some e := ts.entries[name]? then
+    if e.decl.origin == origin then return e.port
     return ← inaccessible name
   throw (primitiveHint (← ts.lookup name))
 
@@ -58,24 +64,40 @@ private def component (root : Port) (path : List Bool) (what : String) : Except 
     owner := if right then b else a
   return owner
 
-/-- A definition projects an existing resource from a private payload.
-    Validate every declaration even when no function mentions its name. -/
-private def checkMeasures (d : LinearType) (root : Port) : Except String Unit := do
-  if d.measures.isEmpty then return
+/-- Only the selected nominal owner's declared measures can be forwarded.
+    In particular, a field path cannot step through a private constructor. -/
+private def namedMeasure? (ts : TypeEnv) (owner : Port) (name : String) : Option MeasurePath := do
+  let .choice typeName .. := owner | none
+  let e ← ts.entries[typeName]?
+  e.measures.lookup name
+
+private def measureSource (ts : TypeEnv) (owner : Port) (name : String) :
+    Except String MeasurePath := do
+  if let some path := ts.namedMeasure? owner name then return path
+  match name, owner with
+  | "spare", .array | "reserved", .pending => return []
+  | "spare", _ => throw "spare measure requires an array"
+  | "reserved", _ => throw "reserved measure requires a pending reservation"
+  | _, _ => throw s!"unknown measure source '{name}': '{owner.name}' has no measure '{name}'"
+
+/-- Check every declaration, even when no function mentions its name.
+    Distinct measures of one component can reach different leaves. -/
+private def checkMeasures (ts : TypeEnv) (d : LinearType) (root : Port) :
+    Except String (List (String × MeasurePath)) := do
+  if d.measures.isEmpty then return []
   unless (d.measures.map MeasureDecl.name).Nodup do
     throw s!"duplicate measure in '{d.name}'"
-  unless (d.measures.map MeasureDecl.path).Nodup do
-    throw s!"duplicate measure projection in '{d.name}'"
   let .choice _ _ payload .void := root
     | throw "measures require a single private constructor"
   if d.publicCases then throw "measures require a single private constructor"
-  for m in d.measures do
+  let measures ← d.measures.mapM fun m => do
     if m.name == "spare" then throw "'spare' is reserved for arrays"
     let leaf ← component payload m.path "measure"
-    match m.source with
-    | "spare" => unless leaf = .array do throw "spare measure requires an array"
-    | "reserved" => unless leaf = .pending do throw "reserved measure requires a pending reservation"
-    | _ => throw s!"unknown measure source '{m.source}'"
+    let tail ← ts.measureSource leaf m.source
+    return (m.name, MeasureStep.unwrap :: (m.path.map MeasureStep.field ++ tail))
+  unless (measures.map Prod.snd).Nodup do
+    throw s!"duplicate measure projection in '{d.name}'"
+  return measures
 
 /-- Resolve only against the selected nominal type. No constructor or
     payload path is available in a client clause. -/
@@ -86,11 +108,9 @@ def projection (ts : TypeEnv) (root : Port) (fields : List Bool) (name : String)
   if name == "spare" then
     unless owner = .array do throw "spare requires an array at the selected component"
     return path
-  let some (d, _) := ts.entries[owner.name]?
+  let some tail := ts.namedMeasure? owner name
     | throw s!"'{owner.name}' has no measure '{name}'"
-  let some m := d.measures.find? (·.name == name)
-    | throw s!"'{owner.name}' has no measure '{name}'"
-  return path ++ [.unwrap] ++ m.path.map MeasureStep.field
+  return path ++ tail
 
 def build (decls : List LinearType) : Except String TypeEnv := do
   let mut ts : TypeEnv := {}
@@ -101,8 +121,8 @@ def build (decls : List LinearType) : Except String TypeEnv := do
     let mut row := Port.void
     for (tag, name) in d.cases.reverse do
       row := .choice d.name tag (← ts.resolveShape name) row
-    checkMeasures d row
-    ts := ⟨ts.entries.insert d.name (d, row)⟩
+    let measures ← ts.checkMeasures d row
+    ts := ⟨ts.entries.insert d.name ⟨d, row, measures⟩⟩
   return ts
 
 end TypeEnv

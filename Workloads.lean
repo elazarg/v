@@ -155,7 +155,8 @@ private partial def ownStmt (s : OwnStmt) : List String :=
     | .scratch yes no => yes.flatMap ownStmt ++ no.flatMap ownStmt
     | .trim arg side => (variants% V.TrimEnd)[side.ctorIdx]! :: ownArg arg
     | .reserve arg | .fill arg | .save arg => ownArg arg
-    | .start => []
+    | .checkpoint _ (some { source := .word arg, .. }) => ownArg arg
+    | .checkpoint .. | .start => []
     | .advance _ edit => expr edit
     | .cancel | .take .. | .wrap .. | .reorder .. => []
     | .focus right body => (if right then "second owner" else "first owner") :: body.flatMap ownStmt

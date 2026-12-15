@@ -547,6 +547,26 @@ Each call adds a dispatch step and one frame around the body. The [bound represe
 
 Paths also track whether a word is zero or positive and whether a reservation fits or is refused. When the room available to the owner stays the same, the checker can combine the reservation facts across calls. Substituting known words or identifying equal parameters can make two facts incompatible and remove a path. Focusing on one component keeps word tests and discards its room tests because different components can have different spare capacity. Each composed fact list retains up to 16 entries. Dropping facts can make a bound looser. [Path facts](../V/LinearFacts.lean)
 
+### Checkpoints
+
+A [client](../examples/library/paired-booking.v) gets two arrays back from a library. On `Ready` the library promises enough spare capacity on each array for its respective write. Here is the successful arm.
+
+```v
+Ready {
+  second { reserve offsets; match { ready { fill 0; } refused {} } }
+  checkpoint spare first >= records;
+  first { reserve records; match { ready { fill 7; } refused {} } }
+}
+```
+
+Each reservation can generate four alternatives. Combining both writes before considering the outer refusal can produce 17 paths and lose the information needed for the proof. At the checkpoint V first composes the preparation and the index write. The published guarantees rule out growth and refusal on the successful arm. V can then price the record write using the spare space it still knows about.
+
+- Use `checkpoint;` to choose where V finishes the preceding part of the proof. Add one lower bound, as above, to check exactly what survived. Try changing `records` to `offsets` and read the error at the checkpoint. The two amounts are independent.
+- An opaque owner also works. In the `Booked` arm, before opening the bundle, try `checkpoint measure data >= records;`. Use a literal or an in-scope word on the right. Projections from `input` belong in the function contract.
+- The checker uses the [same rule](../V/LinearMeasure.lean) as for an exported lower bound. The claim adds no assumptions and publishes nothing to clients. A bare checkpoint and a checked checkpoint at the same location give the same price when the claim succeeds.
+- A checkpoint can occur inside `match` or `if`. The [elaborator](../V/LinearStages.lean) uses a private sum to remember which arm continues. It charges the source test once. A checkpoint adds no V steps, storage cells or frames. Local word bindings, focused blocks, scratch scopes and word-returning loans finish enclosed stages locally. Place a checkpoint **between** focused blocks to reason about both owners.
+- Placement matters. A checkpoint cannot recover information already discarded or a guarantee omitted by a contract. It can also prevent two adjacent focuses from using a tighter joint price. Use one where an intermediate fact matters.
+
 ### Ownership proof clauses
 
 An `own fn` can put a `prove` block between its result type and body. A `when` guard equates one word parameter to a word literal (`when width == 0`) or to another word parameter (`when fallback == width`). An unguarded clause applies to every input. The linker checks each explicit cap independently for all matching inputs, including when nobody calls the function. The function still accepts all its ordinary inputs, and the clauses add no runtime assertions.
@@ -671,7 +691,19 @@ prove {
 
 A subsequent `call contract prepare(width)` can fund an immediate retry on `Reserved` without a second growth allowance. The [trace](../examples/library/booking.out) also exercises a fresh order that cannot grow. It charges ten steps and returns the original contents.
 
-**Declaring a measure.** Put declarations after the single constructor of an opaque `linear` type. Use `reserved` for the count of a `pending` reservation or `spare` for uninitialized slots in an array. Follow either source with a product path such as `second.first`. Each name and selected leaf must be unique within that type. Multi-constructor types would need a definition for each alternative. V currently rejects them and measures on public `exits` types.
+**Declaring a measure.** Put declarations after the single constructor of an opaque `linear` type. Use `reserved` for the count of a `pending` reservation or `spare` for uninitialized slots in an array. You can also forward a public measure from an earlier opaque type. Follow the source with a product path such as `second.first` when selecting a component. Each name and resolved leaf must be unique within that type. Multi-constructor types would need a definition for each alternative. V currently rejects them and measures on public `exits` types.
+
+[Paired booking](../examples/library/paired-booking.vlib) wraps two imported tickets. Clients can pass a whole `Bundle` to `openPair`. They cannot build a bundle using tickets from different orders or destructure it to exchange them.
+
+```v
+linear Bundle {
+  Pair(Ticket, Ticket);
+  measure data = width first;
+  measure index = width second;
+}
+```
+
+Each `width` refers to the selected ticket's published measure. The wrapper needs no knowledge of how a ticket stores it. A further wrapper around `Bundle` can forward both names from that same child. Each reaches a different leaf. [Tests](../tests/paired_booking.py) exercise both representations and reject duplicate projections, private field access and crossed guarantees. The association lasts while the tickets are sealed. Once an operation releases plain arrays, clients can freely recombine them.
 
 **Writing a bound.** Use `measure name` or `spare` with an optional output path. On an exit the path starts at that exit's payload. The right side accepts a word, a literal or an input projection such as `input.first.width` or `input.second.spare`. The amount transferred from an input is capped at the largest word, the largest request V can express. A bound can preserve a quantity through a helper, as in `measure width >= input.width;`. The checker treats unrelated word arguments and sibling fields independently.
 

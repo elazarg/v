@@ -85,7 +85,8 @@ Before promoting a general rule, test it in at least two unrelated programs and 
 | 35. Check a static word provider | Complete for arity and work | [One scan](#milestone-35-results) accepts two layouts and two comparators under one resource ceiling. Layout and behavioral contracts remain experimental. |
 | 36. Address independent buffers | Complete for fixed edits with one writable destination per loan | [Multi-buffer libraries](#milestone-36-results) use typed positions, nested visits, reader loans and reusable work and frame bounds. |
 | 37. Try a library from the docs alone | Complete for fixed edits | [Change detection](../trials/12-changes/REPORT.md) passed on the first attempt with two interchangeable implementations. Both matched 150 data cases. The control exposed 80 wrong results. |
-| 38. Extract a calculation with an early exit | Next | Use the same guarded word helper in an array edit, a pool and an owning function. Charge only the evaluated path, preserve a common upper bound across replacement and check that a caller cannot rely on an unpublished refund. |
+| 38. Compose abstract measures and guide the proof locally | Complete for single-constructor projections and owning checkpoints | [Paired tickets](#milestone-38-results) preserve both lower bounds behind an opaque bundle. One checked line recovers an inline proof that previously required another function call. |
+| 39. Extract a calculation with an early exit | Next | Use the same guarded word helper in an array edit, a pool and an owning function. Charge only the evaluated path, preserve a common upper bound across replacement and check that a caller cannot rely on an unpublished refund. |
 
 Advance by demonstrated capability. If an experiment exposes a more basic obstruction, record the failing case and change the next milestone explicitly. Replays of known tasks remain development evidence.
 
@@ -294,6 +295,22 @@ The [checked path](../V/IndexPath.lean) records the buffer of each checked posit
 The [owning loan proof](../V/LinearFixedStreamLoan.lean) restores an arbitrary nonempty row of readers with their values intact. Fixed loans carry an explicit success and storage proof. An output rate of zero alone leaves the published exits of an older stream unchanged. [Partition](../examples/library/split-runs.vlib) borrows both sides in turn, proving a two-frame bound, zero growth and progress without spare cells. Simultaneous writable loans remain open.
 
 The [fixed comparison](../V/FixedReplacement.lean) checks both single-array and multi-input edits. [Two gather implementations](../tests/indexed_inputs.py) drive the same traversal by different lengths. Their grants and data agree, while an unequal length changes the final probe and refund. The [guided histogram exercise](../trials/11-histogram/REPORT.md) passed on its first submission. The updated [CLI tests](../tests/first_use.py) also cover choosing a command for the wrong kind of declaration.
+
+## Milestone 38 results
+
+The LAS paired-ticket exercise exposed two independent problems. The original checker at `6038074` rejected a private wrapper that forwarded the measures of two imported tickets. It also rejected the inline writer even with its inputs exposed. The four alternatives for each reservation give sixteen combinations. One more arm can trigger the [conservative merge](../V/LinearFlow.lean). The LAS diagnostic reconstructed that mechanism with the path combinators. It did not instrument the compiler.
+
+We replayed the supplied sources with both providers and changed one line of the inline body by inserting `checkpoint spare first >= data;` between writes. Here `c` denotes the incoming capacity measure, `d` the record count and `i` the index count.
+
+| Original exercise | Inferred grant | Frames | Pool work for (3, 2) at seven cells |
+| --- | --- | ---: | ---: |
+| Inline, requested budget removed | `31*c + 12*d + 6*i + 45` | 4 | 47 |
+| Extract index write into a helper | `4*c + 3*d + 2*i + 48` | 5 | 50 |
+| Inline with checkpoint | `4*c + 3*d + 2*i + 45` | 4 | 47 |
+
+All 112 layouts per provider gave identical execution traces for the two inline versions. The extracted one spent three extra steps in every case. The annotated version met the original storage bound of `8*c + 3*d + i`. We kept the existing path limit. Checkpoints change when V combines proofs and cannot assert a fact without evidence.
+
+The repository's [paired booking library](../examples/library/paired-booking.vlib) also closes the exposed pair behind `Bundle`. Its [client](../examples/library/paired-booking.v) includes the wrapping and opening operations, so its prices differ from the table. [Provider tests](../tests/paired_booking.py) cover the same grid of widths zero through three and pool sizes two through eight. [Checkpoint tests](../tests/checkpoints.py) compare traces with and without annotations, check the funding threshold and reject missing or misplaced guarantees. A bundle prevents clients from mixing its components while sealed. Proving the provenance of arbitrary exposed pairs remains open.
 
 ## Generalization
 
