@@ -231,7 +231,7 @@ In the example both adapters spend 12 credits. One needs 19 on entry and the oth
 ## How far the proofs reach
 
 - [Replacement progress](../V/ReplacementProgress.lean) starts with a successful executable `Replacement.check`. The candidate supplies its own interface. Substitution through a sequence preserves an accepted public progress cap even when the inferred space requirement shrinks. The component lemmas also handle branches, sibling focus, products, locals, saved words and scratch space.
-- [A funded binding](../V/FundedBinding.lean) starts with a resolved owning call, readable arguments, checked patterns, successful extraction and distinct output names fresh in the remaining store. [Pattern.put_iff](../V/OwnerPattern.lean) proves this one name check suffices for every possible payload. Under the funding, space and frame premises, `Plan.append` succeeds with the installed owners, guaranteed liquid balance, frame reservation and audited settlement. The [booking example](../TestSuite/FundedBinding.lean) instantiates the store and the funding prefix. [Plan.checked_binding](../V/CheckedBinding.lean) connects replacement to settlement for one contract call between arbitrary unchanged blocks. It uses only the original client’s space, work and frame premises. It assumes both client bodies resolve in their tables. The [linked example](#from-source-declarations-to-settlement) discharges both lookup premises for one client.
+- [A funded binding](../V/FundedBinding.lean) starts with a resolved owning call, readable arguments, checked patterns, successful extraction and distinct output names fresh in the remaining store. [Pattern.put_iff](../V/OwnerPattern.lean) proves this one name check suffices for every possible payload. Under the funding, space and frame premises, `Plan.append` succeeds with the installed owners, guaranteed liquid balance, frame reservation and audited settlement. The [booking example](../TestSuite/FundedBinding.lean) instantiates the store and the funding prefix. [Plan.checked_binding](../V/CheckedBinding.lean) connects replacement to settlement for one contract call between arbitrary unchanged blocks. It uses only the original client’s space, work and frame premises. It assumes both client bodies resolve in their tables. The [linked examples](#from-source-declarations-to-settlement) discharge both lookup premises for two clients and all their inputs.
 - [Array refinement](../V/ArrayRefinement.lean) compares two implementations on every buffer, argument vector and free-space allowance after admission. It preserves the returned word or refusal, contents, capacity and scratch, with no increase in work or frame depth. For a checked append wrapper, inlining and forwarding the result save one frame and either one step on refusal or three on success. The proof uses actual linked syntax trees. A successful resource-only `--against` comparison by itself says nothing about equality of results.
 
 ## From source declarations to settlement
@@ -261,6 +261,47 @@ The other provider has the same declaration and body `{ save 0; take unused; }`.
 | Pool work including setup and final drop | 7 | 10 |
 | Pool with only two cells | Admitted | Rejected at the second save |
 
-`LinkedBinding.linked` computes two successful links from source declarations. `checked` proves the executable replacement check accepts the providers. `resolves` and `compiled` identify both looked-up bodies with the wrapper used by the composition theorem. `allowance` checks the three figures reported by `explore`. Finally `settled` applies the substitution theorem at the common funded prefix. The pool installs the returned owner and accounts for the receipt under either link.
+[LinkedBinding.settle](../V/LinkedBinding.lean) proves the same allowance for **every** starting array and 32-bit sample. Add the cost of evaluating the argument to the eight credits. A literal costs zero. The expression `4294967295 + 1` evaluates to zero and costs three. The free cells are counted after the input and other live owners have taken their space. The theorem `below_allowance` checks the last row directly. With an empty array occupying one of two cells, only the direct provider fits.
 
-This is a closed example. Its proof begins at the declaration syntax trees and ends at settlement of this binding. [CLI tests](../tests/explore.py) also exercise parsing, file imports, the final drop and the two-cell rejection. A general source theorem still needs to relate the compilation of unchanged client code across different provider tables, including clients that use named exit types.
+### When the replacement takes a different exit
+
+The second [linked client](../V/LinkedExit.lean) calls a provider that can refuse. The alternative body changes just `reserve 1` to `reserve 2`.
+
+```v
+own fn prepare(cell, array) returns reservation
+prove {
+  grant <= capacity + 8, extra_cells <= 2*capacity + 2, frames <= 1;
+  progress with 0 free_cells;
+} {
+  take unused;
+  reserve 1;
+}
+
+own fn submit(array, word sample) returns array {
+  save sample;
+  call contract prepare();
+  match {
+    ready { fill sample; }
+    refused {}
+  }
+}
+```
+
+For any array of capacity `c`, either link can complete `submit` with **`c + 14` credits plus argument evaluation, one free cell and two frames**. The cell holds the saved sample. The provider releases it before trying to reserve slots. The call can complete even if the reservation fails.
+
+Start with an empty array, sample 7 and two pool cells in total. The two-slot provider passes `--against` the one-slot provider. The sufficient grant is 14 in each case.
+
+| Request | Exit | Credits needed on this run | Spent | Returned | Installed array |
+| --- | --- | ---: | ---: | ---: | --- |
+| One slot | `ready` | 9 | 9 | 0 | `[7]` |
+| Two slots | `refused` | 9 | 8 | 1 | `[]` |
+
+On refusal, the call spends eight of the nine credits it takes and returns one. The other five credits in the sufficient grant stay with the caller throughout. Lean checks the exit tags before the match, then the installed arrays and the call receipts in the pool audit.
+
+### What the two proofs share
+
+[ContractCall.refines_between](../V/SourceBinding.lean) uses a successful `Replacement.check` and unchanged operands to put the replacement between the same prefix and continuation. The continuation can branch on the public result. Each example proves that linking the source declarations produces exactly those blocks, including their progress requirements.
+
+`OwnerAt` uses a single lookup for the executable body and the allowance displayed by `v explore`. The lookup covers every argument vector of the declared length. Given a well-formed binding at any pool prefix with sufficient funds, space and frames, `Plan.settle_links` uses the reference allowance to prove that either link installs the returned owners and settles the receipt.
+
+These proofs start at declaration syntax trees and stop after one binding. Later operations can depend on which array was returned. [CLI tests](../tests/linked_binding.py) also cover parsing, imports, a live sibling, computed arguments and cleanup. Proving that arbitrary unchanged source clients compile to related blocks remains open, including clients that use library-defined exit types.

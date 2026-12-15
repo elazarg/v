@@ -17,4 +17,5 @@ import V.Replacement
 import V.NestedSubstitution
 import V.CheckedBinding
 import V.LinkedBinding
+import V.LinkedExit
 import V.ArrayRefinement

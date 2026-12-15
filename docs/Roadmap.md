@@ -91,8 +91,8 @@ Before promoting a general rule, test it in at least two unrelated programs and 
 | 41. Test algorithms in ordinary libraries | Complete for six examples | [Algorithm replays](#milestone-41-results) compare results and resource use. |
 | 42–44. Use library owners for binary I/O | Complete for bounded dispatches | [Binary input](#milestone-42-results), [suspension](#milestone-43-results) and [recovery](#milestone-44-results) share accounting with owning calls. |
 | 45. Link and fund an unchanged client | Complete for a closed example | [A source proof and a client exercise](#milestone-45-results) show what survives provider replacement. |
-| 46. Reuse the source proof | Next | Factor the argument for a wrapper calling one contract. Vary its word argument and starting owner, then handle a public exit with distinct continuations. Preserve the counterexample below the common space allowance. |
-| 47. Extract a calculation with an early exit | Open | Use the same guarded word helper in an array edit, a pool and an owning function. Preserve a common upper bound across replacement and reject reliance on an unpublished refund. |
+| 46. Reuse the source proof | Complete for two clients | [One proof pattern](#milestone-46-results) covers all starting arrays and words, including a client that branches on a public exit. |
+| 47. Extract a calculation with an early exit | Next | Use the same guarded word helper in an array edit, a pool and an owning function. Preserve a common upper bound across replacement and reject reliance on an unpublished refund. |
 
 Advance by demonstrated capability. If an experiment exposes a more basic obstruction, record the failing case and change the next milestone explicitly. Replays of known tasks remain development evidence.
 
@@ -361,6 +361,12 @@ The next question is what can be promised about delivery when a transport cannot
 The [review](ProjectReview.md) identified two failures on rejected operations. A push now checks the price of its operand before evaluation. A pipe preserves completed receipts through validation failures, including a resume that has already consumed the suspension. [Capped batches](Resources.md#calling-different-helpers-below-and-at-a-limit) compose fixed edits around one growing call. The example with an extra empty helper now reports the additional dispatch cost.
 
 [One linked client](Modularity.md#from-source-declarations-to-settlement) proves both lookups from source declarations. The [enrollment exercise](../trials/14-enrollment/REPORT.md) tests a richer client outside that proof. Both providers passed 133 schedules with different work throughout. The author predicted the contents and spare capacity on cancellation and gave a sufficient draw. [Explore](Modularity.md#reading-a-call-allowance) shows the sufficient grant, space and frame requirements with each linked receipt.
+
+## Milestone 46 results
+
+[Two linked clients](Modularity.md#from-source-declarations-to-settlement) now share a proof from checked provider replacement to settlement at any funded prefix. For the first client, Lean also proves that giving it one fewer free cell separates the providers. For the second, the same sufficient allowance admits both a successful append and a charged refusal. A caller can budget for the binding while still needing to handle either result.
+
+The [common proof](../V/SourceBinding.lean) uses the same declaration for the executable body and the allowance shown by `explore`. Each client still needs a proof that its source compiles to the expected blocks. A library-defined exit type would test the next boundary beyond the built-in reservation.
 
 ## Generalization
 
