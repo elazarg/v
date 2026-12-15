@@ -4,6 +4,7 @@ Run the exploratory replays separately. The main build has no dependency on this
 
 | Study | Observation | What would justify a language feature? |
 | --- | --- | --- |
+| [Virtual device](device/README.md) | A hosted V controller exchanges bytes with a virtual sensor and lamp, including partial output and failure. | Compare the same checked controller on a freestanding target. Keep device-specific startup and shutdown policy in the adapter. |
 | [One scan for words and pairs](generic/README.md) | The same traversal works with two layouts and two comparison policies. Changing the comparator can change the answer and the refund. | Check two instantiations in one library and make incomplete records visible to the client. |
 | [LLVM feedback](llvm/README.md) | Folding additions, eliminating guards and reusing checked loads saved V steps. A store through a potentially equal address makes reuse unsound even when the final buffer agrees. | Validate a family of memory rewrites with a shared proof of address separation. Keep semantic validation, V pricing and target observations separate. |
 | [Ticket representations](modularity/README.md) | An unchanged adapter passes replacement across two private layouts. Splitting the calls exposes different amounts of liquid credit. | A client must keep a live ticket across calls. Explicit exports now hide internal helpers. A client retaining a ticket still needs a guarantee about its obligations. |

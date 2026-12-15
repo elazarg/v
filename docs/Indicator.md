@@ -64,6 +64,15 @@ python3 -B tests/indicator.py "$v"
 
 The [tests](../tests/indicator.py) compare live output with a Python model, exercise every possible byte from both lamp states and check that a live command arrives with stdin still open. They also cover EOF, a partial write, transport failure, output limits and rejection before input when a dispatch budget is too small.
 
+## Run with a virtual lamp
+
+The [experimental adapter](../experimental/device/README.md) connects the same V controller to a virtual sensor and lamp over a Unix socket.
+
+```sh
+python3 -B experimental/device/adapter.py --meter .lake/build/bin/v 31 30 44 101 45 29 0xff 32 0xfe 30
+```
+
+The lamp changes state only after a complete command. It starts off, discards a partial command on disconnect and turns off on transport failure. The adapter stages one sample and at most one unfinished command byte. The host supplies the socket buffers and timeouts.
 
 ## What remains for a board
 
