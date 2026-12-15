@@ -1,3 +1,4 @@
+import V.CountedSemantics
 import TestSuite.Support
 
 namespace TestSuite.Parsing
@@ -36,7 +37,19 @@ private def testIndexedCalls : IO Unit := do
   expectErrorContaining "resolve word arguments in nested calls" "unknown word function 'convert'"
     (WordEnv.bindArray {} fn)
 
+private def testCountedSource : IO Unit := do
+  let guide ← IO.FS.readFile "docs/Verification.md"
+  let some text := (guide.splitOn "```v\n").drop 1 |>.find? (·.startsWith "fn prefixSum(")
+    | throw (IO.userError "missing counted loop example in the verification guide")
+  let code :: _ :: _ := text.splitOn "\n```"
+    | throw (IO.userError "unterminated counted loop example")
+  let (_, [fn]) ← fromExcept (parseLibrary code)
+    | throw (IO.userError "expected one counted loop")
+  requireCheck "the verification guide matches the prefix sum declaration"
+    (reprStr { fn with source := {} } == reprStr Borrow.Indexed.Counted.PrefixSum.source)
+
 def run : IO Unit := do
+  testCountedSource
   testReferences
   testIndexedCalls
   expectError "missing semicolon" (parse "fn bad(n) steps infer { inc }")

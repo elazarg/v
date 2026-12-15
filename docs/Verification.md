@@ -2,6 +2,46 @@
 
 Start with the object a theorem quantifies over. A proof for every input to one library still fixes its source. A successful pool check concerns one linked program with its chosen inputs and limits. Both measure V's abstract machine.
 
+## Count a loop independently
+
+```v
+fn prefixSum(mut array buf, word total, word x) steps infer {
+  for i in 0 .. len(buf) {
+    load buf[i] into x;
+    set total = total + x;
+    store buf[i] total;
+  }
+}
+```
+
+For an initial total of 1 and input `[2, 4]`, the writes are 3 and 7. The final value of `x` is 4. On an empty array both registers keep their initial values.
+
+[Counted.interpret](../V/CountedSemantics.lean) folds over a list of cursor positions. It computes the step count separately from the list traversal. The reference update reads a vector element and adds it modulo the word radix. It uses no compiled actions or timed receipts.
+
+Each load costs two steps, each assignment four and each store three. A successful test and an advance bring that to eleven per word. Setup costs two and the last test costs one, giving **exactly `11*n + 3`** for this scan. The CLI reports an upper bound.
+
+- `Counted.adequate` relates the countdown in [Block.scan](../V/IndexLoop.lean) to the list fold for any fixed-price body whose state change and charge agree at every cursor.
+- `PrefixSum.exact_scan` discharges both premises for the three statements above through `compileIndexed`, for every length, buffer and initial register pair. The [parser test](../TestSuite/Parsing.lean) checks this snippet against the Lean declaration.
+
+This comparison starts at the indexed block. It leaves parsing, surrounding calls, variable-price bodies and machine instructions outside the theorem.
+
+## Check a word result as well as its price
+
+A timer should count down to zero and stay there. Removing its guard makes the worst case cheaper and breaks that promise.
+
+```v
+fn remaining(word t) returns word steps infer {
+  if t == 0 { return 0; }
+  return t - 1;
+}
+```
+
+[Timer.receipt](../V/WordPostcondition.lean) starts from a Lean declaration and runs the word compiler. For every word, the result agrees with subtraction on natural numbers. The immediate test costs one step. Returning zero costs another two. Reading the argument, reading one, subtracting and returning costs another four on the other path. Argument evaluation by the caller is separate.
+
+[WordReplacement.Satisfies](../V/WordPostcondition.lean) lets a Lean client state a predicate on the arguments and result. Its `call` theorem combines that predicate with the existing resource bound, including argument evaluation. `Timer.satisfies` proves the timer promise. `Timer.control` proves the checker admits the unguarded version at four steps against five, even though it returns 4294967295 at zero. The [CLI regression](../tests/reference.py) checks both implementations at the boundaries.
+
+This extra obligation requires a Lean proof. The V syntax and `check --against` still specify resources alone.
+
 ## Audit one replacement
 
 Read the [short V client](Modularity.md#when-the-replacement-takes-a-different-exit) alongside its [Lean declarations](../V/LinkedExit.lean). `submit` saves a sample and calls `prepare` through a contract. The provider consumes the saved cell and requests room for one or two words. The client fills the reservation on success and keeps the array on refusal.

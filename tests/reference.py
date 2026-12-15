@@ -15,7 +15,35 @@ def snippets(relative):
     return re.findall(r'^```v\n(.*?)^```$', (ROOT / relative).read_text(), re.M | re.S)
 
 
+def check_timer(cli, folder):
+    guarded, = (code for code in snippets('docs/Verification.md')
+                if code.startswith('fn remaining('))
+    reference = folder / 'timer.vlib'
+    candidate = folder / 'unguarded.vlib'
+    reference.write_text(guarded)
+    candidate.write_text(guarded.replace('if t == 0 { return 0; }', ''))
+    # A cheaper grant still permits modular underflow.
+    invoke(cli, 'check', candidate, '--against', reference, 'remaining')
+    client = folder / 'timer.v'
+    for provider in (reference, candidate):
+        for t in (0, 1, 2**32 - 1):
+            client.write_text(f"""pool steps 20 cells 1 slots 0 frames 0 {{
+              use "{provider.name}";
+              draw 20;
+              word answer = remaining({t});
+              drop answer;
+            }}""")
+            output = invoke(cli, 'trace', client)
+            expected = max(0, t - 1) if provider == reference else (t - 1) % 2**32
+            require(f'drop answer value={expected} ' in output, output)
+
+
 def check(cli, folder):
+    check_timer(cli, folder)
+    version = (ROOT / 'lean-toolchain').read_text().strip().split(':v')[-1]
+    for guide in ('README.md', 'docs/Guide.md'):
+        require(f'Lean {version}' in (ROOT / guide).read_text(),
+                f'{guide} should name the pinned Lean {version}')
     encoder, demo, booking = snippets('README.md')
     library = folder / 'examples/library'
     library.mkdir(parents=True)
