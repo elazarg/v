@@ -94,3 +94,15 @@ printf 'Print queue matched both providers, all prefixes and opening credit boun
 
 python3 -B trials/11-histogram/replay.py "$v"
 python3 -B trials/12-changes/replay.py "$v"
+
+# Trial 13 records diagnostics with locations. Replay both the independent
+# submission and the separately authored development implementation.
+(
+  unset V_DIAGNOSTICS
+  cd trials/13-cross-model
+  sha256sum --quiet -c frozen.sha256 submission.sha256
+  replay results.json score.py "$(cat final.txt)"
+  replay development/results.json score.py development/table.vlib
+  python3 -B development/compare.py "$v"
+)
+printf 'Descriptor shaping matched the archived score, controls and cost comparison.\n'
