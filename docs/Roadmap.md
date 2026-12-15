@@ -86,7 +86,13 @@ Before promoting a general rule, test it in at least two unrelated programs and 
 | 36. Address independent buffers | Complete for fixed edits with one writable destination per loan | [Multi-buffer libraries](#milestone-36-results) use typed positions, nested visits, reader loans and reusable work and frame bounds. |
 | 37. Try a library from the docs alone | Complete for fixed edits | [Change detection](../trials/12-changes/REPORT.md) passed on the first attempt with two interchangeable implementations. Both matched 150 data cases. The control exposed 80 wrong results. |
 | 38. Compose abstract measures and guide the proof locally | Complete for single-constructor projections and owning checkpoints | [Paired tickets](#milestone-38-results) preserve both lower bounds behind an opaque bundle. One checked line recovers an inline proof that previously required another function call. |
-| 39. Extract a calculation with an early exit | Next | Use the same guarded word helper in an array edit, a pool and an owning function. Charge only the evaluated path, preserve a common upper bound across replacement and check that a caller cannot rely on an unpublished refund. |
+| 39. Compare compiled calls | Complete for resolved owning calls and one linked array rewrite | [Provider replacement and array refinement](#milestone-39-results) distinguish common funding from equal results. |
+| 40. Charge for progress in a loop | Complete for one forward stride | [Amortized visits](#milestone-40-results) bound a loop with occasional expensive iterations. |
+| 41. Test algorithms in ordinary libraries | Complete for six examples | [Algorithm replays](#milestone-41-results) compare results and resource use. |
+| 42–44. Use library owners for binary I/O | Complete for bounded dispatches | [Binary input](#milestone-42-results), [suspension](#milestone-43-results) and [recovery](#milestone-44-results) share accounting with owning calls. |
+| 45. Link and fund an unchanged client | Complete for a closed example | [A source proof and a client exercise](#milestone-45-results) show what survives provider replacement. |
+| 46. Reuse the source proof | Next | Factor the argument for a wrapper calling one contract. Vary its word argument and starting owner, then handle a public exit with distinct continuations. Preserve the counterexample below the common space allowance. |
+| 47. Extract a calculation with an early exit | Open | Use the same guarded word helper in an array edit, a pool and an owning function. Preserve a common upper bound across replacement and reject reliance on an unpublished refund. |
 
 Advance by demonstrated capability. If an experiment exposes a more basic obstruction, record the failing case and change the next milestone explicitly. Replays of known tasks remain development evidence.
 
@@ -316,7 +322,7 @@ The repository's [paired booking library](../examples/library/paired-booking.vli
 
 [Word expressions](Language.md) now supply array and pool pushes, including nested word calls. Immediate equality guards have a consistent price in either operand order. A closed pool reports the [frame depth it needs to enter](Resources.md#metering-across-contexts), including branches that a particular run skips.
 
-The [replacement proof](Modularity.md#how-far-the-proofs-reach) now connects the executable provider comparison to the settlement of a resolved client binding. The next step is to derive those client lookups from linking the same source against each provider. For arrays the proof compares observable results at equal free space, including refusal. One linked optimization saves three steps on success and one on refusal. A general optimization pass still needs a proof that it selects only transformations satisfying that relation.
+The [replacement proof](Modularity.md#how-far-the-proofs-reach) now connects the executable provider comparison to the settlement of a resolved client binding. The [linked client](#milestone-45-results) derives those lookups for one example. For arrays the proof compares observable results at equal free space, including refusal. One linked optimization saves three steps on success and one on refusal. A general optimization pass still needs a proof that it selects only transformations satisfying that relation.
 
 The [descriptor exercise](../trials/13-cross-model/development/README.md) exposed a useful target for annotations. Account for a bounded number of expensive visits without splitting one efficient iteration into two. The test should keep the faster loop intact, meet its published bound, and reject a false limit on expensive visits.
 
@@ -349,6 +355,12 @@ The two services need no new primitive continuation type. On failure the first a
 [Partial-write recovery](Pipes.md#redirect-a-partial-write) gives V two opaque linear sinks. The host alone can introduce a sink. Ordinary products, reordering, public exits and contract calls express both tested policies. The driver retains the pending cursor and the saved byte while the policy runs. Redirecting changes the destination without changing the pending suffix. Recovery is limited to attempts with known zero progress.
 
 The next question is what can be promised about delivery when a transport cannot report the accepted length. Keep ambiguous errors terminal until there is a protocol for acknowledgments. Readiness, host memory, OS costs and elapsed time remain outside the receipt.
+
+## Milestone 45 results
+
+The [review](ProjectReview.md) identified two failures on rejected operations. A push now checks the price of its operand before evaluation. A pipe preserves completed receipts through validation failures, including a resume that has already consumed the suspension. [Capped batches](Resources.md#calling-different-helpers-below-and-at-a-limit) compose fixed edits around one growing call. The example with an extra empty helper now reports the additional dispatch cost.
+
+[One linked client](Modularity.md#from-source-declarations-to-settlement) proves both lookups from source declarations. The [enrollment exercise](../trials/14-enrollment/REPORT.md) tests a richer client outside that proof. Both providers passed 133 schedules with different work throughout. The author predicted the contents and spare capacity on cancellation and gave a sufficient draw. [Explore](Modularity.md#reading-a-call-allowance) shows the sufficient grant, space and frame requirements with each linked receipt.
 
 ## Generalization
 

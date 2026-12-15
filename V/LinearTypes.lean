@@ -15,8 +15,22 @@ structure TypeEnv where
 
 namespace TypeEnv
 
+-- Primitive-only libraries have no nominal types. Avoid calling the opaque
+-- String.hash on this path so the kernel can reduce the source linker.
+private def entry? (ts : TypeEnv) (name : String) : Option TypeEntry :=
+  if ts.entries.isEmpty then none else ts.entries[name]?
+
+private theorem entry?_eq (ts : TypeEnv) (name : String) :
+    ts.entry? name = ts.entries[name]? := by
+  unfold entry?
+  split
+  · rename_i empty
+    exact (Std.HashMap.getElem?_eq_none
+      (Std.HashMap.isEmpty_iff_forall_not_mem.mp empty name)).symm
+  · rfl
+
 private def find? (ts : TypeEnv) (name : String) : Option Port :=
-  match ts.entries[name]? with
+  match ts.entry? name with
   | some e => some e.port
   | none => primitives.find? (·.name == name)
 
@@ -31,7 +45,7 @@ def resolveShape (ts : TypeEnv) : OwnShape → Except String Port
 
 /-- Use the same public exit rule as summary printing. -/
 def publicExits (ts : TypeEnv) (p : Port) : Bool :=
-  p.publicExits (ts.entries[p.name]?.map (·.decl)).toList
+  p.publicExits ((ts.entry? p.name).map (·.decl)).toList
 
 private def inaccessible (name : String) : Except String α :=
   .error s!"constructors of '{name}' are private to its defining module"

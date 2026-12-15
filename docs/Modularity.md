@@ -231,5 +231,36 @@ In the example both adapters spend 12 credits. One needs 19 on entry and the oth
 ## How far the proofs reach
 
 - [Replacement progress](../V/ReplacementProgress.lean) starts with a successful executable `Replacement.check`. The candidate supplies its own interface. Substitution through a sequence preserves an accepted public progress cap even when the inferred space requirement shrinks. The component lemmas also handle branches, sibling focus, products, locals, saved words and scratch space.
-- [A funded binding](../V/FundedBinding.lean) starts with a resolved owning call, readable arguments, checked patterns, successful extraction and distinct output names fresh in the remaining store. [Pattern.put_iff](../V/OwnerPattern.lean) proves this one name check suffices for every possible payload. Under the funding, space and frame premises, `Plan.append` succeeds with the installed owners, guaranteed liquid balance, frame reservation and audited settlement. The [booking example](../TestSuite/FundedBinding.lean) instantiates the store and the funding prefix. [Plan.checked_binding](../V/CheckedBinding.lean) connects replacement to settlement for one contract call between arbitrary unchanged blocks. It uses only the original client’s space, work and frame premises. It assumes both client bodies resolve in their tables. Deriving those lookups from source linking remains open.
+- [A funded binding](../V/FundedBinding.lean) starts with a resolved owning call, readable arguments, checked patterns, successful extraction and distinct output names fresh in the remaining store. [Pattern.put_iff](../V/OwnerPattern.lean) proves this one name check suffices for every possible payload. Under the funding, space and frame premises, `Plan.append` succeeds with the installed owners, guaranteed liquid balance, frame reservation and audited settlement. The [booking example](../TestSuite/FundedBinding.lean) instantiates the store and the funding prefix. [Plan.checked_binding](../V/CheckedBinding.lean) connects replacement to settlement for one contract call between arbitrary unchanged blocks. It uses only the original client’s space, work and frame premises. It assumes both client bodies resolve in their tables. The [linked example](#from-source-declarations-to-settlement) discharges both lookup premises for one client.
 - [Array refinement](../V/ArrayRefinement.lean) compares two implementations on every buffer, argument vector and free-space allowance after admission. It preserves the returned word or refusal, contents, capacity and scratch, with no increase in work or frame depth. For a checked append wrapper, inlining and forwarding the result save one frame and either one step on refusal or three on success. The proof uses actual linked syntax trees. A successful resource-only `--against` comparison by itself says nothing about equality of results.
+
+## From source declarations to settlement
+
+The [linked binding proof](../V/LinkedBinding.lean) starts with this wrapper and two choices for `stage`.
+
+```v
+own fn stage(cell, array) returns (cell, array)
+prove {
+  grant <= 4, extra_cells <= 1, frames <= 1;
+  progress with 1 free_cells;
+} {}
+
+own fn submit(array, word sample) returns array {
+  save sample;
+  call contract stage();
+  take saved;
+}
+```
+
+The other provider has the same declaration and body `{ save 0; take unused; }`. It temporarily holds another private word while the caller's saved sample is live. After drawing ten credits and creating an empty array, the pool calls `let a = call submit(a, 7);`.
+
+| On this input | Empty body | Temporary cell |
+| --- | ---: | ---: |
+| Sufficient call grant, free cells, frames | 8, 2, 2 | 8, 2, 2 |
+| Call work | 5 | 8 |
+| Pool work including setup and final drop | 7 | 10 |
+| Pool with only two cells | Admitted | Rejected at the second save |
+
+`LinkedBinding.linked` computes two successful links from source declarations. `checked` proves the executable replacement check accepts the providers. `resolves` and `compiled` identify both looked-up bodies with the wrapper used by the composition theorem. `allowance` checks the three figures reported by `explore`. Finally `settled` applies the substitution theorem at the common funded prefix. The pool installs the returned owner and accounts for the receipt under either link.
+
+This is a closed example. Its proof begins at the declaration syntax trees and ends at settlement of this binding. [CLI tests](../tests/explore.py) also exercise parsing, file imports, the final drop and the two-cell rejection. A general source theorem still needs to relate the compilation of unchanged client code across different provider tables, including clients that use named exit types.

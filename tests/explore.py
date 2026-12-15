@@ -113,6 +113,37 @@ def owning_allowances(cli, folder):
     require('pool_held=2' in lines[5] and 'pool_held=0' in lines[7], lines)
 
 
+def linked_binding(cli, folder):
+    # Textual counterpart to V.Pool.LinkedBinding.settled. The proof starts
+    # at syntax trees, while this test also exercises imports and parsing.
+    source = folder / 'submit.v'
+    source.write_text("""pool steps 10 cells 3 slots 0 frames 2 {
+      use "stage.vlib";
+      own fn submit(array, word sample) returns array {
+        save sample; call contract stage(); take saved;
+      }
+      draw 10; array a;
+      let a = call submit(a, 7);
+      drop a;
+    }""")
+    provider = folder / 'stage.vlib'
+    reference = folder / 'direct.vlib'
+    for body, work in [('', 5), ('save 0; take unused;', 8)]:
+        provider.write_text("""own fn stage(cell, array) returns (cell, array)
+          prove { grant <= 4, extra_cells <= 1, frames <= 1;
+                  progress with 1 free_cells; } { """ + body + ' }')
+        if body:
+            invoke(cli, 'check', provider, '--against', reference, 'stage')
+            rejected(cli, 'check', source, '--cells', '2', contains='save requires one free cell')
+            rejected(cli, 'check', source, '--draw', '9', contains='drop a')
+        else:
+            shutil.copy(provider, reference)
+            invoke(cli, 'check', source, '--cells', '2', '--draw', '7')
+        out = invoke(cli, 'explore', source)
+        require(f'call submit need={work} spent={work} returned=0 pool_held=0' in out, out)
+        require('sufficient grant=8 free_cells=2 frames=2' in out, out)
+
+
 def diagnostics(cli, folder):
     client = folder / 'client.v'
     client.write_text((LIBRARY / 'ingest.v').read_text())
@@ -176,6 +207,7 @@ if __name__ == '__main__':
         folder = Path(temp)
         compare_runs(cli, folder)
         owning_allowances(cli, folder)
+        linked_binding(cli, folder)
         diagnostics(cli, folder)
         options(cli, folder)
     print('Pool experiments and diagnostic checks passed.')
