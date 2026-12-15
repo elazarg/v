@@ -1,5 +1,6 @@
 import V
 import V.Experiment
+import V.PipeDriver
 
 open V
 
@@ -302,6 +303,8 @@ private def usage := String.intercalate "\n" [
   "--draw replaces a leading draw. --steps changes the total host budget.",
   "With explore, give one option a comma-separated list to compare runs.",
   "",
+  "  v pipe FILE.vlib NAME --width N (--quote | --steps N --frames N)",
+  "      [--replay FILE] [--attempts N] [--output-limit N] [--meter]",
   "  v play FILE [--meter]            Run a terminal session",
   "  v run FILE NAME N REGISTER FUEL [FRAMES]   Run a register function",
   "  v quote FILE NAME MODE LENGTH CAPACITY [INPUT_LENGTH ...] [--words WORD ...]",
@@ -344,6 +347,7 @@ private def dispatch : List String → IO Unit
   | "funding" :: path :: args => runPool "funding" path args
   | "trace" :: path :: args => runPool "trace" path args
   | "trace-index" :: path :: args => runPool "trace-index" path args
+  | "pipe" :: path :: name :: args => Pipe.run path name args
   | ["play", path] => play path false
   | ["play", path, "--meter"] => play path true
   | ["run", path, name, n, register, fuel] => run path name n register fuel none

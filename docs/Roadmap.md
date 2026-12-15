@@ -334,6 +334,12 @@ The proof currently recognizes one forward stride with explicit overflow and slo
 - **Shape and scratch.** Edit distance uses one row but prices a square of the sum of lengths. A short pattern in a long text exposes the difference. The search wrapper takes an explicit row limit to bound a computed reservation. The kernel also counts pattern words before its first write to reject a short row without changing it. Try carrying checked lengths across the loan before adding more loop syntax.
 - **Failure behavior.** A refused median insertion preserves both heap layouts. The codec validates a record before editing. The resource checker bounds these paths. Tests still have to establish what data survives them on the cases exercised. A future preservation contract should distinguish unchanged contents from unchanged capacity.
 
+## Milestone 42 results
+
+[Binary pipes](Pipes.md) run the same owning handler in a pool, on stdin and under a replay with partial writes. The handler pays for computation. The driver counts transfer attempts and accepted bytes separately. A blocked write preserves the pending suffix and consumes an attempt. The opening quote covers all byte values and EOF for the fixed buffer shape.
+
+The first interface fixes three arrays and a row of four exits. Keep these conventions in the host adapter. The next test is a second protocol with different persistent state and a need to resume after successful output. Use that evidence to decide whether to generalize the adapter or expose linear endpoints. Actual readiness, host memory, OS costs and time remain outside the receipt.
+
 ## Generalization
 
 Keep the built-in walk as an exercised benchmark. The library version still needs more work and a second frame and cannot recover from a failed opening allocation. The report loan and direct prefix update share a cursor writer while charging for different numbers of inputs and different scan obligations. The [readiness](../experimental/continuations/README.md) and [economy](../experimental/economy/README.md) studies stay outside the compiler. A claim about an owner's existing spare capacity survives changes to other live allocations. A claim about all requests that fit right now does not.

@@ -1,0 +1,79 @@
+use "../library/cobs.vlib";
+export Action, deframe;
+
+exits Action {
+  Read(array, (array, array));
+  Write(array, (array, array));
+  Reject(array, (array, array));
+  End(array, (array, array));
+}
+
+// The host supplies a four-word zeroed state and equally sized output and
+// workspace arrays of 1 to 65535 initialized words. Event 256 is EOF.
+// State word 0 holds the output length on Write. Word 1 tracks the
+// buffered body length or the overflow sentinel until the next delimiter.
+own fn deframe(array, (array, array), word event) returns Action
+prove {
+  grant <= 108*capacity + 149, extra_cells <= 0, frames <= 2, growth <= 0;
+  progress with 0 free_cells;
+} {
+  borrow first.bodyCount() into count;
+  if event == 256 {
+    if count == 0 {
+      wrap Action.End;
+    } else {
+      wrap Action.Reject;
+    }
+  } else {
+    if event == 0 {
+      borrow first.setBodyCount(0);
+      if (count == 0) + (count == 4294967295) {
+        wrap Action.Reject;
+      } else {
+        borrow second.decodeCobs(count) into size;
+        if size == 4294967295 {
+          wrap Action.Reject;
+        } else {
+          if size == 0 {
+            wrap Action.Read;
+          } else {
+            borrow first.setOutputLength(size);
+            wrap Action.Write;
+          }
+        }
+      }
+    } else {
+      if count != 4294967295 {
+        reorder (state, (output, workspace)) to (workspace, (state, output));
+        borrow first.pushBodyByte(count, event) into nextCount;
+        reorder (workspace, (state, output)) to (state, (output, workspace));
+        borrow first.setBodyCount(nextCount);
+      } else {}
+      wrap Action.Read;
+    }
+  }
+}
+
+fn bodyCount(mut array state) returns word steps infer {
+  let count = 0;
+  if index slot = 1 in state { load state[slot] into count; }
+  return count;
+}
+
+fn setBodyCount(mut array state, word count) steps infer {
+  if index slot = 1 in state { store state[slot] count; }
+}
+
+// The overflow sentinel keeps subsequent bytes out of a full workspace.
+fn pushBodyByte(mut array workspace, word count, word event) returns word steps infer {
+  let next = 4294967295;
+  if index slot = count in workspace {
+    store workspace[slot] event;
+    set next = count + 1;
+  }
+  return next;
+}
+
+fn setOutputLength(mut array state, word size) steps infer {
+  if index slot = 0 in state { store state[slot] size; }
+}
