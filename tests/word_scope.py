@@ -211,12 +211,20 @@ contract fn capped(mut array out, array src, word cap)
 
 
 def check_rejections(cli, library):
+    # A shared prefix is fine. Only the whole group name hides memo.n.
+    library.write_text('''fn keep(mut array dst, word me) steps infer {
+  state memo { n = me; }
+  if index mem = 0 in dst { store dst[mem] memo.n; }
+}
+''')
+    invoke(cli, 'check', library)
     for inputs, body, expected in (
         ('', 'for memo in dst {}', ("loop item 'memo'", 'shadows')),
         ('', 'partition memo in dst while memo < 1 into memo.n;',
          ("search item 'memo'", 'shadows')),
         (', array src', 'for memo in src { emit dst memo.n; }', ("loop item 'memo'", 'shadows')),
         ('', 'for memo in 0 .. len(dst) {}', ("index cursor 'memo'", 'shadows')),
+        ('', 'if index memo = 0 in dst {}', ("index cursor 'memo'", 'shadows')),
         ('', 'for item in dst limit memo.missing {}', ('unknown', 'memo.missing')),
         ('', 'set memo.missing = 0;', ('unknown', 'memo.missing')),
         (', array src', 'if memo.missing == 0 { return; } emit dst memo.n;',

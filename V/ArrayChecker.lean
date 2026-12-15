@@ -16,21 +16,9 @@ import V.PoolCall
 
 namespace V.Borrow
 
-private def destination (f : ArrayFn) (name : String) :
-    (r : Bool) → Option String → Except String (Tail.Destination f.params.length r)
-  | false, none => .ok .discard
-  | true, some dest => do return .into (← wordIndex f dest)
-  | true, none => .error s!"'{name}' returns a word, bind it with 'into'"
-  | false, some _ => .error s!"'{name}' does not return a word"
-
 private def fallthrough : (r : Bool) → Except String (Tail k room r)
   | false => .ok .finish
   | true => .error "word function can fall through without returning a value"
-
-private def target (table : Table) (name : String) : Except String Function := do
-  let some g := table.functions.find? (·.decl.name == name)
-    | throw s!"unknown array function '{name}' (calls require an earlier declaration)"
-  return g
 
 private def arguments {α : Type} (resolve : String → Except String (α → Word)) (g : Function) (args : List Expr) :
     Except String ((cost : Nat) × (α → Timed (Vector Word g.decl.params.length) cost)) := do
@@ -80,7 +68,7 @@ private def compileBody (f : ArrayFn) (item : String) (r : Bool) :=
 private def forwardCall (fs : Table) (f : ArrayFn) (r : Bool) (name array : String)
     (args : List Expr) : Except String (Routine f.params.length r) := do
   checkArray f array
-  let g ← target fs name
+  let g ← fs.target name
   let input ← prepareCall f g.decl args
   if same : g.decl.returnsWord = r then
     let callee : Routine g.decl.params.length r := same ▸ g.impl
@@ -91,7 +79,7 @@ private def forwardCall (fs : Table) (f : ArrayFn) (r : Bool) (name array : Stri
 /-- A prefix or final pass borrows exactly the live array. No local
     references escape into a helper or persist across calls. -/
 private def fixedHelper (fs : Table) (name : String) (r : Bool) : Except String (Tail 0 false r) := do
-  let fn ← target fs name
+  let fn ← fs.target name
   if arity : fn.decl.params.length = 0 then
     if same : fn.decl.returnsWord = r then
       let .fixed body := fn.impl
@@ -122,14 +110,14 @@ private def compileStatement (rule : LoopRule) (fs : Table) (f : ArrayFn) (room 
     ArrayStmt → Except String (Tail f.params.length room r)
   | .branch test yes no => do
     checkReachable yes no last
-    let test ← formula (param f) test
+    let test ← compileCondition (param f) test
     let spent := next false
     let spare := if room then next true
                  else .error "cannot acquire a reserved slot in an edit block"
     let join : (slot : Bool) → Except String (Tail f.params.length slot r)
       | false => spent
       | true => spare
-    return .branch test.condition (← compileBlockTail rule fs f room r join yes)
+    return .branch test (← compileBlockTail rule fs f room r join yes)
       (← compileBlockTail rule fs f room r join no)
   | .ret v => do
     unless last do throw "return must end its block"
@@ -145,7 +133,7 @@ private def compileStatement (rule : LoopRule) (fs : Table) (f : ArrayFn) (room 
     let callee ← fixedHelper fs name false
     return .prefixes edit callee fs.dispatch (← next room)
   | .bounded limit body => do
-    let scan ← compileRepeat f limit body
+    let scan ← compileRepeat fs f limit body
     return .bounded scan (← next room)
   | .ascend cursor array body => do
     checkArray f array
@@ -156,8 +144,8 @@ private def compileStatement (rule : LoopRule) (fs : Table) (f : ArrayFn) (room 
     let walk ← compileWalk .down f cursor body
     return .descend walk (← next room)
   | .atIndex cursor array offset hit miss => do
-    let guard ← compileGuard f cursor offset hit miss array
-    return .atIndex guard (← next room)
+    let guard ← compileGuard fs f cursor offset hit miss array
+    return .bounded guard (← next room)
   | .indexed cursor array d body => do
     checkArray f array
     if pos : 0 < d then
@@ -183,13 +171,8 @@ private def compileStatement (rule : LoopRule) (fs : Table) (f : ArrayFn) (room 
     let v ← timedFormula (param f) expr
     return .assignTimed (writeWord v fun vars w => vars.set i.val w i.isLt) (← next room)
   | .call name array args dest => do
-    checkArray f array
-    let g ← target fs name
-    let input ← prepareCall f g.decl args
-    let .fixed callee := g.impl
-      | throw s!"'{name}' may grow or fail, delegate before any edits or use 'try call ... else return' before edits to continue"
-    let bind ← destination f name g.decl.returnsWord dest
-    return .call callee bind input.cost input.timed (← next room) fs.dispatch
+    let call ← compileFixedCall fs f name array args dest
+    return call.before (← next room)
   | .forward name array args => do
     unless last do throw "return call must end its block"
     unless r do throw "'return call' requires a word result"
@@ -198,7 +181,7 @@ private def compileStatement (rule : LoopRule) (fs : Table) (f : ArrayFn) (room 
     return .allowSpare p
   | .push array word => do
     checkArray f array
-    let value ← formula (param f) word
+    let value ← timedFormula (param f) word
     if reserved : room = true then
       let tail ← next false
       return reserved.symm ▸ Tail.push value tail
@@ -230,16 +213,16 @@ private def compileProgram (rule : LoopRule) (fs : Table) (f : ArrayFn) (r : Boo
     | .fixed tail => return .fixed (.guardEq index value ret tail)
     | .growing prog => return .growing (.guardEq index value ret prog)
   | .branch test [.ret result] [] :: rest => do
-    let test ← formula (param f) test
+    let test ← compileCondition (param f) test
     let ret ← compileExit (param f) r result
     match ← compileProgram rule fs f r rest with
-    | .fixed tail => return .fixed (.guardReturn test.condition ret tail)
-    | .growing prog => return .growing (.guardReturn test.condition ret prog)
+    | .fixed tail => return .fixed (.guardReturn test ret tail)
+    | .growing prog => return .growing (.guardReturn test ret prog)
   | .tryCall name array args dest :: rest => do
     checkArray f array
-    let g ← target fs name
+    let g ← fs.target name
     let input ← prepareCall f g.decl args
-    let bind ← destination f name g.decl.returnsWord dest
+    let bind ← callDestination f name g.decl.returnsWord dest
     let tail ← compileTail rule fs f false r rest
     match g.impl with
     | .fixed callee => return .fixed (.call callee bind input.cost input.timed tail fs.dispatch)
@@ -300,12 +283,10 @@ private def compileStep (f : ArrayFn) (item : String) (stmt : ArrayStmt) :
   | .set name value =>
     if name == item then throw s!"cannot write read-only element '{item}'"
     let i ← wordIndex f name
-    let expr ← formula resolve value
-    return .assign i expr.read expr.cost
+    return .assign i (← timedFormula resolve value)
   | .emit array value guard =>
     checkArray f array
-    let expr ← formula resolve value
-    let emit := Stream.Step.emit expr.read expr.cost
+    let emit := Stream.Step.emit (← timedFormula resolve value)
     if let some (name, lit) := guard then
       return .whenEq (← resolve name) (← wordLiteral lit) emit
     return emit
@@ -336,9 +317,9 @@ private def compileScans (f : ArrayFn) :
   | [.ret value] => do return (.empty, ← compileExit (param f) f.returnsWord value)
   | .emit array value none :: rest => do
     checkArray f array
-    let expr ← formula (param f) value
+    let expr ← timedFormula (param f) value
     let (later, exit) ← compileScans f rest
-    return (.emit expr.read expr.cost later, exit)
+    return (.emit expr later, exit)
   | .each _ _ _ _ (some _) :: _ => .error "limit requires a single mutable array"
   | .each _ _ _ true none :: _ => .error "reverse requires a single mutable array"
   | .each item array body false none :: rest => do
@@ -357,7 +338,7 @@ private def batchArm (fs : Table) (scope : ArrayFn) (item : String) :
   | [] => return ⟨false, .finish⟩
   | .call name array args none :: rest => do
     checkArray scope array
-    let g ← target fs name
+    let g ← fs.target name
     let ⟨cost, pass⟩ ← arguments (loopWord scope item) g args
     -- The extra immutable slot carries this visit's input item.
     let read := fun vars : Vector Word (scope.params.length + 1) =>
@@ -393,13 +374,16 @@ private def withBatchFinish (fs : Table) (f : ArrayFn) (rest : List ArrayStmt)
 
 /-- The public words can parameterize growth. Private slots, even when
     initialized ahead of a guard, are never public growth parameters. -/
-private structure StreamEntry where
+private structure StreamEntry (n : Nat) where
   params : List String
-  prepared : Nat := 0
+  prepared : Nat
+  -- Only a successful two-pass stream repeats the initialization
+  -- already performed for a leading test of a private slot.
+  replay : Vector Word n → Timed Unit prepared
 
 /-- A loop consisting of one destination call can reserve all the space
     in advance. The argument expressions only read the frame and current item. -/
-private def compileStreamCore (fs : Table) (entry : StreamEntry) (f : ArrayFn) : Except String StreamFn := do
+private def compileStreamCore (fs : Table) (f : ArrayFn) (entry : StreamEntry f.params.length) : Except String StreamFn := do
   let init ← prepareLocals f
   let scope := { f with params := init.names }
   match f.body with
@@ -410,20 +394,20 @@ private def compileStreamCore (fs : Table) (entry : StreamEntry) (f : ArrayFn) :
     unless [x,y,item].Nodup do throw "cursor bindings must be distinct"
     unless f.inputs == [left,right] do
       throw "cursor loop requires both inputs in declaration order"
-    let pred ← formula (headWord scope x y) predicate
+    let pred ← timedFormula (headWord scope x y) predicate
     let step ← compileSteps scope item body
-    let prefer := fun heads => (pred.read heads).val != 0
+    let prefer := fun heads => (pred heads).map fun w => w.val != 0
     if let [.commit array fields] := rest then
       checkArray f array
       if void : f.returnsWord = false then
-        return ← Cursor.commit f void init.frame.cost init.frame.run prefer pred.cost step
+        return ← Cursor.commit f void init.frame.cost init.frame.timed prefer step
           (← fields.mapM (formula (param scope)))
       else throw "a committing cursor cannot return a word"
     let ret ← match rest with
       | [] => implicitExit f.returnsWord
       | [.ret value] => compileExit (param scope) f.returnsWord value
       | _ => throw "a cursor loop must end the stream or be followed by a return or commit"
-    Cursor.make f init.frame.cost init.frame.run prefer pred.cost step ret
+    Cursor.make f init.frame.cost init.frame.timed prefer step ret
   | .each item src [.ifLength dst limit left right] false none :: rest =>
     checkScan scope item src
     checkArray f dst
@@ -433,28 +417,24 @@ private def compileStreamCore (fs : Table) (entry : StreamEntry) (f : ArrayFn) :
     let below ← batchArm fs scope item left
     let ⟨false, full⟩ ← batchArm fs scope item right
       | throw "the full branch must preserve length and cannot reserve"
-    let prepare := fun args =>
-      let frame := init.frame.run args
-      fun word => frame.push word
+    let prepare := fun (frame : Vector Word init.names.length) word => frame.push word
     withBatchFinish fs f rest fun budget =>
       match below with
       | ⟨true, p⟩ => Batch.makeCapped { f with budget }
-          (.branches index p full prepare) init.frame.cost
+          (.branches index p full prepare) init.frame.cost init.frame.timed
       | ⟨false, p⟩ =>
-        Batch.make { f with budget } (Batch.chooseFixed p full) init.frame.cost 0 0
-          (fun args x => (prepare args x).push (args.get index))
+        Batch.make { f with budget } (Batch.chooseFixed p full) init.frame.cost init.frame.timed 0 0
+          (fun args frame x => .full ((prepare frame x).push (args.get index)) 0)
   | .each item src [.call name dst args none] false none :: rest
   | .each item src [.tryCall name dst args none] false none :: rest =>
     checkScan scope item src
     checkArray f dst
     unless f.inputs == [src] do throw "a batch call requires a single read-only input"
-    let g ← target fs name
+    let g ← fs.target name
     let ⟨cost, pass⟩ ← arguments (loopWord scope item) g args
     if child : g.decl.returnsWord = false then
       let callee : Routine g.decl.params.length false := child ▸ g.impl
-      let prepare := fun vars =>
-        let frame := init.frame.run vars
-        fun x => (pass ⟨x, frame⟩).val
+      let prepare := fun frame x => pass ⟨x, frame⟩
       -- An input item, local or computed limit may vary between visits.
       -- Only a bare incoming word names a stable public growth limit.
       if let some v := g.visit then
@@ -463,22 +443,22 @@ private def compileStreamCore (fs : Table) (entry : StreamEntry) (f : ArrayFn) :
             let i ← wordIndex f limit
             let policy ← v.policy i fs.dispatch cost prepare g.decl.budget
             return ← withBatchFinish fs f rest fun budget =>
-              Batch.makeCapped { f with budget } policy init.frame.cost
+              Batch.makeCapped { f with budget } policy init.frame.cost init.frame.timed
       withBatchFinish fs f rest fun budget =>
         match callee with
-        | .fixed p => Batch.make { f with budget } p init.frame.cost fs.dispatch cost prepare
-        | .growing p => Batch.make { f with budget } p.prepared init.frame.cost fs.dispatch cost prepare
+        | .fixed p => Batch.make { f with budget } p init.frame.cost init.frame.timed fs.dispatch cost (fun _ => prepare)
+        | .growing p => Batch.make { f with budget } p.prepared init.frame.cost init.frame.timed fs.dispatch cost (fun _ => prepare)
     else throw "a batch call requires a void helper"
   | _ =>
     let (body, ret) ← compileScans scope f.body
-    StreamFn.make f init.frame.cost (entry.prepared + init.frame.cost) init.frame.run body ret
+    StreamFn.make f init.frame.cost entry.prepared init.frame.timed entry.replay body ret
 
 /-- A parameter guard can be priced before borrowing any elements. The
     selected path pays for local initialization exactly once. -/
-private def compileStreamGuards (fs : Table) (entry : StreamEntry) (f : ArrayFn) : Except String StreamFn := do
+private def compileStreamGuards (fs : Table) (f : ArrayFn) (entry : StreamEntry f.params.length) : Except String StreamFn := do
   match _h : f.body with
   | (stmt@(.guardEq name literal result)) :: rest =>
-    let tail ← compileStreamGuards fs entry { f with budget := none, body := rest }
+    let tail ← compileStreamGuards fs { f with budget := none, body := rest } entry
     let index ← wordIndex tail.decl name
     let init ← prepareLocals tail.decl
     let scope := { tail.decl with params := init.names }
@@ -486,7 +466,7 @@ private def compileStreamGuards (fs : Table) (entry : StreamEntry) (f : ArrayFn)
     tail.guard stmt f.budget index (← wordLiteral literal)
       ⟨init.frame.cost + ret.cost, fun args =>
         (init.frame.timed args).bind ret.run⟩
-  | _ => compileStreamCore fs entry f
+  | _ => compileStreamCore fs f entry
 termination_by f.body.length
 decreasing_by simp [_h]
 
@@ -497,19 +477,26 @@ private def compileStream (fs : Table) (f : ArrayFn) : Except String StreamFn :=
   -- A fixed edit makes no planning pass. All its conditions, even a
   -- leading literal guard, run on the same initialized frame.
   if f.body.all (fun
-      | .atIndex .. | .bounded .. | .branch .. | .set .. | .guardEq .. | .ret .. => true
+      | .atIndex .. | .bounded .. | .branch .. | .set .. | .guardEq .. | .ret .. | .call .. => true
       | _ => false) then
-    return ← Indexed.Edit.compile f
+    return ← Indexed.Edit.compile fs f
   let rec needsFrame : List ArrayStmt → Bool
     | .guardEq name _ _ :: rest => !f.params.contains name || needsFrame rest
     | _ => false
-  if !needsFrame f.body then return ← compileStreamGuards fs ⟨f.params, 0⟩ f
+  if !needsFrame f.body then return ← compileStreamGuards fs f ⟨f.params, 0, fun _ => .full () 0⟩
   let init ← prepareLocals f
-  let inner ← compileStreamGuards fs ⟨f.params, init.frame.cost⟩
-    { f with params := init.names, locals := [], budget := none }
-  if h : init.names.length = inner.decl.params.length then
-    inner.withFrame f init.frame.cost (fun args => (init.frame.run args).cast h)
-  else throw "stream frame changed arity"
+  -- The extended frame starts with the original arguments. The dry
+  -- pass may change locals, so replay from that original prefix.
+  if size : f.params.length ≤ init.names.length then
+    let replay := fun vars : Vector Word init.names.length =>
+      let args := (vars.take f.params.length).cast (Nat.min_eq_left size)
+      (init.frame.timed args).map fun _ => ()
+    let inner ← compileStreamGuards fs { f with params := init.names, locals := [], budget := none }
+      ⟨f.params, init.frame.cost, replay⟩
+    if h : init.names.length = inner.decl.params.length then
+      inner.withFrame f init.frame.cost (fun args => (init.frame.timed args).map (·.cast h))
+    else throw "stream frame changed arity"
+  else throw "stream frame lost a parameter"
 
 def wordArgs (f : ArrayFn) (args : List Nat) :
     Except String (Vector Word f.params.length) := do

@@ -1,4 +1,5 @@
 import V.IndexGuard
+import V.IndexCall
 
 namespace V.Borrow.Indexed
 
@@ -64,32 +65,54 @@ def advance : Progress cursor stride m :=
 
 def weaken (tail : Progress cursor stride m) : Progress cursor stride (d :: m) :=
   ⟨tail.path.weaken, tail.idle, tail.last, tail.advances, tail.needsRoom, tail.needsRange,
-    fun ctx s => tail.sound ⟨ctx.base, fun i => ctx.bindings i.succ⟩ s⟩
+    fun ctx s => tail.sound ⟨ctx.base, fun i => ctx.bindings i.succ, ctx.spare⟩ s⟩
 
 variable (op : Action k (Scope bounded m)) (rest : Progress cursor stride m)
 
-def step (h : ∀ {n} (ctx : Scope bounded m n) (s : State k n),
-    (op.run ctx s).val.vars[cursor] = s.vars[cursor]) : Progress cursor stride m :=
+/-- A prefix may change the cursor arbitrarily if every continuation
+    breaks. Positive work rules out a continuing visit with zero idle
+    allowance and no advancing path. -/
+private theorem Post.prepend {i l size : Nat} {a b r : Bool} {x y : Word}
+    {out : Decision k n Unit} (h : Post cursor stride i l a b r size y out)
+    {spent c : Nat} (hc : spent ≤ c) (safe : y = x ∨ (i = 0 ∧ a = false)) :
+    Post cursor stride (addCost c i) (addCost c l) a b r size x
+      { out with work := spent + out.work } := by
+  rcases safe with rfl | ⟨idle, adv⟩
+  · exact h.lift hc (Nat.le_refl _) (Nat.le_refl _) id Or.inl Or.inl
+  obtain ⟨pos, h⟩ := h
+  refine ⟨Nat.add_pos_right _ pos, ?_⟩
+  simp only
+  split at h
+  · simp [adv, idle] at h
+    omega
+  · rename_i e
+    rw [ite_eq_right e]
+    exact paid hc pos h (Nat.le_refl _)
+
+def step (safe : (∀ {n} (ctx : Scope bounded m n) (s : State k n),
+    (op.run ctx s).val.vars[cursor] = s.vars[cursor]) ∨
+    (rest.idle = 0 ∧ rest.advances = false)) : Progress cursor stride m :=
   ⟨.step op rest.path, addCost op.cost rest.idle, addCost op.cost rest.last,
     rest.advances, rest.needsRoom, rest.needsRange, by
       intro n ctx s
-      have hs := rest.sound ctx (op.run ctx s).val
-      rw [h] at hs
-      exact hs.lift (op.run ctx s).paid (Nat.le_refl _) (Nat.le_refl _) id Or.inl Or.inl⟩
+      exact (rest.sound ctx (op.run ctx s).val).prepend (op.run ctx s).paid
+        (safe.imp_left fun h => h ctx s)⟩
 
-/-- A break commits arbitrary writes, including changes to the cursor. -/
-def write (idle : rest.idle = 0) (adv : rest.advances = false) : Progress cursor stride m :=
-  ⟨.step op rest.path, 0, addCost op.cost rest.last, false, false, false, by
-    intro n ctx s
-    obtain ⟨pos, h⟩ := rest.sound ctx (op.run ctx s).val
-    simp only [Post, Path.step, Path.charge]
-    refine ⟨by omega, ?_⟩
-    split at h
-    · simp [adv, idle] at h
-      omega
-    · rename_i e
-      rw [ite_eq_right e]
-      exact paid (op.run ctx s).paid pos h (Nat.le_refl _)⟩
+/-- A fixed helper may change the data. The result slot is the sole
+    possible write to the caller's words, even on an early return. -/
+def call (c : Tail.FixedCall k) (cap : Nat) (paid : ∀ n, c.bound.eval n ≤ cap)
+    (tail : Progress cursor stride m)
+    (safe : c.dest.target ≠ some cursor ∨ (tail.idle = 0 ∧ tail.advances = false)) :
+    Progress cursor stride m :=
+  ⟨.constantCall c cap paid tail.path, addCost cap tail.idle, addCost cap tail.last,
+    tail.advances, tail.needsRoom, tail.needsRange, by
+      intro n ctx s
+      let entry : Scope bounded [] n := ⟨ctx.base, fun i => Fin.elim0 i, ctx.spare⟩
+      let sub := (Scan.call c).run entry s
+      have charge : sub.work ≤ cap :=
+        Nat.le_trans ((Scan.call c).paid entry s) (paid _)
+      exact (tail.sound ctx sub.state).prepend charge
+        (safe.imp_left fun h => c.dest.preserves _ s.vars cursor h)⟩
 
 def increment (adv : rest.advances = false)
     (h : ∀ {n} (ctx : Scope bounded m n) (s : State k n),

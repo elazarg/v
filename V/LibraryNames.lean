@@ -51,12 +51,32 @@ def renameOwner (names : Names) (fn : OwnFn) : OwnFn :=
     output := names.renameShape fn.output
     body := fn.body.map names.renameOwnStmt }
 
+private def renameIndexStmt (names : Names) (stmt : IndexStmt) : IndexStmt :=
+  match stmt with
+  | .call fn a args dest => .call (names.array fn) a args dest
+  | .load .. | .store .. | .swap .. | .set .. => stmt
+
+private def renamePath (names : Names) : PathStmt P N → PathStmt P N
+  | .step stmt rest => .step (names.renameIndexStmt stmt) (names.renamePath rest)
+  | .branch test yes no rest =>
+    .branch test (names.renamePath yes) (names.renamePath no) (names.renamePath rest)
+  | .probe name index yes no rest =>
+    .probe name index (names.renamePath yes) (names.renamePath no) (names.renamePath rest)
+  | .nested limit body rest => .nested limit (names.renamePath body) (names.renamePath rest)
+  | stmt@.done | stmt@(.next ..) | stmt@.stop => stmt
+
 private def renameArrayStmt (names : Names) (stmt : ArrayStmt) : ArrayStmt :=
   match stmt with
   | .call fn a args dest => .call (names.array fn) a args dest
   | .tryCall fn a args dest => .tryCall (names.array fn) a args dest
   | .forward fn a args => .forward (names.array fn) a args
-  | .prefixes cursor a body fn => .prefixes cursor a body (names.array fn)
+  | .indexed cursor a d body => .indexed cursor a d (body.map names.renameIndexStmt)
+  | .prefixes cursor a body fn => .prefixes cursor a (body.map names.renameIndexStmt) (names.array fn)
+  | .bounded limit body => .bounded limit (names.renamePath body)
+  | .descend cursor a body => .descend cursor a (names.renamePath body)
+  | .ascend cursor a body => .ascend cursor a (names.renamePath body)
+  | .atIndex cursor a offset hit miss =>
+    .atIndex cursor a offset (names.renamePath hit) (names.renamePath miss)
   | .branch test yes no =>
     .branch test (yes.map names.renameArrayStmt) (no.map names.renameArrayStmt)
   | .ifLength a limit below full =>
@@ -65,7 +85,7 @@ private def renameArrayStmt (names : Names) (stmt : ArrayStmt) : ArrayStmt :=
   | .drain x left y right predicate item body =>
     .drain x left y right predicate item (body.map names.renameArrayStmt)
   | .guardEq .. | .reserve .. | .mac .. | .push .. | .set .. | .emit .. | .ret ..
-  | .commit .. | .partition .. | .indexed .. | .bounded .. | .descend .. | .ascend .. | .atIndex .. => stmt
+  | .commit .. | .partition .. => stmt
 
 def renameArray (names : Names) (fn : ArrayFn) : ArrayFn :=
   { fn with
@@ -93,10 +113,19 @@ private theorem references_rename (names : Names) (stmt : OwnStmt) :
   rename_i ih
   exact fun arm h => flatMap_congr (ih arm h)
 
+private theorem calls_renameIndexStmt (names : Names) (stmt : IndexStmt) :
+    (names.renameIndexStmt stmt).calls = stmt.calls.map names.array := by
+  cases stmt <;> rfl
+
+private theorem calls_renamePath (names : Names) (stmt : PathStmt P N) :
+    (names.renamePath stmt).calls = stmt.calls.map names.array := by
+  induction stmt <;> simp_all [renamePath, PathStmt.calls, calls_renameIndexStmt]
+
 private theorem calls_rename (names : Names) (stmt : ArrayStmt) :
     (names.renameArrayStmt stmt).calls = stmt.calls.map names.array := by
   induction stmt using renameArrayStmt.induct <;>
-    simp [renameArrayStmt, ArrayStmt.calls, List.flatMap_map, List.map_flatMap]
+    simp [renameArrayStmt, ArrayStmt.calls, List.flatMap_map, List.map_flatMap,
+      calls_renamePath, calls_renameIndexStmt]
   all_goals first | apply flatMap_congr | congr 1 <;> apply flatMap_congr
   all_goals assumption
 

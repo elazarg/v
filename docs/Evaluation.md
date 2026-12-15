@@ -1,5 +1,27 @@
 # Evaluating V on an unseen library
 
+## Who writes and who checks?
+
+AI authors write the libraries and clients. A human reviewer should be able to reconstruct a small case from the source and public rules, run it, and identify which conclusion depends on a proof, an observation or an assumption. The experiment measures what the AI author can accomplish with the supplied interface. It makes no claim about how easily people learn V.
+
+For a new trial, separate the task designer, implementer and scorer. Record which model or session performed each role, what it saw, what it predicted before execution, and any assistance or retries. Preserve the original brief, first submission, diagnostic and scorer alongside later corrections. A development example can target a known weakness. Label it separately from a held-out trial.
+
+Give each result a short audit path.
+
+1. Show a minimal input, the public promise and the expected exit. Count the live owners, sufficient budget and work by hand. State whether dispatch and cleanup are included.
+2. Publish the command and expected result at a boundary. Compare an adjacent failure or refusal. Check both the resource ledger and returned data against an independent calculation.
+3. Challenge the claim with a plausible faulty implementation. Record which check caught it and which checks still passed. Link the exact [Lean statement](Verification.md) when making a formal claim.
+
+The [timer exercise](Language.md#count-the-evaluations) is a development example. A separate AI author received the three evaluation sites, the two-step saving and the pass rules. It used the old checker at `5bee12f` and predicted 52, 70 and 87 steps for the new semantics before seeing the new executable. The [scorer](../tests/guarded_work.py) checks the prediction, the padded control and each call receipt. The [sample log walkthrough](../examples/sample-log/README.md) revisits a known client with independent resource and data controls. Neither exercise adds to the trial count.
+
+The [shipping exercise](Interactions.md#count-a-call-that-runs-and-one-that-is-skipped) is also development work. A separate AI author received the new calling rule and was asked to retain an address across a call and skip the call on a second input. It predicted the outputs, 47 steps spent, 64 opening credits, four peak cells and two frames before running V. A [test of the body receipts](../TestSuite/ArrayCalls.lean) distinguishes the two frames required at entry from the one actually used on the miss. The [extraction comparison](../tests/sample_extract.py) uses two established libraries, so these tests stay outside the unseen trials.
+
+For the [meter exercise](Interactions.md#extract-a-helper-from-an-amortized-loop), an AI author predicted all three versions from the calling and stride rules before running them. The [test](../tests/stride_edit.py) reproduces both the larger grant after extraction and the unchanged work when switching to ordinary visits. The [proof](Verification.md#check-the-whole-meter-loop) then checks the extracted and original versions on all inputs. A separate author [tested packed readings](../tests/amortized_calls.py) with calls on both advancing and idle paths. These are development examples.
+
+## Archived trials
+
+**[Queue service](../trials/15-queue-service/REPORT.md)** was chosen, implemented and scored by three fresh AI sessions using the same model. The author saw public documentation and the task, with no checker feedback. The first submission matched 81 calls in 48 clients. It predicted the exact funding for two ticks, both with and without binding the results. Ignoring the per-queue limit kept the same checked summary and failed 27 clients. The task supplied the two public outputs. Only the other cases were hidden from the author.
+
 **[Enrollment](../trials/14-enrollment/REPORT.md)** is a project-selected exercise on two independently implemented providers. A new author used public contracts to enroll an identifier in two rosters. The first response passed 133/133 schedules per provider and predicted the effect of cancellation on spare capacity. The two providers spent different amounts of work in every schedule. The scorer required a visibility correction before execution.
 
 **The [cross-model trial](../trials/13-cross-model/REPORT.md)** tested an in-place descriptor library. Sonnet chose the task and Opus submitted a solution in one response. It passed all 290 two-call schedules. The suite detected all 11 seeded faults. A resource-compatible control passed only 26 schedules. A later [16-bit truncation](../trials/13-cross-model/development/README.md#boundary-length-and-export-regressions) passed the original 290 schedules but failed 17 of 50 added cases.
@@ -21,7 +43,7 @@
 
 A separate [weighted histogram exercise](../trials/11-histogram/REPORT.md) tested the new shared-reader forms. The implementing team chose the task and supplied a syntax brief. The first submission passed and a seeded replay checked 156 cases. A second author wrote [two change detectors and a shared client](../trials/12-changes/REPORT.md) from the public documentation and CLI without a syntax brief. Both passed the first check and all 150 reference cases. A faulty implementation passed the same resource check and failed 80 data comparisons. A later [parity mutation](../trials/12-changes/REPORT.md#follow-up-mutation-test) passed every original case and failed 27 of 66 new cases with varied words. The implementing team also chose this task. Keep both exercises separate from the ten unseen trials.
 
-All [example libraries](../examples/library), all eleven unseen trials and three follow-up exercises now count as development material. Future trials must use fresh material. The prediction below records the state before the first trial.
+All [example libraries](../examples/library), all twelve unseen trials and three follow-up exercises now count as development material. Future trials must use fresh material. The prediction below records the state before the first trial.
 
 ## Question and prediction
 

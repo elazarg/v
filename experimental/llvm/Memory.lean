@@ -39,23 +39,32 @@ open Indexed
 
 def guard (twice : Bool) : Indexed.Guard 2 :=
   let loc : Indexed.Location (Scope bounded [.destination]) := ⟨1, fun ctx => ctx.bindings 0⟩
-  let write : Path bounded 2 [.destination] :=
-    .step (.store loc (fun v => Bin.add.evalWord v[1] (if twice then v[0] else v[1])) 3)
+  let write : Path bounded 2 [.destination] Cost :=
+    .step (.store loc (fun v => .full (Bin.add.evalWord v[1] (if twice then v[0] else v[1])) 3))
       Guard.finish
   let body := if twice then Path.step (.load loc 0) write else write
-  .probe (d := .destination) ⟨1, fun {n} _ args => probeWord n args[0]⟩ (.step (.load loc 1) body) Guard.finish
+  .probe (d := .destination) ⟨1, fun {n} _ args => .full (probeWord n args[0]) 1⟩
+    (.step (.load loc 1) body) Guard.finish
 
 def runGuard (twice : Bool) (b : Buffer) (args : Vector Word 2) : Receipt :=
-  let out := Guard.eval (guard twice) ⟨b.data.toVector, args⟩
-  let after : Buffer := ⟨out.1.data.toArray, b.capacity, by simpa using b.fits⟩
-  let work := 0 + (out.2 + 2)
-  ⟨.ok (.word out.1.vars[1]), after, 0, work, price twice - work⟩
+  let out := Guard.eval (guard twice) b args
+  let after : Buffer := ⟨out.state.data.toArray, b.capacity, by simpa using b.fits⟩
+  let work := 0 + (out.work + 2)
+  ⟨.ok (.word out.state.vars[1]), after, 0, work, price twice - work⟩
 
 theorem guard_receipt (twice : Bool) (b : Buffer) (args : Vector Word 2) :
     runGuard twice b args = expected twice b args := by
   cases twice <;> by_cases h : args[0].val < b.data.size <;>
-    simp [runGuard, guard, expected, price, Guard.eval, Guard.finish, probeWord, h,
-      Scope.extend, Path.step, Path.probe, Path.charge, Action.load, Action.store, Buffer.write] <;> exact ⟨rfl, rfl⟩
+    simp [runGuard, guard, expected, price, Guard.eval, Scan.onDestination, Scan.once,
+      Guard.finish, probeWord, h,
+      Scope.extend, Path.step, Path.probe, Path.charge, Action.load, Action.store,
+      Timed.full, Timed.bind, Timed.map, Timed.add, Buffer.write]
+  all_goals repeat' first | apply And.intro | rfl
+  · change (args.set 1 b.data[args[0].val] (by decide))[1] = _
+    rw [Vector.getElem_set_self]
+  · let old := b.data[args[0].val]
+    change ((args.set 1 old (by decide)).set 0 old (by decide))[1] = _
+    simp [old]
 
 /-- Check the actual compiler and executor, including the entire buffer and
     unused credits. Only the original program needs steps infer. -/

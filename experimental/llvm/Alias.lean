@@ -29,11 +29,11 @@ def guard (fixed reload : Bool) : Indexed.Guard 3 :=
   let outer : Indexed.Location (Scope bounded [.destination, .destination]) := ⟨1, fun ctx => ctx.bindings 1⟩
   let inner : Indexed.Location (Scope bounded [.destination, .destination]) := ⟨1, fun ctx => ctx.bindings 0⟩
   let load := Action.load (k := 3) outer 2
-  let store := Action.store (k := 3) inner (fun v => add v[2] one) 3
-  let finish : Path bounded 3 [.destination, .destination] := Guard.finish.weaken.weaken
+  let store := Action.store (k := 3) inner (fun v => .full (add v[2] one) 3)
+  let finish : Path bounded 3 [.destination, .destination] Cost := Guard.finish.weaken.weaken
   let hit := Path.step load (.step store (if reload then .step load finish else finish))
-  .probe (d := .destination) ⟨1, fun {n} _ v => probeWord n v[0]⟩
-    (.probe (d := .destination) ⟨3, fun {n} _ v => probeWord n (offset fixed v)⟩ hit Guard.finish.weaken) Guard.finish
+  .probe (d := .destination) ⟨1, fun {n} _ v => .full (probeWord n v[0]) 1⟩
+    (.probe (d := .destination) ⟨3, fun {n} _ v => .full (probeWord n (offset fixed v)) 3⟩ hit Guard.finish.weaken) Guard.finish
 
 structure Receipt where
   result : Completion true
@@ -56,18 +56,24 @@ def expected (fixed reload : Bool) (b : Buffer) (v : Vector Word 3) : Receipt :=
   else ⟨.ok (.word v[2]), b, 0, 4, price reload - 4⟩
 
 def runGuard (fixed reload : Bool) (b : Buffer) (v : Vector Word 3) : Receipt :=
-  let out := Guard.eval (guard fixed reload) ⟨b.data.toVector, v⟩
-  let after : Buffer := ⟨out.1.data.toArray, b.capacity, by simpa using b.fits⟩
-  let work := 0 + (out.2 + 2)
-  ⟨.ok (.word out.1.vars[2]), after, 0, work, price reload - work⟩
+  let out := Guard.eval (guard fixed reload) b v
+  let after : Buffer := ⟨out.state.data.toArray, b.capacity, by simpa using b.fits⟩
+  let work := 0 + (out.work + 2)
+  ⟨.ok (.word out.state.vars[2]), after, 0, work, price reload - work⟩
 
 theorem guard_receipt (fixed reload : Bool) (b : Buffer) (v : Vector Word 3) :
     runGuard fixed reload b v = expected fixed reload b v := by
   cases reload <;> by_cases hi : v[0].val < b.data.size <;>
     by_cases hj : (offset fixed v).val < b.data.size <;>
-    simp [runGuard, guard, expected, price, Guard.eval, Guard.finish, probeWord, hi, hj,
-      Scope.extend, Path.weaken, Path.step, Path.probe, Path.charge, Action.load, Action.store, Buffer.write] <;> try exact ⟨rfl, rfl⟩
-  refine ⟨?_, rfl⟩
+    simp [runGuard, guard, expected, price, Guard.eval, Scan.onDestination, Scan.once,
+      Guard.finish, probeWord, hi, hj, Timed.full, Timed.map, Timed.bind, Timed.add,
+      Scope.extend, Path.weaken, Path.step, Path.probe, Path.charge,
+      Action.load, Action.store, Buffer.write]
+  all_goals repeat' first | apply And.intro | rfl
+  all_goals
+    change (Vector.set _ 2 _ (by decide) : Vector Word 3)[2] = _
+    rw [Vector.getElem_set_self]
+  · rfl
   change (b.data.toVector.set (offset fixed v).val (add b.data[v[0].val] one) hj)[v[0].val] = _
   rw [Vector.getElem_set]
   rfl

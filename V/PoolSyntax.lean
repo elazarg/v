@@ -103,6 +103,7 @@ inductive IndexStmt where
   | store (array : String) (index : IndexExpr) (value : Expr)
   | swap (left : String) (i : IndexExpr) (right : String) (j : IndexExpr)
   | set (name : String) (value : Expr)
+  | call (fn array : String) (args : List Expr) (dest : Option String)
   deriving Repr, Inhabited
 
 inductive RepeatBound where
@@ -190,13 +191,29 @@ structure ArrayFn where
   source : SourceLocation := {}
   deriving Repr, Inhabited
 
+def IndexStmt.calls : IndexStmt → List String
+  | .call fn .. => [fn]
+  | .load .. | .store .. | .swap .. | .set .. => []
+
+/-- A shared continuation appears once, after the two arms in source order. -/
+def PathStmt.calls : PathStmt P N → List String
+  | .step stmt rest => stmt.calls ++ rest.calls
+  | .branch _ yes no rest | .probe _ _ yes no rest => yes.calls ++ no.calls ++ rest.calls
+  | .nested _ body rest => body.calls ++ rest.calls
+  | .done | .next .. | .stop => []
+
 /-- All array functions referenced by a statement, in source order. -/
 def ArrayStmt.calls : ArrayStmt → List String
-  | .call fn .. | .tryCall fn .. | .forward fn .. | .prefixes _ _ _ fn => [fn]
+  | .call fn .. | .tryCall fn .. | .forward fn .. => [fn]
+  | .indexed _ _ _ body => body.flatMap IndexStmt.calls
+  | .prefixes _ _ body fn => body.flatMap IndexStmt.calls ++ [fn]
+  | .bounded _ body => body.calls
+  | .descend _ _ body | .ascend _ _ body => body.calls
+  | .atIndex _ _ _ hit miss => hit.calls ++ miss.calls
   | .branch _ below full | .ifLength _ _ below full => below.flatMap ArrayStmt.calls ++ full.flatMap ArrayStmt.calls
   | .each _ _ body _ _ | .drain _ _ _ _ _ _ body => body.flatMap ArrayStmt.calls
   | .guardEq .. | .reserve .. | .mac .. | .push .. | .set .. | .emit .. | .ret ..
-  | .commit .. | .partition .. | .indexed .. | .bounded .. | .descend .. | .ascend .. | .atIndex .. => []
+  | .commit .. | .partition .. => []
 
 def ArrayFn.calls (fn : ArrayFn) : List String :=
   fn.contract.toList.map (·.target) ++ fn.body.flatMap ArrayStmt.calls

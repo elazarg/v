@@ -104,6 +104,69 @@ Standalone blocks end for free. A visit must eventually choose a direction or st
 
 [PathRules](../V/IndexChecker.lean) separates address and advancement evidence from the common [branch and cost rules](../V/IndexPath.lean). A tree walk requires a natural successor that shrinks the remaining search space. This proves completion. A bounded visit may follow an arbitrary word, even one that points back to itself. The count bounds the work. [Path compression](../examples/library/links.vlib) handles a cycle by exhausting its read pass and skipping the write pass.
 
+## Can a helper perform the store?
+
+Yes. Extract the final store from [sample drops](../examples/library/sample-drops.vlib) into a [fixed helper](Language.md#keeping-a-checked-position-across-a-call). The visit already advanced `position`, so it passes `position - 1`. The helper checks this offset for itself.
+
+```v
+fn writeAt(mut array a, word pos, word value) steps infer {
+  if index i = pos in a { store a[i] value; }
+}
+```
+
+The caller can now use `call writeAt(samples, position - 1, dropAmount(sample, reference));`. On `[20, 6, 4294967295, 7, 4, 0, 30]` with baseline 3, the saturated reading skips its store and zero ends the traversal. Four stores leave `[14, 0, 4294967295, 3, 4, 0, 30]`.
+
+| Version | Body grant | Reserved | Spent | Returned | Frames |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Original inline calculation | `32*n + 10` | 234 | 162 | 72 | 1 |
+| Pure `dropAmount` | `33*n + 8` | 239 | 164 | 75 | 1 |
+| Also call `writeAt` | `40*n + 8` | 288 | 192 | 96 | 2 |
+
+Removing a temporary saves two steps once. Calling the pure helper adds one per store. Calling `writeAt` adds seven more per store. The offset costs three, dispatch costs one and the helper spends five. Subtract the two ticks previously paid for the address and write. The table excludes the outer dispatch. With inlining, V drops the inner dispatch and one frame, giving a grant of `39*n + 8`.
+
+[Link compression](../examples/library/links.vlib) already has the position in a word. Its store needs only five extra steps. On `[1, 2, 3, 3]` from position 0 it performs two stores, increasing work from 98 to 108. Run `python3 -B tests/sample_extract.py` to compare the two extractions, including the full order of indexed reads and writes. The [scope tests](../tests/index_call_scope.py) cover independent private helpers with identical spellings, shared readers, nested visits, invalid calls and a reserved append slot.
+
+**Would a trace alone catch the wrong answer?** On `[9]` with baseline 3, `writeAt` should leave `[6]`. Change its store to `store a[i] 0;` and the result is `[0]`. Both versions load position 0, store to position 0 and spend all 48 reserved steps. The [test](../tests/sample_extract.py) checks the final words separately.
+
+### Count a call that runs and one that is skipped
+
+The [shipping program](../examples/library/shipping.v) starts with bins containing 8 and 17 units. It ships full boxes of six from bin 1, then tries missing bin 2. The helper leaves five loose units and returns the old count of 17. Reading the same position after the call gives five, so the caller reports 12 shipped. The [trace](../examples/library/shipping.out) shows the stock stays at `[8, 5]` on the miss.
+
+| Bin | Result | Reserved | Spent | Refunded | Work with dispatch |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 12 | 28 | 28 | 0 | 29 |
+| 2 | 0 | 28 | 10 | 18 | 11 |
+
+Both paths spend ten steps initializing two words, checking the position and returning the difference. The hit adds one argument read, one dispatch, 13 helper steps, one result assignment and a two-step load. The helper spends two on initialization, two on the probe, two on the load, five on the store with remainder and two on return.
+
+Setup spends six. Both calls need 29 available and two frames at entry. The second call refunds 18, enough to pay for the drop. That makes **64 steps of opening credit** and **47 steps of work**. The [body receipts](../TestSuite/ArrayCalls.lean) also show the miss uses no child frame. The last command should fail at the second call.
+
+```sh
+v=.lake/build/bin/v
+file=examples/library/shipping.v
+"$v" trace-index "$file"
+"$v" funding "$file"
+"$v" check "$file" --draw 63
+```
+
+Look for `load 1`, `store 1`, `load 1` in that order. The [Lean proofs](Verification.md#follow-a-call-inside-a-visit) explain why the helper can change the data and the caller can safely reuse its position.
+
+### Extract a helper from an amortized loop
+
+The [meter program](../examples/library/stride-edit.v) stores pairs of meter IDs and pending counts. On `[11, 9, 25, 4, 38]`, predict the result before opening the [trace](../examples/library/stride-edit.out). The helper `clearAt` returns each old count and clears its slot. The caller collects `9 + 4 = 13` and leaves `[11, 0, 25, 0, 38]`. The last ID has no count yet.
+
+| Version | Body grant | Reserved | Spent | Opening credit | Frames |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Load and clear in the loop, amortized | `11*n + 17` | 72 | 61 | 90 | 1 |
+| Call `clearAt`, amortized | `17*n + 17` | 102 | 83 | 120 | 2 |
+| Call `clearAt`, ordinary `repeat` | `33*n + 8` | 173 | 83 | 191 | 2 |
+
+The original visit costs 22 steps, including five to load and clear. The call costs 16 for the same edit. It pays three for `pos + 1`, one for dispatch, 11 inside the helper and one to bind the result to `count`. A full visit now costs 33. Each continuing visit advances `pos` by two, so the [amortized price](Resources.md#amortized-visits) allows `ceil(33 / 2) = 17` per word. Locals, loop setup and return cost eight. Breaking at the lone ID costs nine. Two full visits therefore spend `8 + 9 + 2*33 = 83`. Opening credit covers 17 for array setup, one for dispatch and the body grant. The refund pays for the final drop.
+
+[Lean checks the extraction](Verification.md#check-the-whole-meter-loop) for every input array and starting position. The proof compares the two linked bodies. Budgeting a whole pool still needs a separate check.
+
+**Collect twice.** Change the helper to `store meters[i] count;`. Both versions return 13 on the first call. Across two calls they access the same slots in the same order and spend 186 steps including setup and cleanup. The correct second result is zero. The faulty helper collects 13 again. Run [`python3 -B tests/stride_edit.py`](../tests/stride_edit.py) to check the predictions and both outcomes.
+
 ## Following a refusal across calls
 
 The [ingestion example](../examples/library/ingest.v) starts with a full two-word log, a pending packet ID and a decode buffer. Seven of nine cells are occupied. Growing the log needs a four-cell replacement, so the first attempt fails. The log and pending ID survive. Releasing the decode buffer frees two cells. The retry succeeds, appends the sample once and removes the pending ID.

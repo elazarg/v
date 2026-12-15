@@ -51,6 +51,23 @@ def preallocateChecked {depth : Nat} {r : Bool} (b : Buffer) (space added setup 
         refine ⟨?_, fun _ => Nat.le_refl _, by simp [Completion.isFull]⟩
         exact iff_of_true rfl (short.mp fits)⟩
 
+/-- Prepare one frame, including on allocation refusal. Keep the public
+    setup ceiling for preflight, then settle at the measured work plus
+    the two fixed setup steps. The fill operation reuses that frame. -/
+def preallocateFrame {initial depth : Nat} {r : Bool} (b : Buffer) (space added : Nat)
+    (frame : Timed α initial) (work grant : Nat)
+    (covered : initial + 2 + copyCharge b added + work ≤ grant)
+    (fill : α → (dst : Buffer) → dst.data.size = b.data.size →
+      dst.data.size + added ≤ dst.capacity → Filled dst added work depth r) :
+    CheckedOut b space grant added depth r (some (initial + 2)) := by
+  have paid := frame.paid
+  let out := preallocateChecked b space added (frame.spent + 2) work grant (by omega)
+    (fill frame.val)
+  have ok := out.property _ rfl
+  refine ⟨out.val, fun n hn => ?_⟩
+  obtain rfl : initial + 2 = n := Option.some.inj hn
+  exact ⟨ok.full, fun full => Nat.le_trans (ok.work full) (Nat.add_le_add_right paid 2), ok.success⟩
+
 /-- Direct kernel execution uses only the output of the same preflight. -/
 def preallocate {depth : Nat} {r : Bool} (b : Buffer) (space added setup work grant : Nat)
     (covered : setup + copyCharge b added + work ≤ grant)

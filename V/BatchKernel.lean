@@ -30,8 +30,8 @@ namespace Kernel
 
 variable {room : Bool} {k : Nat}
 
-def ordinary (p : Tail k room false) (pass : Word → Vector Word k)
-    (dispatch cost : Nat) : Kernel where
+def ordinary (p : Tail k room false) (dispatch cost : Nat)
+    (pass : Word → Timed (Vector Word k) cost) : Kernel where
   room := room
   limit := none
   visit := .add (.lit (1 + dispatch + cost)) p.bound
@@ -41,34 +41,37 @@ def ordinary (p : Tail k room false) (pass : Word → Vector Word k)
       intro hr
       simp [allowance, hr] at space
       omega
-    let sub := p.run b (pass x) fits
-    exact ⟨.done, sub.after, 1 + dispatch + cost + sub.work,
+    let input := pass x
+    let sub := p.run b input.val fits
+    exact ⟨.done, sub.after, 1 + dispatch + input.spent + sub.work,
       ⟨dispatch + sub.peak.val, Nat.add_lt_add_left sub.peak.isLt _⟩, sub.capacity,
-      by simpa [allowance] using sub.length, Nat.add_le_add_left sub.paid _⟩
+      by simpa [allowance] using sub.length, Nat.add_le_add (Nat.add_le_add_left input.paid _) sub.paid⟩
 
 /-- Charge one decision before a visit. Below the limit a child may grow
     by one. At or above it the other child can edit but cannot append. -/
 def capped (limit : Nat) (below : Tail k true false) (full : Tail k false false)
-    (pass : Word → Vector Word k) (dispatch cost : Nat) : Kernel where
+    (dispatch cost : Nat) (pass : Word → Timed (Vector Word k) cost) : Kernel where
   room := true
   limit := some limit
   visit := .add (.lit (1 + (1 + dispatch + cost))) (below.bound.common full.bound).bound
   depth := dispatch + max below.depth full.depth
   run b x space := by
+    let input := pass x
+    have prefixPaid := Nat.add_le_add_left (Nat.add_le_add_left input.paid (1 + dispatch)) 1
     by_cases grow : b.data.size < limit
     · have fits : b.data.size < b.capacity := by simp [allowance] at space; omega
-      let sub := below.run b (pass x) (fun _ => fits)
+      let sub := below.run b input.val (fun _ => fits)
       have paid := Nat.le_trans sub.paid ((below.bound.common full.bound).left _)
       have len := sub.length
-      exact ⟨.done, sub.after, 1 + (1 + dispatch + cost) + sub.work,
+      exact ⟨.done, sub.after, 1 + (1 + dispatch + input.spent) + sub.work,
         ⟨dispatch + sub.peak.val, by have := sub.peak.isLt; omega⟩, sub.capacity,
-        by simp [allowance] at len ⊢; omega, Nat.add_le_add_left paid _⟩
-    · let sub := full.run b (pass x) (by simp)
+        by simp [allowance] at len ⊢; omega, Nat.add_le_add prefixPaid paid⟩
+    · let sub := full.run b input.val (by simp)
       have paid := Nat.le_trans sub.paid ((below.bound.common full.bound).right _)
       have len := sub.length
-      exact ⟨.done, sub.after, 1 + (1 + dispatch + cost) + sub.work,
+      exact ⟨.done, sub.after, 1 + (1 + dispatch + input.spent) + sub.work,
         ⟨dispatch + sub.peak.val, by have := sub.peak.isLt; omega⟩, sub.capacity,
-        by simp [allowance] at len ⊢; omega, Nat.add_le_add_left paid _⟩
+        by simp [allowance] at len ⊢; omega, Nat.add_le_add prefixPaid paid⟩
 
 private theorem visits_mono (visit : Cost) (growing : Bool) (m : Nat)
     {d e : Nat} (h : d ≤ e) :

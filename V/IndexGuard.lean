@@ -6,30 +6,24 @@ namespace V.Borrow.Indexed
 def probeWord (n : Nat) (offset : Word) : Option (Fin n) :=
   if h : offset.val < n then some ⟨offset.val, h⟩ else none
 
-/-- A standalone checked block runs one scoped path with a free exit.
-    There is no visit counter, setup charge or successor. -/
-abbrev Guard (k : Nat) := Path bounded k []
+/-- One standalone check, with the same cost and frame model as a visit. -/
+abbrev Guard (k : Nat) := Path bounded k [] Cost
 
 namespace Guard
 
-variable {k n : Nat} {m : List Domain}
+variable {k : Nat} {m : List Domain}
 
-def finish : Path bounded k m := ⟨0, fun _ s => ⟨⟨s, none, 0⟩, Nat.le_refl _⟩⟩
+/-- A standalone checked block has no visit counter, setup charge or successor. -/
+def finish : Path bounded k m Cost :=
+  ⟨.lit 0, 0, fun _ s => ⟨⟨s, none, 0⟩, Nat.le_refl _, 0⟩⟩
 
-def eval (g : Guard k) (s : State k n) : State k n × Nat :=
-  let out := (g.run ⟨[], fun i => Fin.elim0 i⟩ s).val
-  (out.state, out.work)
+/-- Run a check on a single buffer, as in a compiled fixed edit. -/
+def eval (g : Guard k) (b : Buffer) (args : Vector Word k) : Pass k b.data.size g.depth :=
+  (Scan.once g).onDestination (b.capacity - b.data.size) ⟨b.data.toVector, args⟩
 
-theorem paid (g : Guard k) (s : State k n) : (eval g s).2 ≤ g.cost :=
-  (g.run ⟨[], fun i => Fin.elim0 i⟩ s).property
+theorem paid (g : Guard k) (b : Buffer) (args : Vector Word k) :
+    (g.eval b args).work ≤ g.cost.eval b.data.size :=
+  (Scan.once g).onDestination_paid _ ⟨b.data.toVector, args⟩
 
 end Guard
 end V.Borrow.Indexed
-
-namespace V.Borrow
-
-def Tail.atIndex {k : Nat} {room r : Bool} (g : Indexed.Guard k)
-    (rest : Tail k room r) : Tail k room r :=
-  Tail.withIndices (.lit g.cost) (Indexed.Guard.eval g) (Indexed.Guard.paid g) rest
-
-end V.Borrow

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Run after lake build.
 set -euo pipefail
+set -E
+trap 'printf "CLI test failed at %s line %s (status %s) — %s\n" "${BASH_SOURCE[0]}" "$LINENO" "$?" "$BASH_COMMAND" >&2' ERR
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 v=.lake/build/bin/v
@@ -584,6 +586,8 @@ python3 -B tests/checked_index.py "$v"
 python3 -B tests/bounded.py "$v"
 python3 -B tests/gallop.py "$v"
 python3 -B tests/join.py "$v"
+python3 -B tests/sample_extract.py "$v"
+python3 -B tests/index_call_scope.py "$v"
 python3 -B tests/word_flow.py "$v"
 python3 -B tests/duplex.py "$v"
 python3 -B tests/settlement.py "$v"
@@ -597,6 +601,7 @@ python3 -B tests/reference.py "$v"
 python3 -B tests/replacement.py "$v"
 python3 -B tests/exports.py "$v"
 python3 -B tests/provider_example.py "$v"
+python3 -B tests/sample_log_demo.py "$v"
 python3 -B tests/loan_results.py "$v"
 python3 -B tests/loan_completion.py "$v"
 python3 -B tests/stream_completion.py "$v"
@@ -612,6 +617,8 @@ python3 -B tests/scalars.py "$v"
 python3 -B tests/word_functions.py "$v"
 python3 -B tests/word_returns.py "$v"
 python3 -B tests/expression_work.py "$v"
+python3 -B tests/guarded_work.py "$v"
+python3 -B tests/cursor_work.py "$v"
 python3 -B tests/ordinary_blocks.py "$v"
 python3 -B tests/batch_arms.py "$v"
 python3 -B tests/nested_visits.py "$v"
@@ -638,6 +645,8 @@ python3 -B tests/word_scope.py "$v"
 python3 -B tests/uniformity.py "$v"
 python3 -B tests/packed_reads.py "$v"
 python3 -B tests/visit_budget.py "$v"
+python3 -B tests/amortized_calls.py "$v"
+python3 -B tests/stride_edit.py "$v"
 python3 -B tests/owner_alias.py "$v"
 python3 -B tests/forest.py "$v"
 python3 -B tests/kruskal.py "$v"

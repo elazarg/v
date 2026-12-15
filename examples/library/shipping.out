@@ -1,0 +1,8 @@
+draw 64 | work=0 host=0 free=64 held=0 cells=0 slots=0 burned=0
+array stock length=0 capacity=0 words=[] | work=1 host=0 free=63 held=0 cells=1 slots=0 burned=0
+push stock 8 length=1 capacity=1 words=[8] | work=2 host=0 free=61 held=0 cells=2 slots=0 burned=0
+push stock 17 length=2 capacity=2 words=[8, 17] | work=3 host=0 free=58 held=0 cells=3 during=4 slots=0 burned=0
+call unitsShipped(stock, 1) -> ok result=12 reserved=28 spent=28 returned=0 length=2 capacity=2 words=[8, 5] | work=29 host=0 free=29 held=0 cells=3 slots=0 burned=0
+call unitsShipped(stock, 2) -> ok result=0 reserved=28 spent=10 returned=18 length=2 capacity=2 words=[8, 5] | work=11 host=0 free=18 held=0 cells=3 slots=0 burned=0
+drop stock length=2 capacity=2 words=[8, 5] | work=1 host=0 free=17 held=0 cells=0 slots=0 burned=0
+total host=0 free=17 work=47 burned=0

@@ -15,7 +15,7 @@ private def overwriteFirst : Tail 1 false false where
       ⟨.done, b, 1, by change 1 ≤ 4; decide, rfl, by simp, 0⟩
 
 private def kernel : Kernel :=
-  Kernel.capped 3 (Tail.push ⟨fun xs => xs[0], 1⟩ (.exit Exit.bare)) overwriteFirst (fun x => #v[x]) 2 3
+  Kernel.capped 3 (Tail.push (fun xs => .full xs[0] 1) (.exit Exit.bare)) overwriteFirst 2 3 (fun x => .full #v[x] 3)
 
 private def ensure (ok : Bool) (label : String) : IO Unit :=
   unless ok do throw (IO.userError s!"bounded traversal: {label}")

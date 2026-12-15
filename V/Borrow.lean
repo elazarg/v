@@ -70,17 +70,18 @@ def exit (ret : Exit (Vector Word k) r) : Tail k room r where
 
 /-- Appending consumes the slot. A fixed continuation sees exactly one
     additional initialized word and cannot spend the same slot again. -/
-def push (value : Formula (Vector Word k)) (rest : Tail k false r) : Tail k true r where
-  bound := .add (.lit value.cost) (Cost.shift 1 rest.bound)
+def push {cost : Nat} (value : Vector Word k → Timed Word cost) (rest : Tail k false r) : Tail k true r where
+  bound := .add (.lit cost) (Cost.shift 1 rest.bound)
   depth := rest.depth
   run b args h :=
-    let a : Buffer := ⟨b.data.push (value.read args), b.capacity, by rw [Array.size_push]; exact h rfl⟩
+    let input := value args
+    let a : Buffer := ⟨b.data.push input.val, b.capacity, by rw [Array.size_push]; exact h rfl⟩
     let out := rest.run a args (by simp)
     have size : a.data.size = b.data.size + 1 := Array.size_push ..
     have paid : out.work ≤ (Cost.shift 1 rest.bound).eval b.data.size := by
       rw [Cost.eval_shift, ← size]
       exact out.paid
-    ⟨out.result, out.after, value.cost + out.work, Nat.add_le_add_left paid _, out.capacity,
+    ⟨out.result, out.after, input.spent + out.work, Nat.add_le_add input.paid paid, out.capacity,
       by have := out.length; simp only [Bool.toNat_true, Bool.toNat_false] at *; omega, out.peak⟩
 
 /-- Both alternatives inherit identical entry permissions. They can
@@ -90,15 +91,16 @@ def branch (test : Condition (Vector Word k)) (yes no : Tail k room r) :
   bound := .add (.lit test.cost) (yes.bound.join no.bound)
   depth := max yes.depth no.depth
   run b args h :=
-    if test.holds args then
+    let decision := test.run args
+    if decision.val then
       let out := yes.run b args h
-      ⟨out.result, out.after, test.cost + out.work,
-        Nat.add_le_add_left (Nat.le_trans out.paid (Cost.le_join_left ..)) _,
+      ⟨out.result, out.after, decision.spent + out.work,
+        Nat.add_le_add decision.paid (Nat.le_trans out.paid (Cost.le_join_left ..)),
         out.capacity, out.length, out.peak.castLE (Nat.succ_le_succ (Nat.le_max_left ..))⟩
     else
       let out := no.run b args h
-      ⟨out.result, out.after, test.cost + out.work,
-        Nat.add_le_add_left (Nat.le_trans out.paid (Cost.le_join_right ..)) _,
+      ⟨out.result, out.after, decision.spent + out.work,
+        Nat.add_le_add decision.paid (Nat.le_trans out.paid (Cost.le_join_right ..)),
         out.capacity, out.length, out.peak.castLE (Nat.succ_le_succ (Nat.le_max_right ..))⟩
 
 def guardReturn (test : Condition (Vector Word k)) (ret : Exit (Vector Word k) r)
@@ -107,16 +109,18 @@ def guardReturn (test : Condition (Vector Word k)) (ret : Exit (Vector Word k) r
   bound := guardCost rest.bound ret.cost test.cost
   run b args h :=
     let bound := guardBound rest.bound b.data.size ret.cost test.cost
-    if test.holds args then
+    let decision := test.run args
+    if decision.val then
       let out := ret.run args
-      ⟨out.val, b, test.cost + out.spent,
-        Nat.le_trans (Nat.add_le_add_left out.paid _) bound.1, rfl, by omega, 0⟩
+      ⟨out.val, b, decision.spent + out.spent,
+        Nat.le_trans (Nat.add_le_add decision.paid out.paid) bound.1, rfl, by omega, 0⟩
     else
       let out := rest.run b args h
-      ⟨out.result, out.after, test.cost + out.work, Nat.le_trans (Nat.add_le_add_left out.paid _) bound.2,
+      ⟨out.result, out.after, decision.spent + out.work, Nat.le_trans (Nat.add_le_add decision.paid out.paid) bound.2,
         out.capacity, out.length, out.peak⟩
   wordBound := rest.wordBound.map fun price =>
     ⟨(Linear.Time.const test.cost).add ((Linear.Time.const ret.cost).join price.val), fun b args h => by
+      have guardPaid := (test.run args).paid
       have hi := Linear.Time.eval_join (.const ret.cost) price.val b.data.size args
       have := (ret.run args).paid
       have paid := price.property b args h
@@ -189,29 +193,63 @@ def Destination.store : Destination k r → Result r → Vector Word k → Vecto
   | .discard, .done, args => args
   | .into i, .word x, args => args.set i.val x i.isLt
 
-/-- The callee cannot append, even when the caller has reserved a slot.
-    This makes the original size and the spare-slot proof valid on return.
-    Only the child's frame is live during its call. Siblings reuse the depth. -/
+/-- One fixed call, shared by ordinary edits and visits under checked
+    positions. Its argument reader sees only the caller's word frame. -/
+structure FixedCall (k : Nat) where
+  {arity : Nat}
+  {returns : Bool}
+  callee : Tail arity false returns
+  dest : Destination k returns
+  cost : Nat
+  pass : Vector Word k → Timed (Vector Word arity) cost
+  dispatch : Nat
+
+namespace FixedCall
+
+def bound (c : FixedCall k) : Cost :=
+  .add (.lit (c.dispatch + c.cost + c.returns.toNat)) c.callee.bound
+
+def depth (c : FixedCall k) := c.dispatch + c.callee.depth
+
+structure Receipt (c : FixedCall k) (b : Buffer) where
+  after : Buffer
+  vars : Vector Word k
+  work : Nat
+  paid : work ≤ c.bound.eval b.data.size
+  capacity : after.capacity = b.capacity
+  length : after.data.size = b.data.size
+  peak : Fin (c.depth + 1)
+
+/-- A helper returns to its caller even on an early return. The child
+    finishes before its result is written into the caller's frame. -/
+def run (c : FixedCall k) (b : Buffer) (args : Vector Word k) : Receipt c b :=
+  let input := c.pass args
+  let sub := c.callee.run b input.val (by simp)
+  have len : sub.after.data.size = b.data.size := by
+    have h := sub.length
+    simp only [Bool.toNat_false, Nat.add_zero] at h
+    exact Nat.le_antisymm h.2 h.1
+  ⟨sub.after, c.dest.store sub.result args, c.dispatch + input.spent + c.returns.toNat + sub.work,
+    Nat.add_le_add (Nat.add_le_add_right (Nat.add_le_add_left input.paid _) _) sub.paid,
+    sub.capacity, len, ⟨c.dispatch + sub.peak.val, by unfold depth; have := sub.peak.isLt; omega⟩⟩
+
+def before (c : FixedCall k) (rest : Tail k room r) : Tail k room r where
+  bound := .add c.bound rest.bound
+  depth := max c.depth rest.depth
+  run b args hr :=
+    let sub := c.run b args
+    let out := rest.run sub.after sub.vars (by rw [sub.length, sub.capacity]; exact hr)
+    have paid : out.work ≤ rest.bound.eval b.data.size := by rw [← sub.length]; exact out.paid
+    ⟨out.result, out.after, sub.work + out.work, Nat.add_le_add sub.paid paid,
+      out.capacity.trans sub.capacity, by rw [← sub.length]; exact out.length,
+      ⟨max sub.peak.val out.peak.val, by have := sub.peak.isLt; have := out.peak.isLt; omega⟩⟩
+
+end FixedCall
+
 def call {j : Nat} {s : Bool} (callee : Tail j false s) (dest : Destination k s) (cost : Nat)
     (pass : Vector Word k → Timed (Vector Word j) cost) (rest : Tail k room r)
-    (dispatch : Nat := 1) : Tail k room r where
-  bound := .add (.add (.lit (dispatch + cost + s.toNat)) callee.bound) rest.bound
-  depth := max (dispatch + callee.depth) rest.depth
-  run b args hr :=
-    let input := pass args
-    let sub := callee.run b input.val (by simp)
-    have len : sub.after.data.size = b.data.size := by
-      have h := sub.length
-      simp only [Bool.toNat_false, Nat.add_zero] at h
-      omega
-    let out := rest.run sub.after (dest.store sub.result args) (by rw [len, sub.capacity]; exact hr)
-    have paid : out.work ≤ rest.bound.eval b.data.size :=
-      Nat.le_trans out.paid (Nat.le_of_eq (congrArg rest.bound.eval len))
-    ⟨out.result, out.after, dispatch + input.spent + s.toNat + sub.work + out.work,
-      Nat.add_le_add (Nat.add_le_add (Nat.add_le_add_right
-        (Nat.add_le_add_left input.paid dispatch) s.toNat) sub.paid) paid,
-      out.capacity.trans sub.capacity, by have := out.length; omega,
-      ⟨max (dispatch + sub.peak.val) out.peak.val, by have := sub.peak.isLt; have := out.peak.isLt; omega⟩⟩
+    (dispatch : Nat := 1) : Tail k room r :=
+  FixedCall.before ⟨callee, dest, cost, pass, dispatch⟩ rest
 
 /-- A fixed tail also satisfies the weaker length guarantee after reserve. -/
 def allowSpare (p : Tail k false r) : Tail k room r where
@@ -310,22 +348,23 @@ def guardReturn (test : Condition (Vector Word k)) (ret : Exit (Vector Word k) r
   spareBound := guardCost rest.spareBound ret.cost test.cost
   run b args space :=
     let bound := guardBound rest.bound b.data.size ret.cost test.cost
-    if test.holds args then
+    let decision := test.run args
+    if decision.val then
       let out := ret.run args
-      ⟨.ok out.val, b, test.cost + out.spent, 0,
-        Nat.le_trans (Nat.add_le_add_left out.paid _) bound.1, by omega, by omega,
+      ⟨.ok out.val, b, decision.spent + out.spent, 0,
+        Nat.le_trans (Nat.add_le_add decision.paid out.paid) bound.1, by omega, by omega,
         by omega, by simp [Completion.isFull], 0⟩
     else
       let out := rest.run b args space
-      ⟨out.result, out.after, test.cost + out.work, out.scratch,
-        Nat.le_trans (Nat.add_le_add_left out.paid _) bound.2,
+      ⟨out.result, out.after, decision.spent + out.work, out.scratch,
+        Nat.le_trans (Nat.add_le_add decision.paid out.paid) bound.2,
         out.fits, out.storage, out.length, out.unchanged, out.peak⟩
   sparePaid b args space room := by
     have price := guardBound rest.spareBound b.data.size ret.cost test.cost
     dsimp only
     split
-    · exact Nat.le_trans (Nat.add_le_add_left (ret.run args).paid _) price.1
-    · exact Nat.le_trans (Nat.add_le_add_left (rest.sparePaid b args space room) test.cost) price.2
+    · exact Nat.le_trans (Nat.add_le_add (test.run args).paid (ret.run args).paid) price.1
+    · exact Nat.le_trans (Nat.add_le_add (test.run args).paid (rest.sparePaid b args space room)) price.2
   spare b args space room := by
     dsimp only
     split
@@ -425,16 +464,16 @@ theorem guard_receipt (p : Program k false) (i : Fin k) (v : Word) (b : Buffer)
     (args : Vector Word k) (space : Nat) (hit : args[i] = v) :
     Immediate ((guardEq i v .bare p).run b args space) false := by
   change args[i.val] = v at hit
-  simp [Immediate, guardEq, guardReturn, Condition.eqLit, hit, Outcome.refund, Outcome.full, Completion.isFull, Exit.bare]
+  simp [Immediate, guardEq, guardReturn, Condition.eqLit, Timed.full, hit, Outcome.refund, Outcome.full, Completion.isFull, Exit.bare]
 
 theorem guard_word_receipt (test : Condition (Vector Word k)) (p : Program k true)
     (b : Buffer) (args : Vector Word k) (space cost : Nat)
-    (evalWord : Vector Word k → Timed Word cost) (hit : test.holds args = true) :
+    (evalWord : Vector Word k → Timed Word cost) (hit : (test.run args).val = true) :
     let guarded := Program.guardReturn test (.word evalWord) p
     let out := guarded.run b args space
     out.result = .ok (.word (evalWord args).val) ∧ out.after = b ∧ out.scratch = 0 ∧
-    out.work = test.cost + (1 + (evalWord args).spent) ∧
-    out.refund = guarded.bound.eval b.data.size - (test.cost + (1 + (evalWord args).spent)) := by
+    out.work = (test.run args).spent + (1 + (evalWord args).spent) ∧
+    out.refund = guarded.bound.eval b.data.size - ((test.run args).spent + (1 + (evalWord args).spent)) := by
   simp [Program.guardReturn, Exit.word, hit, Outcome.refund]
 
 theorem refusal_receipt (rest : Tail k true r) (b : Buffer)

@@ -15,7 +15,7 @@ Run the commands below from the repository root.
 
 ## Build and test
 
-The project uses Lean 4.36.0, pinned in [lean-toolchain](../lean-toolchain), with no external Lean dependencies. From the repository root, run the following with Lake on your path.
+The project uses Lean 4.37.0, pinned in [lean-toolchain](../lean-toolchain), with no external Lean dependencies. From the repository root, run the following with Lake on your path.
 
 ```sh
 lake build

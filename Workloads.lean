@@ -80,6 +80,8 @@ private def indexStmt (s : IndexStmt) : List String :=
     | .load _ index _ => indexExpr index
     | .store _ index value => indexExpr index ++ expr value
     | .swap _ i _ j => indexExpr i ++ indexExpr j
+    | .call _ _ args dest =>
+      (if dest.isSome then ["call into word"] else []) ++ args.flatMap expr
     | .set _ value => expr value
 
 private def pathStmt (probe : P → List String) (s : PathStmt P N) : List String :=

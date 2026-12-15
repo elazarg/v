@@ -1,4 +1,5 @@
 import TestSuite.Support
+import V.StrideEdit
 
 namespace TestSuite.ArrayCalls
 open V
@@ -315,6 +316,40 @@ private def testArrayCompositionValidation : IO Unit := do
       "fn later(mut array buf, word delta) steps infer { return; }"))
     expectErrorContaining label detail (Pool.check entries pool)
 
+/-- The pool admits against the full depth. Inspect the body receipt
+    separately to distinguish skipped, inlined and dispatched calls. -/
+private def testIndexedCall : IO Unit := do
+  let (_, pool) ← preparePool (← IO.FS.readFile "examples/library/shipping.v")
+  let stock : Buffer := ⟨#[⟨8, by decide⟩, ⟨17, by decide⟩], 4, by decide⟩
+  for inlineCalls in [false, true] do
+    let table ← fromExcept (Borrow.linkWith inlineCalls pool)
+    let dispatch := if inlineCalls then 0 else 1
+    for bin in [1, 2] do
+      let ⟨fn, args⟩ ← fromExcept (Borrow.resolve table "unitsShipped" [bin])
+      let out := fn.code.run stock args 0
+      let hit := bin == 1
+      requireCheck "the caller reads the helper's edit through its retained position"
+        (out.after.data.toList.map Fin.val == (if hit then [8, 5] else [8, 17]) &&
+          out.result.word?.map Fin.val == some (if hit then 12 else 0) &&
+          out.after.capacity == 4 && out.scratch == 0)
+      requireCheck "only a reached direct call uses a child frame and a dispatch step"
+        (fn.code.depth == dispatch && out.peak.val == (if hit then dispatch else 0) &&
+          out.work == (if hit then 27 + dispatch else 10))
+
+/-- Check the two source trees in the loop proof against the example
+    and its original load/store pair. Strip only source locations. -/
+private def testStrideEdit : IO Unit := do
+  let meterSource ← IO.FS.readFile "examples/library/stride-edit.v"
+  let original := meterSource.replace "call clearAt(meters, pos + 1) into count;"
+    "load meters[slot] into count; store meters[slot] 0;"
+  for extracted in [false, true] do
+    let (_, pool) ← preparePool (if extracted then meterSource else original)
+    let fns := if extracted then pool.functions else pool.functions.drop 1
+    let actual := fns.map fun f => { f with source := {} }
+    let expected := (Borrow.StrideEdit.source extracted).functions
+    requireCheck "the meter example matches the declarations in the refinement proof"
+      (reprStr actual == reprStr expected)
+
 private def testPricingModes : IO Unit := do
   let choices := ArrayPricing.Mode.choices
   requireCheck "named targets cover both call and loop choices"
@@ -327,6 +362,8 @@ private def testPricingModes : IO Unit := do
 
 def run : IO Unit := do
   testPricingModes
+  testIndexedCall
+  testStrideEdit
   testArrayCallFallback
   testArrayCallEscrow
   testArrayCallEarlyReturn

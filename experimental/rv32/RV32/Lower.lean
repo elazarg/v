@@ -50,6 +50,7 @@ private def edit (c : Context) : IndexStmt → Except String Stmt
   | .store a i v => return .assign (← c.address a i) (← term c v)
   | .set x v => return .assign (← c.place x) (← term c v)
   | .swap .. => throw "swap is outside the native subset"
+  | .call .. => throw "indexed array calls are outside the native subset"
 
 private def path (c : Context) : CheckedBlock → Except String (List Stmt)
   | .done => return []

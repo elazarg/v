@@ -115,3 +115,17 @@ printf 'Descriptor shaping matched the archived score, controls and cost compari
   replay results.json score.py
 )
 printf 'Enrollment summaries, owner distribution, cleanup and control reproduced.\n'
+
+(
+  cd trials/15-queue-service
+  sha256sum --quiet -c inputs.sha256
+  replay results.json score.py attempt-1.vlib
+  replay control.json score.py ignore-limit.vlib
+  "$v" trace ticks.v | grep -Fx 'total host=0 free=0 work=144 burned=0'
+  "$v" trace delivered.v | grep -Fx 'total host=0 free=0 work=148 burned=0'
+  if "$v" trace ticks.v --draw 143 >"$scratch/short" 2>&1; then exit 1; fi
+  grep -Fx 'ticks.v: pool operation 9: need 1 free steps, only 0 guaranteed' "$scratch/short"
+  if "$v" trace ticks.v --cells 6 >"$scratch/short" 2>&1; then exit 1; fi
+  grep -Fx 'ticks.v: pool operation 5: need 7 cells, capacity 6 (5 after + 2 temporary)' "$scratch/short"
+)
+printf 'Queue service data, funding, cleanup and the faulty control reproduced.\n'

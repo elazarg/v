@@ -1,4 +1,6 @@
 import TestSuite.FundedBinding
+import TestSuite.SampleLog
+import TestSuite.SinkIdentity
 import Workloads
 import Workloads.Ownership
 import Workloads.Linear
@@ -31,6 +33,8 @@ def main : IO Unit := do
   TestSuite.Terminals.run
   TestSuite.Parsing.run
   TestSuite.LinearTypes.run
+  TestSuite.SampleLog.run
+  TestSuite.SinkIdentity.run
   Workloads.run
   Workloads.Ownership.run
   Workloads.testLinear

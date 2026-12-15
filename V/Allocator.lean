@@ -111,6 +111,18 @@ def take (s : Store) (name : String) : Except String (Taken s name) := do
   have parts := List.nodup_cons.mp h
   return ⟨result.val.1, ⟨result.val.2, parts.2⟩, parts.1, result.property⟩
 
+/-- A binding installed at the front can be consumed without disturbing
+    any later bindings, even their order. -/
+theorem take_head {s : Store} {name : String} {asset : Asset} {tail : List Binding}
+    (head : s.live = (name, asset) :: tail) :
+    ∃ t, s.take name = .ok t ∧ t.asset = asset ∧ t.rest.live = tail := by
+  cases s with
+  | mk live unique =>
+    change live = _ at head
+    subst live
+    simp only [take, pluck, ↓reduceDIte]
+    exact ⟨_, rfl, rfl, rfl⟩
+
 /-- Even a failed attempt to use an old handle cannot recover a second asset. -/
 theorem take_fresh {s : Store} {name : String} (h : s.Fresh name) :
     ∀ t, s.take name ≠ .ok t := by

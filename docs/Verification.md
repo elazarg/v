@@ -1,0 +1,135 @@
+# What does V prove?
+
+Start with the object a theorem quantifies over. A proof for every input to one library still fixes its source. A successful pool check concerns one linked program with its chosen inputs and limits. Both measure V's abstract machine.
+
+## Audit one replacement
+
+Read the [short V client](Modularity.md#when-the-replacement-takes-a-different-exit) alongside its [Lean declarations](../V/LinkedExit.lean). `submit` saves a sample and calls `prepare` through a contract. The provider consumes the saved cell and requests room for one or two words. The client fills the reservation on success and keeps the array on refusal.
+
+**Predict the resource outcome first.** For either provider, a well-formed binding needs at most the input capacity plus 14 steps, plus argument reads. One free cell and two frames suffice. [`settled`](../V/LinkedExit.lean) proves admission under those premises for every input array and word. The file defines the two source trees in Lean, runs the linker and checks the replacement. It fixes the client and both providers.
+
+**Now predict the data.** Start with a zero-capacity array in a two-cell pool. The header uses one cell. Releasing the saved sample makes one cell available again. Only the smaller request fits. The theorems `different_exits` and `different_results` check this particular run with sample 7.
+
+| Requested words | Exit | Installed words | Call need | Spent | Returned |
+| ---: | --- | --- | ---: | ---: | ---: |
+| 1 | ready | `[7]` | 9 | 9 | 0 |
+| 2 | refused | `[]` | 9 | 8 | 1 |
+
+The literal argument costs zero to read. Each linked call takes 9 of the 14 credits in the sufficient grant. Check that `spent + returned = 9` in both rows. The contract allows both results. A later client branch that depends on the contents needs its own proof.
+
+**Pay for the last drop.** Set aside a fifteenth credit before the call. [`LinkedExit.cleanup`](../V/FundedCleanup.lean) proves that either link can install and then drop the output. This leaves exactly the unrelated live handles from before the call. In this example there are none. The drop spends one step even if the returned array is empty.
+
+## Check a client with a retry
+
+The [sample log](../examples/sample-log/README.md) uses a library-defined exit type. Its wrapper retries a smaller request after `Full`. The [Lean source trees](../V/SampleLog.lean) describe the two providers and the same wrapper. The [loader test](../TestSuite/SampleLog.lean) compares the declarations to the loaded files after normalizing paths and locations. A change to the syntax in the files can invalidate that comparison.
+
+One numerical calculation pays for both links. Here `u.Refines v` means both versions have the same static resource flow and the second needs no larger free-space allowance. Their actual exits, words and refunds may differ.
+
+1. `SampleLog.transfer` takes **any two bodies conforming to the specific interface** `SampleLog.common`. Each call sees just that interface. [Composition](../V/ReplacementProgress.lean) carries their resource guarantees through the initial focus block and both arms of the match, each with its own focus block. A direct attempt to reduce the whole flow equality exhausted 600,000 heartbeats. Proving each call separately avoids that reduction.
+2. `SampleLog.checked` extracts the body and conformance proof from each linked provider and checks the exact interface, including the `Full` caps and progress. `SampleLog.compiled` identifies each linked wrapper with the composition in step 1. This discharges the refinement premise of `Plan.settle_links_cleanup` for this client. Other source clients need their own connection to the composition rules.
+3. For a pair occupying four cells, `SampleLog.allowance` computes **29 steps, 14 free cells and two frames** on the direct link alone. `SampleLog.cleanup` uses that allowance and two more steps at a valid binding to fund the call and both drops on either link. The call has no word arguments and binds the pair to `(log, scratch)`. Linking uses the declarations from a 12-cell example. The theorem takes a separate pool prefix and its space premise requires at least 18 cells here. The six setup steps are outside the theorem. The [executable checks](../tests/sample_log_demo.py) cover setup, exact data, tight draws and a retry at nine total cells, below the theorem's sufficient space.
+
+The ordered [type environment](../V/LinearTypes.lean) lets the kernel reduce lookups of `SampleAppend` during linking. File loading and path normalization remain executable checks.
+
+## Follow a call inside a visit
+
+In [shipping](Interactions.md#count-a-call-that-runs-and-one-that-is-skipped) the caller checks a position, lends the array to `takeBoxes` and uses the same position for a load after the call. Why is the load still safe?
+
+1. [`Tail.FixedCall.run`](../V/Borrow.lean) accepts a fixed tail with no append permission. The receipt includes equalities for initialized length and capacity. It records the actual work and child frame peak, bounded by the call price and depth. Arguments use the original word frame. A returned word can be written into one caller slot.
+2. [`Indexed.Scan.call` and `Path.call_rejoin`](../V/IndexCall.lean) put the returned data back in a vector of exactly the original length. The caller resumes in the same scope, including any outer checked positions. A helper therefore sees an ordinary array and words while the caller keeps the evidence for its addresses. The [name resolution proof](../V/LibraryNames.lean) covers helper names in nested paths.
+3. [`Path.call_inline`](../V/IndexCallRefinement.lean) fixes a reached call, its helper and continuation. Replacing a dispatch charge of one by zero saves one step with identical final state and loop decision and no higher observed frame peak. `Path.call_refines` also allows replacing the helper, **provided** the replacement already satisfies `Tail.Refines`. That premise requires agreement on returned values and arrays. A price comparison by itself cannot supply it.
+
+**Check the frame count.** [A pass](../V/IndexLoop.lean) adds the work of sequential calls and takes the maximum of their frame peaks. In the [nested example](../tests/sample_extract.py), `twice` calls `writeFirst` twice. Each call to `writeFirst` calls `writeAt`. Each chain needs three frames. Both chains fit in the same three frames because the first returns before the second starts.
+
+These results cover a compiled call in a specified context. They do not establish equivalence for arbitrary source rewrites. The [extraction tests](../tests/sample_extract.py) compare the order of indexed accesses, grants and final words for the particular rewrites. [Scope tests](../tests/index_call_scope.py) check rejection of unsafe calls and preservation of a reserved slot.
+
+## Check the whole meter loop
+
+The [worked meter example](Interactions.md#extract-a-helper-from-an-amortized-loop) moves a load and a store into `clearAt`. Does that preserve the caller's result for **every** buffer, even with an unpaired word, an out-of-range starting index or a wrapping total?
+
+[`StrideEdit.linked_refines`](../V/StrideEdit.lean) checks the two declarations of `collectCounts` with the actual linker. The original performs the load and store itself. The extracted version links against `clearAt`. Follow the proof in three steps.
+
+1. `path_eq` identifies the visit produced by the compiler in each case. On a miss both paths break. On a hit, `clear_hit` uses the successful check of `pos + 1` to show that the helper finds that same slot. It returns the old word and writes zero. The rest of the visit receives the same array and three words. The edit costs five steps in place and sixteen through the helper.
+2. [`Path.Refines.scan`](../V/VisitRefinement.lean) lifts agreement on the state and next decision through all remaining visits, including the last break. It adds work and takes the largest frame peak. [`Tail.Refines.bounded`](../V/VisitRefinement.lean) connects the scan to the caller's return. `link_eq` checks that the linked programs actually use those scans.
+3. Inspect `Program.Refines` below. For every buffer, argument vector and free-space allowance, the two bodies agree on completion, returned word, final buffer and scratch use. The original uses no more work or frame space than the extracted version. The theorem also gives the exact grants `11*n + 17` and `17*n + 17` and child depths zero and one. Add one frame for the caller.
+
+This proves preservation for one source transformation. It says nothing about whether a particular pool can afford the larger grant. It also leaves open whether the original implements the intended business rule. A [parser test](../TestSuite/ArrayCalls.lean) compares the declarations in the proof with the example and its in-place variant. The [executable comparison](../tests/stride_edit.py) checks access order, opening credit and a deliberately faulty second collection.
+
+**Reuse the argument.** The [composition rules](../V/VisitRefinement.lean) cover shared continuations, branches, probes and nested scans. [`Path.Refines.withCall`](../V/IndexCallRefinement.lean) allows a refined helper and continuation together with a cheaper dispatch. The scan comparison can use different pricing methods on the two sides. Each new edit still needs a proof that the states and decisions agree.
+
+## Follow two sink keys
+
+Start with a primary sink numbered 0 and a spare numbered 1. [Rerouting](Pipes.md#redirect-a-partial-write) swaps them and returns `Retry`. Both `[1, 0]` and `[0, 0]` have two handles. Only the first preserves the input keys.
+
+The [identity proof](../V/SinkIdentity.lean) records the keys of the active variant, including repetitions. `Code.KeepsSinks` requires a permutation of those keys on every successful receipt. The property composes through sequencing, pairs, branches and calls when the parts preserve it. `Pipe.duplicate_control` constructs a handwritten Lean body with compatible resource bounds that returns the first key twice. This demonstrates why funding alone cannot justify removing the host check.
+
+`Pipe.Redirect.valid_after` proves the host's two allowed orders for every successful dispatch of the linked `reroute` policy. The proof isolates that declaration and its result type. A [loader test](../TestSuite/SinkIdentity.lean) compares them with the library. The more general claim for every source policy and the behavior of physical I/O are outside this proof.
+
+## Inspect the statements
+
+From the repository root, ask Lean for the statements, the definition of admission and the axioms used by the proofs.
+
+```sh
+lake build
+lake env lean --stdin <<'LEAN'
+import V
+#check V.Pool.LinkedExit.linked
+#check V.Pool.LinkedExit.settled
+#print V.Pool.OwnerBinding.Admitted
+#check V.Pool.LinkedExit.different_exits
+#check V.Pool.LinkedExit.different_results
+#check V.Pool.Plan.settle_links_cleanup
+#print V.Pool.Plan.Cleans
+#check V.Pool.LinkedExit.cleanup
+#print V.Linear.Elaborated.Refines
+#print V.Pool.SampleLog.common
+#check V.Pool.SampleLog.transfer
+#check V.Pool.SampleLog.refines
+#check V.Pool.SampleLog.allowance
+#check V.Pool.SampleLog.cleanup
+#print V.Borrow.Tail.FixedCall.Receipt
+#check V.Borrow.Indexed.Path.call_rejoin
+#check V.Borrow.Indexed.Path.call_inline
+#print V.Borrow.Tail.Refines
+#check V.Borrow.Indexed.Path.call_refines
+#print V.Borrow.Indexed.Path.Refines
+#check V.Borrow.Indexed.Path.Refines.withCall
+#check V.Borrow.Indexed.Path.Refines.scan
+#check V.Borrow.Indexed.Path.Refines.nested
+#check V.Borrow.Indexed.Path.Refines.amortized_uniform
+#check V.Borrow.Tail.Refines.bounded
+#print V.Borrow.Program.Refines
+#print V.Borrow.Outcome.Refines
+#check V.Borrow.StrideEdit.linked_refines
+#print V.Linear.Code.KeepsSinks
+#check V.Pipe.duplicate_control
+#check V.Pipe.Redirect.valid_after
+#check V.Pool.check_sound
+LEAN
+lake env lean tests/Audit.lean
+```
+
+The [audit](../tests/Audit.lean) checks every declaration in Main and its imported V modules, including private proofs, and follows their dependencies. It allows Lean's `propext`, `Classical.choice` and `Quot.sound` and fails on any other axiom, including a proof placeholder. Inspect an additional result with `#print axioms` followed by its fully qualified name. The theorem statement still needs review. A proof can be valid under assumptions that exclude the case of interest.
+
+## How far does the argument generalize?
+
+| Stage | Evidence and scope | What still needs checking |
+| --- | --- | --- |
+| Text and imports | [`Names.references_renameOwner` and `calls_renameArray`](../V/LibraryNames.lean) relate renamed declarations to their collected references. | [Parsing](../TestSuite/Parsing.lean), file loading and [visibility](../tests/exports.py) have regression tests. The renaming lemmas assume a name map. |
+| Borrowed arrays | [`Borrow.Program` and `Outcome`](../V/Borrow.lean) carry work, storage and frame bounds. A full result preserves the buffer and uses zero scratch. | This rollback guarantee belongs to that operation. An owning function may have made earlier edits. Specific data properties need separate proofs such as [`reverseCapture_correct`](../V/ReverseProof.lean). |
+| Early returns | [`Program.guard_word_receipt`](../V/Borrow.lean) counts the actual test and return work on a hit. [`Visit.capped_run`](../V/Visit.lean) relates one prepared visit to a direct call, including argument work. | The visit requires a stable limit and enough capacity. The [timer comparison](Language.md#count-the-evaluations) checks concrete end-to-end receipts. |
+| Owning code | [`Linear.Code.run`](../V/Linear.lean) returns a receipt covered by its flow on success. `Ready` separately guarantees a response with sufficient space and an accepting funding gate. | A response can be a refusal. Quantities alone also leave identity open. [Pipe recovery](../V/PipeRecovery.lean) checks both sink keys on return. |
+| Public contracts | [`Replacement.portable`](../V/Replacement.lean) uses conformance to the same owning interface and a published progress allowance. [`PortableAt.funded`](../V/LinearAdmission.lean) shows that funding the reference estimate suffices for either body under that allowance. | The conclusion bounds the alternative's receipt. It permits different exits, data and spending. |
+| One replacement | [`Plan.checked_binding`](../V/CheckedBinding.lean) handles one checked contract call between unchanged blocks. [`Plan.settle_links`](../V/SourceBinding.lean) uses two owner lookups, a refinement proof and the reference allowance to settle a [valid binding](../V/FundedBinding.lean) on either table. | Prove the lookups and the relationship between the compiled clients for each new source pair. The theorem ends at the binding. |
+| Cleanup | [`Plan.settle_links_cleanup`](../V/FundedCleanup.lean) extends that binding through one ordinary drop per returned array. The proof handles nested pairs, counts the steps and restores the remaining live handles. | The output pattern must expose bare arrays. Drops occur in pattern order. Opaque owners, arbitrary continuations and clients that branch on the returned contents require more evidence. |
+| Whole pool | [`Pool.check_sound`](../V/Pool.lean) takes a successful check on a Lean pool and register environment. It yields a linked plan, no live handles at exit, a matching trace, bounded peaks and a balanced ledger. | Admission and trace use the same plan. Changing the provider or the input can change the admitted path. [Funding](../V/Funding.lean) summarizes demand for a fixed transfer sequence. |
+| Pipe | [`Pipe.Entry.funded`](../V/Pipe.lean) covers a single invocation given bounds on the input footprint and arguments, sufficient space, steps and frames. | [Host I/O tests](../tests/pipe.py) exercise protocol behavior. Scheduler service and physical deadlines remain external. |
+
+## From source costs to optimized code
+
+- **Registers.** [`PricedEntry.guarantee`](../V/Sharing.lean) preserves the source register result under the target summary's fuel and frame premises. The [backend](../V/Lowering.lean) supplies proofs for its primitive effects.
+- **Arrays.** [`CertifiedPrice`](../V/ArrayPricing.lean) compares a candidate's bounds with the requested limits. [`Forwarding.linked_refines`](../V/ArrayRefinement.lean) goes further for a specific append wrapper. At equal free space, it preserves completion, buffer and scratch, including refusal, with no greater work or depth. General equivalence of all pricing modes remains open.
+- **LLVM experiments.** [`Memory.compiled_receipt`](../experimental/llvm/Memory.lean) checks two V programs that differ by one load. [`Alias.safe_iff`](../experimental/llvm/Alias.lean) shows when a store between two loads can invalidate reuse. Both use the same [checked block](../V/IndexGuard.lean) as the compiler. The proofs concern V. [LLVM and native comparisons](../experimental/llvm/README.md) are separate experiments.
+- **RV32.** [`Scan.simulation`](../V/Scan.lean) requires agreement on stopping and preservation of a relation at each live visit. [`Loop.live` and `word_bytes`](../experimental/rv32/RV32/Loop.lean) establish cursor and offset arithmetic in a word model. The [separate replay](../experimental/rv32/README.md) compares compiled behavior. Its [lowering pass](../experimental/rv32/RV32/Lower.lean) rejects calls inside checked blocks. Connecting the emitted instructions and ELF execution to V semantics remains open.
+
+Lean checks the proofs against the definitions. Running the CLI additionally relies on the Lean compiler, runtime and host. Use `lake test` for executable regressions and `bash tests/replay.sh` for the [archived AI trials](Evaluation.md). Keep behavioral controls even when a resource proof passes.

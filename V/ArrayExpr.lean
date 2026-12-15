@@ -19,11 +19,17 @@ def checkArray (f : ArrayFn) (array : String) : Except String Unit :=
   unless array == f.array do
     throw s!"'{array}' is not the borrowed array '{f.array}'"
 
+/-- Read the group before the first dot. The character-list operations
+    here and in the binder check also reduce in kernel proofs of linking. -/
+def wordRoot (name : String) : String :=
+  String.ofList (name.toList.takeWhile (· != '.'))
+
 /-- Grouping private words under a state name does not make that name
     available for an item, search variable or checked address. -/
 def checkBinder (f : ArrayFn) (kind name : String) : Except String Unit := do
+  let group := name.toList ++ ['.']
   if name == f.array || f.inputs.contains name ||
-      f.params.any (fun slot => slot == name || slot.startsWith (name ++ ".")) then
+      f.params.any (fun slot => slot == name || group.isPrefixOf slot.toList) then
     throw s!"{kind} '{name}' shadows a parameter or local"
 
 def loopWord (f : ArrayFn) (item name : String) :
@@ -38,9 +44,6 @@ def loopWord (f : ArrayFn) (item name : String) :
 structure Formula (α : Type) where
   read : α → Word
   cost : Nat
-
-def Formula.condition (v : Formula α) : Condition α :=
-  ⟨fun args => (v.read args).val != 0, v.cost + 1⟩
 
 private def frameContext {α : Type} (resolve : String → Except String (α → Word)) :
     ScalarContext (α → Word) (α → Word) where

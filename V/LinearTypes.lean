@@ -11,26 +11,14 @@ private structure TypeEntry where
 
 /-- A user-defined name can refer only to earlier entries or to a primitive. -/
 structure TypeEnv where
-  private entries : Std.HashMap String TypeEntry := {}
+  -- String comparison reduces in the kernel, so source proofs can link
+  -- libraries with named exit types without evaluating opaque String.hash.
+  private entries : Std.TreeMap String TypeEntry := {}
 
 namespace TypeEnv
 
--- Primitive-only libraries have no nominal types. Avoid calling the opaque
--- String.hash on this path so the kernel can reduce the source linker.
-private def entry? (ts : TypeEnv) (name : String) : Option TypeEntry :=
-  if ts.entries.isEmpty then none else ts.entries[name]?
-
-private theorem entry?_eq (ts : TypeEnv) (name : String) :
-    ts.entry? name = ts.entries[name]? := by
-  unfold entry?
-  split
-  · rename_i empty
-    exact (Std.HashMap.getElem?_eq_none
-      (Std.HashMap.isEmpty_iff_forall_not_mem.mp empty name)).symm
-  · rfl
-
 private def find? (ts : TypeEnv) (name : String) : Option Port :=
-  match ts.entry? name with
+  match ts.entries[name]? with
   | some e => some e.port
   | none => primitives.find? (·.name == name)
 
@@ -45,13 +33,13 @@ def resolveShape (ts : TypeEnv) : OwnShape → Except String Port
 
 /-- Use the same public exit rule as summary printing. -/
 def publicExits (ts : TypeEnv) (p : Port) : Bool :=
-  p.publicExits ((ts.entry? p.name).map (·.decl)).toList
+  p.publicExits ((ts.entries[p.name]?).map (·.decl)).toList
 
 private def inaccessible (name : String) : Except String α :=
   .error s!"constructors of '{name}' are private to its defining module"
 
 def checkMatch (ts : TypeEnv) (origin name : String) : Except String Unit := do
-  if let some e := ts.entry? name then
+  if let some e := ts.entries[name]? then
     unless e.decl.origin == origin || e.decl.publicCases do inaccessible name
 
 /-- These hints only explain a rejection. Authority to construct a value

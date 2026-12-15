@@ -44,19 +44,19 @@ theorem amortized_paid {k n : Nat} {m : List Domain}
           (x.vars[cursor].val + stride ≤ out.state.vars[cursor].val ∧
             out.state.vars[cursor].val ≤ extent n ctx.base))
       else out.work ≤ last) :
-    (body.scan ctx limit s).2 ≤
+    (body.scan ctx limit s).work ≤
       (amortizedCost body.cost limit stride idle last).eval (extent n ctx.base) := by
   let size := extent n ctx.base
   let slope := (body.cost - idle + stride - 1) / stride
-  let reserve := fun p : Bool × State k n =>
-    if p.1 then last + slope * (size - p.2.vars[cursor].val) else 0
+  let reserve := fun p : Bool × State k n × Fin (body.depth + 1) =>
+    if p.1 then last + slope * (size - p.2.1.vars[cursor].val) else 0
   unfold scan
-  refine Nat.le_trans (Traversal.potential_paid reserve idle ?_ (true, s) 2
+  refine Nat.le_trans (Traversal.potential_paid reserve idle ?_ (true, s, 0) 2
     (limit.count n ctx.base)) ?_
-  · rintro ⟨_ | _, x⟩ t c h
+  · rintro ⟨_ | _, x, peak⟩ t c h
     · contradiction
     · let out := (body.run ctx x).val
-      change some ((out.next.isSome, out.state), out.work) = some (t, c) at h
+      change some ((out.next.isSome, out.state, max peak (body.run ctx x).peak), out.work) = some (t, c) at h
       cases Option.some.inj h
       have hx := price x
       dsimp only at hx

@@ -7,6 +7,13 @@ def timedFormula {ρ : Type} (resolve : String → Except String (ρ → Word)) 
     Except String (ρ → Timed Word expr.cost) :=
   expr.timed fun e => return (← formula resolve e).read
 
+/-- The guard uses one transfer step after evaluating the expression.
+    Its maximum is reserved even when the expression returns early. -/
+def compileCondition (resolve : String → Except String (α → Word)) (expr : Expr) :
+    Except String (Condition α) := do
+  let read ← timedFormula resolve expr
+  return ⟨expr.cost + 1, fun env => ((read env).map fun w => w.val != 0).add 1⟩
+
 def compileExit (resolve : String → Except String (α → Word)) :
     (r : Bool) → Option Expr → Except String (Exit α r)
   | false, none => .ok .bare
@@ -86,7 +93,7 @@ end ControlRules
 def BlockRules.compile (rules : BlockRules ρ β r) : Except String β → List ArrayStmt → Except String β :=
   ControlRules.compile {
     exit e := do return rules.exit (← compileExit rules.resolve r e)
-    test expr := do return rules.branch (← formula rules.resolve expr).condition
+    test expr := do return rules.branch (← compileCondition rules.resolve expr)
     immediate word n := do return rules.branch (.eqLit (← rules.resolve word) (← wordLiteral n))
     step := rules.step }
 

@@ -18,4 +18,9 @@ import V.NestedSubstitution
 import V.CheckedBinding
 import V.LinkedBinding
 import V.LinkedExit
+import V.FundedCleanup
+import V.SampleLog
+import V.SinkIdentity
 import V.ArrayRefinement
+import V.IndexCallRefinement
+import V.StrideEdit

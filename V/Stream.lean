@@ -134,35 +134,51 @@ def seq (a b : Step k) : Step k where
     have := b.safe x (a.run x s)
     omega
 
-def assign (i : Fin k) (read : Digit k → Word) (cost : Nat) : Step k where
+/-- In each pass, use the value and charge from the same evaluation.
+    An ordinary stream pays for the dry pass even if allocation fails. -/
+def assign (i : Fin k) {cost : Nat} (read : Digit k → Timed Word cost) : Step k where
   price := cost + 1
-  prepared _ _ _ := by simp [State.tick]; omega
+  prepared x s _ := by
+    have paid := (read ⟨x, s.vars⟩).paid
+    simp [State.tick]
+    omega
   limit := 2 * (cost + 1)
   emits := 0
   growth _ _ := by simp [State.tick]
-  run x s := { s.tick (cost+1) with vars := s.vars.set i.val (read ⟨x, s.vars⟩) i.isLt }
-  preview x s := { s.tick (cost+1) with vars := s.vars.set i.val (read ⟨x, s.vars⟩) i.isLt }
+  run x s :=
+    let out := read ⟨x, s.vars⟩
+    { s.tick (out.spent + 1) with vars := s.vars.set i.val out.val i.isLt }
+  preview x s :=
+    let out := read ⟨x, s.vars⟩
+    { s.tick (out.spent + 1) with vars := s.vars.set i.val out.val i.isLt }
   agrees _ _ := rfl
-  safe _ s := Nat.le_of_eq (s.tick_score _)
+  safe x s := by
+    have paid := (read ⟨x, s.vars⟩).paid
+    simp only [State.tick, State.score]
+    omega
 
-def emit (read : Digit k → Word) (cost : Nat) : Step k where
+def emit {cost : Nat} (read : Digit k → Timed Word cost) : Step k where
   price := cost + 1
   prepared x s room := by
     have spare : s.dst.data.size ≠ s.dst.capacity := by omega
-    simp [Buffer.push, spare, Nat.add_assoc]
+    have paid := (read ⟨x, s.vars⟩).paid
+    simp [Buffer.push, spare]
+    omega
   limit := 2 * cost + 5
   emits := 1
   growth _ _ := by simp [Buffer.push]; split <;> simp
   run x s :=
-    let edit := s.dst.push (read ⟨x, s.vars⟩)
+    let out := read ⟨x, s.vars⟩
+    let edit := s.dst.push out.val
     { s with dst := edit.after, peak := max s.peak (edit.after.capacity + edit.scratch)
-             plan := s.plan + cost + 1, write := s.write + cost + edit.work }
-  preview _ s := s.emit cost
+             plan := s.plan + out.spent + 1, write := s.write + out.spent + edit.work }
+  preview x s := s.emit (read ⟨x, s.vars⟩).spent
   agrees x s := by
     simp only [State.view, View.emit, Buffer.push]
     split <;> simp_all
   safe x s := by
-    have := s.dst.push_amortized (read ⟨x, s.vars⟩)
+    have paid := (read ⟨x, s.vars⟩).paid
+    have := s.dst.push_amortized (read ⟨x, s.vars⟩).val
     dsimp only [State.score] at *
     omega
 
@@ -251,8 +267,8 @@ def Script.empty : Script k :=
 
 /-- A step outside a scan has access only to the frame. Reuse the same
     emit proof with an ignored input word. -/
-def Script.emit (read : Vector Word k → Word) (cost : Nat) (rest : Script k) : Script k :=
-  let step := Step.emit (fun digit => read digit.args) cost
+def Script.emit {cost : Nat} (read : Vector Word k → Timed Word cost) (rest : Script k) : Script k :=
+  let step := Step.emit (fun digit => read digit.args)
   let unused : Word := ⟨0, by decide⟩
   { fixed := step.limit + rest.fixed
     rates := rest.rates
@@ -542,12 +558,14 @@ structure StreamFn where
 
 /-- The materialization pass starts from the original frame. A leading
     guard may have already paid to initialize the planning pass. -/
-def StreamFn.make (decl : ArrayFn) (planInit writeInit : Nat)
-    (init : Vector Word decl.params.length → Vector Word k)
+def StreamFn.make (decl : ArrayFn) (planInit prepared : Nat)
+    (init : Vector Word decl.params.length → Timed (Vector Word k) planInit)
+    (replay : Vector Word decl.params.length → Timed Unit prepared)
     (body : Stream.Script k) (ret : Exit (Vector Word k) decl.returnsWord) :
     Except String StreamFn := do
   -- One initial potential allowance suffices for the entire sequence of
   -- reallocations. The capacity test costs one, refusal another.
+  let writeInit := prepared + planInit
   let estimate := Cost.add body.bound (.lit (planInit + writeInit + 1 + max 1 ret.cost))
   let bound := decl.budget.getD estimate.normalize
   let some proof := estimate.proveBound bound | throw (estimate.boundFailure bound)
@@ -573,7 +591,8 @@ def StreamFn.make (decl : ArrayFn) (planInit writeInit : Nat)
       · exact Nat.le_refl _
       · exact covers b inputs
     run b inputs args space :=
-      let start : Stream.State k := ⟨init args, b, b.capacity, planInit, writeInit⟩
+      let frame := init args
+      let start : Stream.State k := ⟨frame.val, b, b.capacity, frame.spent, frame.spent⟩
       let forecast := body.preview inputs start.view
       let peak := max forecast.peak forecast.cap
       let materialize := fun (_ : Unit) => body.run inputs start
@@ -586,18 +605,24 @@ def StreamFn.make (decl : ArrayFn) (planInit writeInit : Nat)
         · exact Nat.le_refl _
       have credit : body.fixed + (planInit + writeInit + 1 + max 1 ret.cost) + Stream.bill body.rates inputs + b.potential ≤ plan.eval b inputs args.toList := credit
       have score : forecast.plan + (materialize ()).write + (materialize ()).dst.potential ≤
-          planInit + writeInit + b.potential + body.fixed + Stream.bill body.rates inputs := by
+          frame.spent + frame.spent + b.potential + body.fixed + Stream.bill body.rates inputs := by
         rw [← same]
         exact safe
+      have initPaid := frame.paid
       if fits : peak ≤ b.capacity + space then
         let s := materialize ()
         let result := ret.run s.vars
         have cap : s.dst.capacity = forecast.cap := congrArg Stream.View.cap same
-        ⟨.ok result.val, s.dst, forecast.plan + 1 + s.write + result.spent,
-          peak - s.dst.capacity, by have := result.paid; unfold s; omega,
+        let prior := replay args
+        ⟨.ok result.val, s.dst, forecast.plan + 1 + prior.spent + s.write + result.spent,
+          peak - s.dst.capacity, by
+            have := result.paid
+            have priorPaid := prior.paid
+            unfold s writeInit at *
+            omega,
           by rw [cap]; unfold peak at *; omega, body.growth inputs start, 0, by simp [Completion.isFull]⟩
       else
-        ⟨.full, b, forecast.plan + 2, 0, by omega, by omega, by simp, 0, by simp⟩
+        ⟨.full, b, forecast.plan + 2, 0, by unfold writeInit at *; omega, by omega, by simp, 0, by simp⟩
   }
 
 def StreamFn.summary (f : StreamFn) : String :=

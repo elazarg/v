@@ -10,6 +10,16 @@ structure State (k n : Nat) where
   data : Vector Word n
   vars : Vector Word k
 
+/-- Only sequential callees use frames. Their peaks combine by maximum
+    across calls, continuations and all iterations of a visit. -/
+structure Pass (k n depth : Nat) where
+  state : State k n
+  work : Nat
+  peak : Fin (depth + 1)
+
+def maxPeak {a b : Nat} (x : Fin (a + 1)) (y : Fin (b + 1)) : Fin (max a b + 1) :=
+  ⟨max x.val y.val, by have := x.isLt; have := y.isLt; omega⟩
+
 /-- Straight-line instructions share one semantics for a counted cursor
     and the scoped addresses of a data-dependent descent. -/
 structure Action (k : Nat) (scope : Nat → Type) where
@@ -103,21 +113,32 @@ end V.Borrow.Indexed
 
 namespace V.Borrow
 
+/-- Run one indexed edit, restore the original loan and continue.
+    A slot reserved before the edit stays available to its caller. -/
+def Tail.withIndexedPass {k : Nat} {room r : Bool} (price : Cost) (depth : Nat)
+    (scan : {n : Nat} → Nat → Indexed.State k n → Indexed.Pass k n depth)
+    (safe : ∀ {n : Nat} (extra : Nat) (s : Indexed.State k n), (scan extra s).work ≤ price.eval n)
+    (rest : Tail k room r) : Tail k room r where
+  bound := .add price rest.bound
+  depth := max depth rest.depth
+  run b args spare :=
+    let start : Indexed.State k b.data.size := ⟨b.data.toVector, args⟩
+    let pass := scan (b.capacity - b.data.size) start
+    let mid : Buffer := ⟨pass.state.data.toArray, b.capacity, by simpa using b.fits⟩
+    have len : mid.data.size = b.data.size := pass.state.data.size_toArray
+    let out := rest.run mid pass.state.vars (by rw [len]; exact spare)
+    have paid : out.work ≤ rest.bound.eval b.data.size := by rw [← len]; exact out.paid
+    ⟨out.result, out.after, pass.work + out.work, Nat.add_le_add (safe _ start) paid,
+      out.capacity, by rw [← len]; exact out.length, Indexed.maxPeak pass.peak out.peak⟩
+
+/-- Counted cursors and tree walks use no child frames. -/
 def Tail.withIndices {k : Nat} {room r : Bool} (price : Cost)
     (scan : {n : Nat} → Indexed.State k n → Indexed.State k n × Nat)
     (safe : ∀ {n : Nat} (s : Indexed.State k n), (scan s).2 ≤ price.eval n)
-    (rest : Tail k room r) : Tail k room r where
-  bound := .add price rest.bound
-  depth := rest.depth
-  run b args spare :=
-    let start : Indexed.State k b.data.size := ⟨b.data.toVector, args⟩
-    let pass := scan start
-    let mid : Buffer := ⟨pass.1.data.toArray, b.capacity, by simpa using b.fits⟩
-    have len : mid.data.size = b.data.size := pass.1.data.size_toArray
-    let out := rest.run mid pass.1.vars (by rw [len]; exact spare)
-    have paid : out.work ≤ rest.bound.eval b.data.size := by rw [← len]; exact out.paid
-    ⟨out.result, out.after, pass.2 + out.work, Nat.add_le_add (safe start) paid,
-      out.capacity, by rw [← len]; exact out.length, out.peak⟩
+    (rest : Tail k room r) : Tail k room r :=
+  withIndexedPass price 0 (fun _ s =>
+    let out := scan s
+    ⟨out.1, out.2, 0⟩) (fun _ s => safe s) rest
 
 def Tail.indexed {k d : Nat} {room r : Bool} (body : Indexed.Block k d) (pos : 0 < d)
     (rest : Tail k room r) : Tail k room r :=

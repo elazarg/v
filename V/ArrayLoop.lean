@@ -24,11 +24,11 @@ def Result.word? : Result r → Option Word
 /-- A condition includes the control transfer. Immediate comparisons
     read a named slot directly. Other tests first evaluate a formula. -/
 structure Condition (α : Type) where
-  holds : α → Bool
   cost : Nat
+  run : α → Timed Bool cost
 
 def Condition.eqLit (read : α → Word) (value : Word) : Condition α :=
-  ⟨fun args => read args == value, 1⟩
+  ⟨1, fun args => .full (read args == value) 1⟩
 
 /-- Reserve the expression's full allowance and one exit step. The selected
     return evaluates its expression once and reports its actual work. -/
@@ -84,9 +84,11 @@ def branch (test : Condition (Digit k)) (yes no : Body k r) : Body k r where
   limit := test.cost + max yes.limit no.limit
   stops := yes.stops && no.stops
   run d :=
-    let out := if test.holds d then yes.run d else no.run d
-    { out with work := test.cost + out.work }
+    let decision := test.run d
+    let out := if decision.val then yes.run d else no.run d
+    { out with work := decision.spent + out.work }
   safe d := by
+    have paid := (test.run d).paid
     have := yes.safe d
     have := no.safe d
     dsimp only

@@ -6,6 +6,7 @@ private def IndexStmt.mapExpressions (f : Expr → Except String Expr) :
     IndexStmt → Except String IndexStmt
   | .store array index value => return .store array index (← f value)
   | .set name value => return .set name (← f value)
+  | .call fn array args dest => return .call fn array (← args.mapM f) dest
   | stmt@(.load ..) | stmt@(.swap ..) => pure stmt
 
 private def PathStmt.mapExpressions (f : Expr → Except String Expr)

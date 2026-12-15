@@ -19,9 +19,11 @@ V infers **at most `9*n + 1` steps**, one stack frame and no change in capacity 
 in encode: cannot prove 9*n + 1 ≤ 9*n by coefficient comparison (at n=0, estimate 1 exceeds limit 0)
 ```
 
+V checks **resource admission**. Steps are abstract charges. A replacement can fit the same budget and still return the wrong data or take a different exit. The [verification guide](docs/Verification.md) distinguishes independent execution models, internal accounting proofs and executable tests.
+
 ## Try it
 
-With [Lean 4.36.0](lean-toolchain) and Lake installed, run these from the repository root.
+With [Lean 4.37.0](lean-toolchain) and Lake installed, run these from the repository root.
 
 ```sh
 lake build
@@ -30,6 +32,29 @@ lake exe v check examples/library/codec.vlib
 ```
 
 [Follow one request from refusal to retry](examples/README.md). With eight cells and eleven cells the program spends exactly 46 steps. Only the larger pool delivers the sample. With nine cells, retrying works and costs nine extra steps.
+
+## Audit the research
+
+The project studies what AI authors can implement and predict from public contracts. The examples are small enough for a human reviewer to check the arithmetic and challenge the conclusions. Try these after `lake build`.
+
+1. [Count calls to a timer helper](docs/Language.md#count-the-evaluations). Predict which copies will fit and why an unsuccessful stream still does work.
+2. [Replace a library](examples/sample-log/README.md). Budget for retry and cleanup, then try a provider that passes the resource check but writes the wrong data.
+3. [Extract a writing helper](docs/Interactions.md#can-a-helper-perform-the-store). Check which positions survive a call and how much it adds to the cost. Then [collect meter counts twice](docs/Interactions.md#extract-a-helper-from-an-amortized-loop) to expose an incorrect store.
+4. [Follow two sink keys](docs/Verification.md#follow-two-sink-keys). See how a body can satisfy its budget while returning the same handle twice.
+5. [Inspect the Lean claims](docs/Verification.md). Check which inputs each theorem covers and which assumptions it uses.
+
+```sh
+.lake/build/bin/v explore examples/library/guarded-work.v --cells 5,6,7
+python3 -B tests/guarded_work.py
+python3 -B tests/sample_log_demo.py
+.lake/build/bin/v trace-index examples/library/shipping.v
+python3 -B tests/sample_extract.py
+python3 -B tests/stride_edit.py
+python3 -B tests/redirect.py
+lake env lean tests/Audit.lean
+```
+
+For a first attempt on an unfamiliar task, try [two rounds of queue service](trials/15-queue-service/REPORT.md). The AI author predicted exactly 144 steps. A one-word change to the program keeps that budget and serves the wrong queues. The [evaluation archive](docs/Evaluation.md) separates these trials from development examples.
 
 ## Reuse an array library
 

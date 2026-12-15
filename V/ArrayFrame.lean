@@ -55,7 +55,7 @@ def prepareWords (params : List String) (locals : List (String × Expr))
     (reserved : List String := []) : Except String (Init params.length) := do
   let mut env := Init.entry params
   for (name, expr) in locals do
-    let root := (name.splitOn ".").headD name
+    let root := wordRoot name
     if (reserved ++ params).contains root || env.names.contains name then
       throw s!"local '{name}' shadows an existing binding"
     let input ← env.input expr
@@ -81,18 +81,20 @@ def prepareCall (f g : ArrayFn) (args : List Expr) :
   if h : values.length = g.params.length then
     let inputs : Vector _ g.params.length := ⟨values.toArray, by simpa using h⟩
     return {
-      cost := (inputs.toList.map Input.cost).sum
+      cost := (values.map Input.cost).sum
       timed args :=
-        let results := inputs.map fun v =>
+        -- Keep the argument list in source order until the final frame.
+        -- List.map reduces even when the input words are symbolic.
+        let results := values.map fun v =>
           let r := v.timed args
           (r.val, r.spent)
-        ⟨results.map Prod.fst, (results.toList.map Prod.snd).sum, by
-          simpa only [results, Vector.toList_map, List.map_map, Function.comp_def] using
-            sum_paid inputs.toList Input.cost (fun v => v.timed args)⟩
+        ⟨⟨(results.map Prod.fst).toArray, by simp [results, h]⟩,
+          (results.map Prod.snd).sum, by
+            simpa only [results, List.map_map, Function.comp_def] using
+              sum_paid values Input.cost (fun v => v.timed args)⟩
       bounds := inputs.map (·.upper)
       valid := fun args i => by
-        simp only [Vector.getElem_map]
-        exact inputs[i.val].valid args }
+        simpa [inputs, Vector.getElem_map] using! inputs[i.val].valid args }
   else throw s!"'{g.name}' expects {g.params.length} word arguments, got {args.length}"
 
 end V.Borrow

@@ -23,6 +23,7 @@ variable {k : Nat} {cursor : Fin k} {stride : Nat} {m : List Domain}
 def finish (body : Progress cursor stride []) (limit : Limit) (pos : 0 < stride)
     (range : body.needsRange = false) (room : body.needsRoom = false) : Scan k where
   cost := Path.amortizedCost body.path.cost limit stride body.idle body.last
+  depth := body.path.depth
   run ctx := body.path.scan ctx limit
   paid ctx s := body.path.amortized_paid ctx limit s cursor stride body.idle body.last pos
     (body.valid range room ctx)
@@ -106,7 +107,7 @@ def update (f : ArrayFn) (cursor : Fin f.params.length) (stride : Nat)
     (rest : Progress cursor stride m) : Except String (Progress cursor stride m) := do
   let act := Action.assign (scope := Scope bounded m) cursor (fixed v)
   if adv : rest.advances = false then
-    if last : rest.idle = 0 then return write act rest last adv
+    if last : rest.idle = 0 then return step act rest (.inr ⟨last, adv⟩)
     if let some ⟨inc, read⟩ := rankRead f cursor e v ok then
       if h : inc = stride then
         return increment act rest adv (by

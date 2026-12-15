@@ -11,7 +11,7 @@ structure Heads (k : Nat) where
   right : Word
   vars : Vector Word k
 
-variable {k : Nat}
+variable {k test : Nat}
 
 private structure Advance (n m test : Nat) where
   item : Word
@@ -23,7 +23,17 @@ private structure Advance (n m test : Nat) where
   progress : left + right + 1 = n + m
   paid : cost + test * probes left right ≤ test * probes n m
 
-private def takeHead (xs ys : Array Word) (prefer : Word → Word → Bool) (test n m : Nat)
+/-- A live comparison spends its actual charge. One probe at the full
+    price covers that charge, whichever cursor advances. -/
+private theorem probePaid {n m l r : Nat} (liveL : n ≠ 0) (liveR : m ≠ 0)
+    (progress : l + r + 1 = n + m) (decision : Timed Bool test) :
+    decision.spent + test * probes l r ≤ test * probes n m := by
+  apply Nat.le_trans (Nat.add_le_add_right decision.paid _)
+  rw [Nat.add_comm, ← Nat.mul_succ]
+  apply Nat.mul_le_mul_left
+  simp only [probes]; split <;> split <;> omega
+
+private def takeHead (xs ys : Array Word) (prefer : Word → Word → Timed Bool test) (n m : Nat)
     (hn : n ≤ xs.size) (hm : m ≤ ys.size) (live : 0 < n + m) : Advance n m test :=
   if a : n = 0 then
     ⟨ys[ys.size-m]'(by omega), 0, m-1, 0, by omega, by omega, by omega, by simp [probes, a]⟩
@@ -32,37 +42,32 @@ private def takeHead (xs ys : Array Word) (prefer : Word → Word → Bool) (tes
   else
     let x := xs[xs.size-n]'(by omega)
     let y := ys[ys.size-m]'(by omega)
-    if prefer x y then
-      ⟨x, n-1, m, test, by omega, by omega, by omega, by
-        rw [Nat.add_comm, ← Nat.mul_succ]
-        apply Nat.mul_le_mul_left
-        simp only [probes]; split <;> split <;> omega⟩
+    let decision := prefer x y
+    if decision.val then
+      ⟨x, n-1, m, decision.spent, by omega, by omega, by omega, probePaid a b (by omega) decision⟩
     else
-      ⟨y, n, m-1, test, by omega, by omega, by omega, by
-        rw [Nat.add_comm, ← Nat.mul_succ]
-        apply Nat.mul_le_mul_left
-        simp only [probes]; split <;> split <;> omega⟩
+      ⟨y, n, m-1, decision.spent, by omega, by omega, by omega, probePaid a b (by omega) decision⟩
 
 /-- Remaining lengths are the cursor positions measured from the end.
     Their sum decreases by one. No intermediate list or merged array is built. -/
-private def walk (xs ys : Array Word) (prefer : Heads k → Bool) (test : Nat)
+private def walk (xs ys : Array Word) (prefer : Heads k → Timed Bool test)
     (body : Stream.Step k) (fuel n m : Nat) (hn : n ≤ xs.size) (hm : m ≤ ys.size)
     (count : n + m = fuel) (s : State k) : State k :=
   match fuel with
   | 0 => s
   | fuel+1 =>
-    let a := takeHead xs ys (fun x y => prefer ⟨x, y, s.vars⟩) test n m hn hm (by omega)
-    walk xs ys prefer test body fuel a.left a.right
+    let a := takeHead xs ys (fun x y => prefer ⟨x, y, s.vars⟩) n m hn hm (by omega)
+    walk xs ys prefer body fuel a.left a.right
       (Nat.le_trans a.left_le hn) (Nat.le_trans a.right_le hm)
       (by have := a.progress; omega)
       (body.run a.item (s.tick (1 + a.cost)))
 termination_by structural fuel
 
-private theorem safe (xs ys : Array Word) (prefer : Heads k → Bool) (test : Nat)
+private theorem safe (xs ys : Array Word) (prefer : Heads k → Timed Bool test)
     (body : Stream.Step k) (fuel n m : Nat) (hn : n ≤ xs.size) (hm : m ≤ ys.size)
     (count : n + m = fuel) (s : State k)
     (space : s.dst.data.size + body.emits * fuel ≤ s.dst.capacity) :
-    let out := walk xs ys prefer test body fuel n m hn hm count s
+    let out := walk xs ys prefer body fuel n m hn hm count s
     out.dst.capacity = s.dst.capacity ∧ out.peak ≤ max s.peak s.dst.capacity ∧
     s.dst.data.size ≤ out.dst.data.size ∧
     out.dst.data.size ≤ s.dst.data.size + body.emits * fuel ∧
@@ -72,7 +77,7 @@ private theorem safe (xs ys : Array Word) (prefer : Heads k → Bool) (test : Na
     rw [walk]
     exact ⟨rfl, Nat.le_max_left .., Nat.le_refl _, Nat.le_add_right .., by omega⟩
   | succ fuel ih =>
-    let a := takeHead xs ys (fun x y => prefer ⟨x, y, s.vars⟩) test n m hn hm (by omega)
+    let a := takeHead xs ys (fun x y => prefer ⟨x, y, s.vars⟩) n m hn hm (by omega)
     let mid := body.run a.item (s.tick (1 + a.cost))
     rw [Nat.mul_succ] at space
     have h := body.prepared a.item (s.tick (1 + a.cost)) (by simp only [State.tick]; omega)
@@ -130,8 +135,8 @@ private theorem ceiling (base emits rate test : Nat) (positive : 1 ≤ rate)
     split <;> omega
 
 def make (decl : ArrayFn) (initial : Nat)
-    (init : Vector Word decl.params.length → Vector Word k)
-    (prefer : Heads k → Bool) (test : Nat) (body : Stream.Step k)
+    (init : Vector Word decl.params.length → Timed (Vector Word k) initial)
+    (prefer : Heads k → Timed Bool test) (body : Stream.Step k)
     (ret : Exit (Vector Word k) decl.returnsWord) : Except String StreamFn :=
   let base := initial + 2 + ret.cost
   let rate := 1 + body.price
@@ -145,15 +150,16 @@ def make (decl : ArrayFn) (initial : Nat)
       let ys := right inputs
       let count := xs.size + ys.size
       let budget := rate * count + test * probes xs.size ys.size + ret.cost
-      refine preallocateChecked b space (body.emits * count) (initial + 2) budget grant ?_ (fun dst _ room => ?_)
+      refine preallocateFrame b space (body.emits * count) (init args) budget grant ?_
+        (fun vars dst _ room => ?_)
       · change base + copyCharge b (body.emits * count) + rate * count +
           test * probes xs.size ys.size ≤ grant at covered
         unfold budget base at *
         omega
-      · let s : State k := ⟨init args, dst, dst.capacity, 0, 0⟩
-        let out := walk xs ys prefer test body count xs.size ys.size
+      · let s : State k := ⟨vars, dst, dst.capacity, 0, 0⟩
+        let out := walk xs ys prefer body count xs.size ys.size
           (Nat.le_refl _) (Nat.le_refl _) rfl s
-        obtain ⟨cap, _, lo, hi, work⟩ := safe xs ys prefer test body count xs.size ys.size
+        obtain ⟨cap, _, lo, hi, work⟩ := safe xs ys prefer body count xs.size ys.size
           (Nat.le_refl _) (Nat.le_refl _) rfl s room
         let result := ret.run out.vars
         exact ⟨result.val, out.dst, out.write + result.spent, 0, cap, ⟨lo, hi⟩,
@@ -192,8 +198,8 @@ theorem writeFields_spec (vars : Vector Word k) (b : Buffer) (i : Nat)
 /-- Check the initialized length before starting either cursor. A read-only
     walk needs no destination storage. Only the final frame is published. -/
 def commit (decl : ArrayFn) (void : decl.returnsWord = false) (initial : Nat)
-    (init : Vector Word decl.params.length → Vector Word k)
-    (prefer : Heads k → Bool) (test : Nat) (body : Stream.Step k)
+    (init : Vector Word decl.params.length → Timed (Vector Word k) initial)
+    (prefer : Heads k → Timed Bool test) (body : Stream.Step k)
     (fields : List (Formula (Vector Word k))) : Except String StreamFn := do
   if empty : fields.isEmpty then throw "commit requires at least one field"
   else if silent : body.emits = 0 then
@@ -222,10 +228,11 @@ def commit (decl : ArrayFn) (void : decl.returnsWord = false) (initial : Nat)
       · simp only [shape, Plan.eval, Nat.not_lt.mpr room, ↓reduceIte] at covered
         change drainCost base 0 rate test b.data.size b.capacity xs.size ys.size ≤ grant at covered
         simp only [drainCost, Nat.zero_mul, Nat.add_zero, Nat.not_lt.mpr b.fits, ↓reduceIte] at covered
-        let s : State k := ⟨init args, Buffer.empty, 0, 0, 0⟩
-        let out := walk xs ys prefer test body count xs.size ys.size
+        let frame := init args
+        let s : State k := ⟨frame.val, Buffer.empty, 0, 0, 0⟩
+        let out := walk xs ys prefer body count xs.size ys.size
           (Nat.le_refl _) (Nat.le_refl _) rfl s
-        obtain ⟨_, _, _, _, work⟩ := safe xs ys prefer test body count xs.size ys.size
+        obtain ⟨_, _, _, _, work⟩ := safe xs ys prefer body count xs.size ys.size
           (Nat.le_refl _) (Nat.le_refl _) rfl s (by simp [silent, s, Buffer.empty])
         let after := writeFields out.vars b 0 fields (by simpa using room)
         obtain ⟨cap, len, data⟩ := writeFields_spec out.vars b 0 fields (by simpa using room)
@@ -234,8 +241,10 @@ def commit (decl : ArrayFn) (void : decl.returnsWord = false) (initial : Nat)
           simp only [List.take_zero, List.nil_append, Nat.zero_add]
           simpa only [List.length_map] using
             (List.drop_left (l₁ := fields.map (·.read out.vars)) (l₂ := b.data.toList.drop fields.length))
-        exact ⟨⟨.ok (void.symm ▸ Result.done), after, base + out.write, 0,
+        exact ⟨⟨.ok (void.symm ▸ Result.done), after, frame.spent + 2 + stores + out.write, 0,
           by change out.write ≤ 0 + rate * (xs.size + ys.size) + test * probes xs.size ys.size at work
+             have paid := frame.paid
+             unfold base at covered
              omega,
           by rw [cap]; omega, by rw [len]; simp, 0, by simp [Completion.isFull]⟩,
           ⟨by simp [Completion.isFull, room], by simp [Completion.isFull], cap, len, rfl, suffix⟩⟩

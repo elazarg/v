@@ -28,7 +28,7 @@ def observe {b : Buffer} {space budget depth : Nat}
     with the two-stage library on all three paths, for every input. -/
 theorem append_refines {k : Nat} (i : Fin k) (args : Vector Word k) (b : Buffer)
     (space : Nat) :
-    observe ((Borrow.Program.reserve (.push ⟨fun xs => xs[i], 1⟩ (.exit .bare))).run b args space) =
+    observe ((Borrow.Program.reserve (.push (fun xs => .full xs[i] 1) (.exit .bare))).run b args space) =
       appendOne b args[i] space := by
   have full := b.fits
   dsimp only [appendOne, Action.seq, Receipt.seq]
@@ -39,7 +39,7 @@ theorem append_refines {k : Nat} (i : Fin k) (args : Vector Word k) (b : Buffer)
     have free : b.data.size < b.capacity := spare
     subst start
     simp [observe, Borrow.Program.reserve, Borrow.Outcome.full, Borrow.Completion.isFull,
-      Borrow.Tail.push, Borrow.Tail.exit, Borrow.Exit.bare, resolve, Action.branch, finish, cells, free]
+      Borrow.Tail.push, Timed.full, Borrow.Tail.exit, Borrow.Exit.bare, resolve, Action.branch, finish, cells, free]
   · rename_i spare
     have free : ¬ b.data.size < b.capacity := spare
     have cap : max (b.data.size + 1) (2 * b.capacity) = max 1 (2 * b.capacity) := by omega
@@ -48,7 +48,7 @@ theorem append_refines {k : Nat} (i : Fin k) (args : Vector Word k) (b : Buffer)
       rw [cap] at fits
       subst start
       simp [observe, Borrow.Program.reserve, Borrow.Outcome.full, Borrow.Completion.isFull,
-        Borrow.Tail.push, Borrow.Tail.exit, Borrow.Exit.bare, resolve, Action.branch, finish, cells, free, fits,
+        Borrow.Tail.push, Timed.full, Borrow.Tail.exit, Borrow.Exit.bare, resolve, Action.branch, finish, cells, free, fits,
         cap] <;> omega
     · rename_i fits
       rw [cap] at fits
@@ -83,7 +83,7 @@ theorem compile_append : ∃ p, compile appendDecl = .ok p ∧
   refine ⟨_, rfl, ?_⟩
   intro b args space
   refine Eq.trans ?_ (Owned.append_refines ⟨0, by decide⟩ args b space)
-  change Owned.observe (((Program.reserve (.push ⟨fun xs => xs[0], 1⟩ (.exit .bare))).init 0 (fun xs : Vector Word 1 => .full xs 0)).run b args space) = _
+  change Owned.observe (((Program.reserve (.push (fun xs => .full xs[0] 1) (.exit .bare))).init 0 (fun xs : Vector Word 1 => .full xs 0)).run b args space) = _
   simp only [Owned.observe, Program.init, Outcome.full, Timed.full, Nat.zero_add]
   rfl
 

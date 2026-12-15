@@ -6,6 +6,7 @@ import re
 import shutil
 import sys
 import tempfile
+from textwrap import indent
 
 from shortlist import LIBRARY, ROOT, invoke, require
 
@@ -30,9 +31,10 @@ def check(cli, folder):
 
     # The README adapter includes its imports and public surface. Check
     # the shorter excerpt in the reference against that same source.
-    surface, scalar, guarded, comparator, walk, amortized, helper = snippets('docs/Language.md')
-    # The executable sorting-network example exercises this exact helper.
+    surface, scalar, guarded, comparator, visit, walk, amortized, helper = snippets('docs/Language.md')
+    # Keep the excerpts in sync with the executable examples.
     require(comparator in (LIBRARY / 'network.vlib').read_text(), comparator)
+    require(indent(visit, '    ') in (LIBRARY / 'shipping.v').read_text(), visit)
     source.write_text(scalar)
     trace = invoke(cli, 'trace', source)
     require('drop result value=42' in trace and 'total host=0 free=0 work=9' in trace, trace)

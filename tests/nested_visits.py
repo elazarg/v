@@ -127,7 +127,7 @@ def check_rejections(cli, path):
         ('repeat 1 { if index outer = x in data { '
          'repeat 1 { if index outer = x in data { next; } else { break; } } '
          'next; } else { break; } }', "index 'outer' shadows an existing index"),
-        ('repeat 1 { repeat 1 { call helper(data); next; } next; }', 'an indexed operation'),
+        ('repeat 1 { repeat 1 { call helper(data); next; } next; }', "unknown array function 'helper'"),
         ('repeat 1 { repeat 1 { push data x; next; } next; }', 'an indexed operation'),
         ('repeat 1 { repeat 1 { return; } next; }', 'an indexed operation'),
         ('descend cursor in data { repeat 1 { break; } break; }', 'nested repeat requires a bounded visit'),

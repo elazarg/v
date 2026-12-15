@@ -333,8 +333,11 @@ The spare-slot workload checks single-array pool quotes at full and spare capaci
 | Pass expressions to both kinds of call and check a wrapping sum | [Page checksum](../examples/library/checksum.v) |
 | Pad a frame through a published append contract | [Computed width](../examples/library/operands.v) |
 | Sort up to three words with nested checked positions | [Sorting network](../examples/library/network.v), [Short inputs and inversions](../tests/checked_index.py) |
+| Keep a checked position across a helper call and read the updated value | [Shipping full boxes](../examples/library/shipping.v), [Worked budget](Interactions.md#count-a-call-that-runs-and-one-that-is-skipped), [Scopes and readers](../tests/index_call_scope.py) |
 | Compute a drop with a shared store after two checks | [Sample drops](../examples/library/sample-drops.v), [Expanded and factored paths](../tests/join.py) |
 | Compress parent links only after finding a root | [Two bounded passes](../examples/library/links.v), [Cycle and missing-link tests](../tests/bounded.py) |
+| Clear alternating counts with a fixed helper and a stride proof | [Meter counts](../examples/library/stride-edit.v), [Repeat the collection](../tests/stride_edit.py), [Idle and advancing calls](../tests/amortized_calls.py) |
+| Extract the store in both algorithms and compare the work and access order | [Cost comparison](Interactions.md#can-a-helper-perform-the-store), [Extraction tests](../tests/sample_extract.py) |
 | Compare adjacent words in a bitonic prefix | [Peak search](../examples/library/peak.v) |
 | Bracket a sorted key exponentially and refine it by bisection | [Galloping search](../examples/library/gallop.v), [Two visit limits](../tests/gallop.py) |
 | Log packet gaps across a sequence wrap and handle a full pool | [Packet gaps](../examples/library/packet-gaps.v) |

@@ -86,7 +86,34 @@ The caller reserves seven credits for the binding, including one each for argume
 
 **Where savings appear.** The [timed evaluator](../V/WordTime.lean) returns a value with the work spent and a proof that it fits the price. It follows nested pure calls, pool word bindings, assignments, tests, pushes and call arguments, and owning locals and tests. Single-array functions keep the saving through local initialization, nested call arguments, assignments and returns. Indexed edits also track work in offsets, tests and writes. An early return pays only for the path taken, including the return expression.
 
-The caller reserves the whole price before a pool call. A [trace example](Resources.md#composing-array-functions) shows why the next operation can use some refunds immediately and others only appear at settlement. Ordinary array branch tests outside indexed edits, some stream and batch expressions, and mixed word and count conversions can still charge the full bound.
+The caller reserves the whole price before a pool call. A [trace example](Resources.md#composing-array-functions) shows why the next operation can use some refunds immediately and others only appear at settlement. Array conditions, pushes into a reserved slot, stream assignments and emissions, and batch call arguments now use the work of the selected path. Frame initialization and cursor comparisons also track actual work. Cursor commit fields, partition predicates and some mixed word and count conversions can still charge the full bound.
+
+### Count the evaluations
+
+The [timer program](../examples/library/guarded-work.v) starts with `[0, 4]`. Two functions each copy the timers after one tick. A third replaces each original timer with a flag indicating whether it will still be running. Predict the copies `[0, 3]` and the flags `[0, 1]`. The zero case of `remaining` returns early so it saves two steps. Replacing `return 0;` with `return 0 + 0;` makes both paths cost five.
+
+Four cells are live before each copy. The timers use three and the empty destination uses one. A stream plans the writes first. Growing from one slot to two temporarily needs three more cells while the old slot is live. A batch requests two slots at once, before visiting any timer. Each destination is dropped before the next operation.
+
+| Pool cells | Stream | Batch | Evaluations on zero, including the flag test | Padded work | Work with early return |
+| ---: | --- | --- | ---: | ---: | ---: |
+| 5 | Plan, refuse | Refuse | 1 + 0 + 1 | 56 | 52 |
+| 6 | Plan, refuse | Write | 1 + 1 + 1 | 76 | 70 |
+| 7 | Plan, write | Write | 2 + 1 + 1 | 95 | 87 |
+
+```sh
+.lake/build/bin/v explore examples/library/guarded-work.v --cells 5,6,7
+python3 -B tests/guarded_work.py
+```
+
+At seven cells the [trace](../examples/library/guarded-work.out) charges 35, 21 and 20 steps including dispatch. Setup and drops add 11. Both versions still require the same call allowances of 43, 23 and 22. The [test](../tests/guarded_work.py) also checks the first and later visits to a capped batch. Each visit pays for its arguments, even when the full arm ignores them.
+
+**Move the helper into a local initializer.** A stream that plans emissions initializes once on refusal and twice on a successful copy. A guard that returns after inspecting the initialized local pays once and skips both scans. A batch or emitting cursor sets up its frame once, even if its reservation fails. An unguarded committing cursor checks the destination length first. A short prefix costs two steps and skips initialization and traversal.
+
+**Count cursor comparisons.** Merge `[0, 2]` and `[0, 1]`, choosing the left head on ties. The [cursor test](../tests/cursor_work.py) ranks zero as zero and other words as their successor modulo 2³². The three comparisons see `(0, 0)`, `(2, 0)` and `(2, 1)`. Draining the last 2 needs no comparison. Each comparison reserves 13 steps for two argument reads, two five-step ranks and the comparison itself. The three zero arguments save six steps. With 14 steps for setup and emissions the call reserves **53** and spends **47**, excluding dispatch. A refused allocation spends just two. The test also checks a wrapped successor, where a zero result saves nothing.
+
+```sh
+python3 -B tests/cursor_work.py
+```
 
 The [indicator](Indicator.md) uses a guarded helper to decide when to send a command. The [replacement rule](Modularity.md#checking-a-replacement) lets different implementations take different paths under one upper bound.
 
@@ -99,9 +126,9 @@ An ordinary `return;` or `return expr;` succeeds and keeps completed writes. A v
 | Form | Supported composition |
 | --- | --- |
 | Single-array edit | Use element scans such as `for x in reverse a limit count { ... }`, nested checked edits, counted index loops, bounded `repeat` blocks, logarithmic `descend` and `ascend` traversals, or shrinking prefixes. A scan snapshots its visit limit at entry and can stop with an early return. An element loan excludes nested traversal or a second loan of the whole array. Use `partition` for binary search over a true prefix. The checker bounds the search. The library supplies any sortedness or monotonicity invariant. |
-| Single-array call | A fixed-length helper can run between edits. `call f(a, expr) into w;` writes a returned word to an existing slot after evaluating the arguments. `return call f(a, expr);` forwards a word. A growing helper can be forwarded at entry or used with `try call ... else return;` at entry followed by fixed-length work. A chain of read-only guards of the form `if expr { return ...; }` can precede these fallible operations. |
+| Single-array call | A fixed-length helper can run between edits, inside a checked block or during an ordinary bounded visit. `call f(a, expr) into w;` writes a returned word to an existing slot after evaluating the arguments. `return call f(a, expr);` forwards a word. A growing helper can be forwarded at entry or used with `try call ... else return;` at entry followed by fixed-length work. A chain of read-only guards of the form `if expr { return ...; }` can precede these fallible operations. |
 | Single append | `try reserve a else return;` at entry secures one `push a expr;` priced at the word expression cost. A possible refusal must precede writes. The checker admits one such reservation, possibly after read-only early-return guards. The successful continuation can edit the extended array. |
-| Fixed edit with readers | Use locals, assignments, word tests, position checks, bounded visits and returns. Read any declared input. Only the destination can change. It keeps its initialized length and capacity. The call cannot refuse. |
+| Fixed edit with readers | Use locals, assignments, word tests, position checks, bounded visits, fixed calls and returns. Read any declared input. Only the destination can change. It keeps its initialized length and capacity. The call cannot refuse. |
 | Stream | A stream can scan readers to update private words and emit, or use a two-reader cursor with a preference expression and an optional final commit. A one-reader batch may call a void helper per visit or branch on a length limit and run a sequence of void helpers in each arm. At most one final fixed pass on the destination can follow the loop. It takes no word operands. Use `call finish(dst);` for a void pass or `return call finish(dst);` to forward its word. The full branch must preserve length. The batch reserves sufficient storage before editing. |
 
 A single-array edit and its element scans support `if expr { ... } else { ... }`. Nonzero takes the first arm. The second arm defaults to empty. A return skips the remaining statements, including the rest of a scan. A branch inside a scan can update the current element and private words. Outside a scan, arms can also run fixed calls, position checks and loops. Each path may spend its reserved slot once. See the [counter library](../examples/library/counters.vlib).
@@ -115,7 +142,7 @@ A stream has its own planning rules. In a [batch length test](Resources.md#calli
 - Each `if index i = expr in a` checks the initialized length of **that array**. Use `i` only with `a`, even when two lengths are equal or a pool supplies the same handle for both readers. A checked position survives a change to the word that supplied its offset.
 - Use `repeat len(a)` or `repeat bits(len(a))` with any declared array. A nested visit may select another buffer and keep the outer positions. Terminate each visit with `next;` or `break;`. Return from the function outside the visit.
 - Frame setup runs once, before any early return. Several consecutive `repeat` blocks can write to the same destination. Each sees earlier writes. To **change which array is writable**, return the loan to an [owning function](Ownership.md#fixed-loans-with-readers) and borrow again.
-- A fixed edit cannot emit, resize or invoke a second array routine. In the output of `v check`, `scratch 0` means the edit needs no temporary storage cells. The frame for local words is counted separately.
+- A fixed edit can call a fixed single-array helper on the destination. The readers stay with the caller. Neither function can emit or resize. In the output of `v check`, `scratch 0` means the edit needs no temporary storage cells. The frame for local words is counted separately.
 - The public size `n` counts the destination and every reader position. Repeated reader handles count once per occurrence. The [work bound](Resources.md#fixed-edits-with-readers) can be conservative.
 
 ### Checked blocks
@@ -136,7 +163,22 @@ fn compareExchange(mut array data, word left, word right) steps infer {
 }
 ```
 
-Both positions must exist before either load runs. A missing `else` means an empty arm. Word conditions take the first arm on a nonzero result. Either arm can set words, use the addresses in scope or nest more checks. Assignments and array writes survive the join. Each new address expires when its successful arm ends. A standalone checked block cannot call another function, resize the array, return or start a loop.
+Both positions must exist before either load runs. A missing `else` means an empty arm. Word conditions take the first arm on a nonzero result. Either arm can set words, use the addresses in scope or nest more checks. Assignments and array writes survive the join. Each new address expires when its successful arm ends. The block itself cannot resize the array, return from the caller or start a loop.
+
+### Keeping a checked position across a call
+
+A standalone `if index` and an ordinary `repeat` can call a fixed helper on the mutable destination. The helper must be an earlier single-array function. The checker requires it to finish with the same length and capacity, without refusal. This keeps every existing position valid. Values at those positions can change.
+
+```v
+if index shelf = bin in stock {
+  call takeBoxes(stock, bin) into original;
+  load stock[shelf] into remaining;
+}
+```
+
+In [shipping](../examples/library/shipping.v), `bin` is a word and `shelf` is a checked position. The helper receives the word and checks its own position. Passing `shelf` as a word or writing the result into it is an error. A word result requires `into` and an existing word slot. A void call omits `into`. Arguments use the caller's values before the result write. An early return from the helper resumes the caller at the next statement.
+
+This rule also works in nested bounded visits, and in fixed edits with readers. A caller that reserved a slot can still push after the call. An element loan inside `for x in a` still excludes borrowing the whole array. Counted index loops, prefix edits and tree walks exclude ordinary array calls. Visits using `amortize` also check the helper’s cost and result slot. See the [worked comparison](Interactions.md#can-a-helper-perform-the-store).
 
 ### Bounded visits
 
@@ -188,6 +230,10 @@ repeat len(samples) prove { amortize pos by 3; } {
 Every continuing visit here advances by three and stays within the initialized prefix. Other paths may reach `next;` without changing `pos`, as in the [packed readings example](../examples/library/packed-reads.v). V pays for those paths on every visit. A `break;` can change the cursor freely. The proof has no runtime cost. The guards are ordinary charged instructions.
 
 Use one positive literal stride and a parameter, local or state field. The current proof recognizes the overflow guard and last-slot probe shown above, followed on the successful path by a single addition of that stride. The guard prevents word wraparound even for arrays longer than the word range. Annotated loops must be outside other visits and contain no nested repeats. Omitting the clause keeps the ordinary per-visit bound. See [how V checks and prices the proof](Resources.md#amortized-visits).
+
+A fixed helper in an amortized visit must have a step bound independent of array length. It can still spend less on a particular path. For example, the [meter loop](../examples/library/stride-edit.v) uses `call clearAt(meters, pos + 1) into count;` before advancing `pos`. The helper can change its own copy of the argument. Binding the result to `pos` would overwrite the caller’s cursor, so V allows that only if every remaining path breaks. Reading the cursor as an argument is always permitted.
+
+A direct call uses the published bound. A helper promising `n + 5` fails the constant bound check even if its current body costs only five. Publish a verified constant bound or use ordinary `repeat`. The [worked example](Interactions.md#extract-a-helper-from-an-amortized-loop) compares both prices.
 
 ## Owners and loans
 

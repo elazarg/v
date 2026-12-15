@@ -24,5 +24,12 @@ jobs:
           sha256sum .lake/build/bin/v
       - name: Check proofs, examples, documentation and provider substitutions
         run: lake test
+      - name: Audit axioms in the library and CLI
+        run: lake env lean tests/Audit.lean
+      - name: Check standalone Lean studies
+        run: |
+          for study in experimental/{continuations,traversal,llvm}/*.lean; do
+            lake env lean "$study"
+          done
       - name: Replay the archived library trials
         run: bash tests/replay.sh

@@ -394,6 +394,51 @@ private theorem Plan.appendWith_withoutTrace (plan : Plan p) (env : List Entry) 
 def Plan.append (plan : Plan p) (env : List Entry) (op : Op) : Except String (Plan p) :=
   (plan.appendWith true env op).mapError (· default)
 
+-- No delivery or continuations follow either of these transfers.
+private inductive Direct : Op → Prop where
+  | bindOwner : Direct (.bindOwner dest fn source args)
+  | drop : Direct (.drop name)
+
+private theorem Plan.append_direct_of_quote (plan : Plan p) (env : List Entry)
+    {op : Op} (direct : Direct op)
+    {t : Transfer plan.state.store}
+    (q : quote env plan.state.store op plan.functions
+      (p.cells - plan.state.store.cells) plan.state.preflightCall = .ok t)
+    (draw : t.draw ≤ plan.state.host) (steps : t.need ≤ plan.state.free)
+    (cells : t.after.cells + t.scratch ≤ p.cells) (slots : t.after.slots ≤ p.slots)
+    (frames : t.frames ≤ p.frames) (full : t.full = false) :
+    ∃ next, plan.append env op = .ok next ∧
+      next.state.store = t.after ∧ next.state.free + t.need = plan.state.free + t.give ∧
+      next.state.peakFrames = max plan.state.peakFrames t.frames ∧
+      (next.execute ()).extra = (plan.execute ()).extra + (t.settle ()).extra ∧
+      (next.execute ()).spent = (plan.execute ()).spent + (t.settle ()).spent := by
+  have admitted : ∃ a, plan.state.admit t = .ok a ∧ a.val.store = t.after ∧
+      a.val.peakFrames = max plan.state.peakFrames t.frames := by
+    have need : t.credit.need ≤ plan.state.free := steps
+    unfold State.admit State.requireSteps State.requireFrames requireLimit
+    simp only [draw, need, cells, slots, frames, ↓reduceDIte]
+    exact ⟨_, rfl, rfl, rfl⟩
+  obtain ⟨a, ha, store, peak⟩ := admitted
+  have committed : ∃ b, plan.commit true t (some op) = .ok b ∧
+      b.state = a.val ∧
+      (b.execute ()).extra = (plan.execute ()).extra + (t.settle ()).extra ∧
+      (b.execute ()).spent = (plan.execute ()).spent + (t.settle ()).spent := by
+    unfold commit
+    rw [ha]
+    exact ⟨_, rfl, rfl, rfl, rfl⟩
+  obtain ⟨b, hb, state, settled⟩ := committed
+  refine ⟨b, ?_, state ▸ store, ?_, ?_, settled⟩
+  · have advance : plan.advance true env op = .ok (b, false) := by
+      unfold Plan.advance
+      simp only [q, Bind.bind, Except.bind, hb, full]
+      cases direct <;> rfl
+    unfold append appendWith
+    cases direct <;> change (plan.finish true env _).mapError _ = _ <;>
+      rw [Plan.finish.eq_def, advance] <;> rfl
+  · rw [state]
+    exact a.property.2.2.2.1
+  · rw [state, peak]
+
 /-- A binding has no delivery or continuations. Once its transfer fits, all
     admission checks pass and the installed store becomes the next state. -/
 theorem Plan.append_bind_of_quote (plan : Plan p) (env : List Entry)
@@ -408,34 +453,42 @@ theorem Plan.append_bind_of_quote (plan : Plan p) (env : List Entry)
       next.state.store = t.after ∧ next.state.free + t.need = plan.state.free + t.give ∧
       next.state.peakFrames = max plan.state.peakFrames t.frames ∧
       (next.execute ()).extra = (plan.execute ()).extra + (t.settle ()).extra ∧
-      (next.execute ()).spent = (plan.execute ()).spent + (t.settle ()).spent := by
-  have admitted : ∃ a, plan.state.admit t = .ok a ∧ a.val.store = t.after ∧
-      a.val.peakFrames = max plan.state.peakFrames t.frames := by
-    have need : t.credit.need ≤ plan.state.free := steps
-    unfold State.admit State.requireSteps State.requireFrames requireLimit
-    simp only [draw, need, cells, slots, frames, ↓reduceDIte]
-    exact ⟨_, rfl, rfl, rfl⟩
-  obtain ⟨a, ha, store, peak⟩ := admitted
-  have committed : ∃ b, plan.commit true t (some (.bindOwner dest fn source args)) = .ok b ∧
-      b.state = a.val ∧
-      (b.execute ()).extra = (plan.execute ()).extra + (t.settle ()).extra ∧
-      (b.execute ()).spent = (plan.execute ()).spent + (t.settle ()).spent := by
-    unfold commit
-    rw [ha]
-    exact ⟨_, rfl, rfl, rfl, rfl⟩
-  obtain ⟨b, hb, state, settled⟩ := committed
-  refine ⟨b, ?_, state ▸ store, ?_, ?_, settled⟩
-  · have advance : plan.advance true env (.bindOwner dest fn source args) = .ok (b, false) := by
-      unfold Plan.advance
-      simp only [q, Bind.bind, Except.bind, hb, full]
-      rfl
-    unfold append appendWith
-    change (plan.finish true env (.bindOwner dest fn source args)).mapError _ = _
-    rw [Plan.finish.eq_def, advance]
-    rfl
-  · rw [state]
-    exact a.property.2.2.2.1
-  · rw [state, peak]
+      (next.execute ()).spent = (plan.execute ()).spent + (t.settle ()).spent :=
+  plan.append_direct_of_quote env .bindOwner q draw steps cells slots frames full
+
+/-- Dropping a freshly installed array costs exactly one liquid credit
+    and one step of actual work, regardless of its payload or capacity. -/
+theorem Plan.drop_buffer_head (plan : Plan p) (env : List Entry)
+    {name : String} {buf : Buffer} {tail : List Binding}
+    (head : plan.state.store.live = (name, .buffer buf) :: tail)
+    (steps : 1 ≤ plan.state.free) :
+    ∃ next, plan.append env (.drop name) = .ok next ∧ next.state.store.live = tail ∧
+      next.state.free + 1 = plan.state.free ∧
+      (next.execute ()).spent = (plan.execute ()).spent + 1 := by
+  obtain ⟨t, take, asset, rest⟩ := Store.take_head head
+  have q : ∃ x, quote env plan.state.store (.drop name) plan.functions
+      (p.cells - plan.state.store.cells) plan.state.preflightCall = .ok x ∧
+      x.after = t.rest ∧ x.need = 1 ∧ x.give = 0 ∧ (x.settle ()).spent = 1 ∧
+      x.draw = 0 ∧ x.scratch = 0 ∧ x.frames = 0 ∧ x.full = false := by
+    obtain ⟨value, _, _, _⟩ := t
+    change value = _ at asset
+    subst value
+    simp only [quote, take, Bind.bind, Except.bind]
+    exact ⟨_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  obtain ⟨x, quoted, after, need, give, spent, draw, scratch, frames, full⟩ := q
+  have cells : t.rest.cells ≤ p.cells := by
+    have cap := Nat.le_trans plan.state.cellCapacity.1 plan.state.cellCapacity.2
+    rw [Store.cells, t.total_eq] at cap
+    exact Nat.le_trans (Nat.le_add_left _ _) cap
+  have slots : t.rest.slots ≤ p.slots := by
+    have cap := Nat.le_trans plan.state.slotCapacity.1 plan.state.slotCapacity.2
+    rw [Store.slots, t.total_eq] at cap
+    exact Nat.le_trans (Nat.le_add_left _ _) cap
+  obtain ⟨next, ok, store, free, _, _, work⟩ := plan.append_direct_of_quote env .drop quoted
+    (by simp [draw]) (by rwa [need]) (by simpa [after, scratch]) (by rwa [after])
+    (by simp [frames]) full
+  exact ⟨next, ok, by rw [store, after, rest], by simpa [need, give] using free,
+    by rw [work, spent]⟩
 
 /-- Every source operation is admitted, in order, including the operations
     between allocation and disposal. Each intermediate plan has a valid State. -/

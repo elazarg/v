@@ -55,6 +55,7 @@ private theorem go_paid (body : Walk dir k) (i : Fin n) (s : State k n) (work le
   | succ left ih =>
     have paid := (body.run i s).property
     rw [go, Nat.mul_succ]
+    dsimp only
     split
     · simp only; omega
     · apply Nat.le_trans (ih ..)

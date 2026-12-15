@@ -144,10 +144,11 @@ theorem Refines.reserve {p q : Tail k true r} (h : p.Refines q) :
         Nat.add_le_add_left (Nat.add_le_add_left x.work _) _, x.peak⟩
     · exact ⟨rfl, rfl, rfl, Nat.le_refl _, Nat.le_refl _⟩
 
-theorem Refines.push {p q : Tail k false r} (h : p.Refines q) (value : Formula (Vector Word k)) :
+theorem Refines.push {p q : Tail k false r} (h : p.Refines q)
+    (value : Vector Word k → Timed Word cost) :
     (push value p).Refines (push value q) := by
   refine ⟨h.depth, fun b args slot => ?_⟩
-  have x := h.run ⟨b.data.push (value.read args), b.capacity,
+  have x := h.run ⟨b.data.push (value args).val, b.capacity,
     by rw [Array.size_push]; exact slot rfl⟩ args (by simp)
   exact ⟨x.result, x.after, Nat.add_le_add_left x.work _, x.peak⟩
 
@@ -371,7 +372,7 @@ theorem linked_refines :
         let out := opt.run b args space
         out.work + (if out.full then 1 else 3) = (src.run b args space).work := by
   let ret : Tail 1 false true := .exit (.immediate fun xs => xs[0])
-  let child := wrap (.reserve (.push ⟨fun xs => xs[0], 1⟩ ret))
+  let child := wrap (.reserve (.push (fun xs => .full xs[0] 1) ret))
   let input : Frame 1 1 := (prepareCall (caller true) append [.var "x"]).toOption.get (by decide)
   let read : Vector Word 1 → Timed (Vector Word 1) 1 := input.timed
   let opt := child.forwardTimed 2 (fun xs => (read xs).add 1) 0

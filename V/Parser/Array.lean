@@ -26,6 +26,12 @@ private def parseCallDestination (tokens : List Token) : Except String (Option S
     return (some dest, rest)
   | _ => return (none, tokens)
 
+private def parseCallStmt (make : String → String → List Expr → Option String → α)
+    (tokens : List Token) : Except String (α × List Token) := do
+  let (fn, array, args, rest) ← parseArrayCall tokens
+  let (dest, rest) ← parseCallDestination rest
+  return (make fn array args dest, ← expect (.symbol ';') rest)
+
 private def parseEmit (tokens : List Token) (condition : Option (String × Nat)) :
     Except String (ArrayStmt × List Token) := do
   let (array, rest) ← parseName tokens "an array parameter name"
@@ -88,6 +94,7 @@ private def parseWordAssignment (tokens : List Token) :
 private def parseIndexStmt (tokens : List Token) (description := "an indexed loop statement or '}'") :
     Except String (IndexStmt × List Token) := do
   match tokens with
+  | ⟨.word "call", _⟩ :: rest => parseCallStmt IndexStmt.call rest
   | ⟨.word "load", _⟩ :: rest =>
     let (array, index, rest) ← parseIndexedArray rest
     let rest ← expect (.word "into") rest
@@ -108,12 +115,12 @@ private def parseIndexStmt (tokens : List Token) (description := "an indexed loo
 
 private partial def parseIndexBody (tokens : List Token) (reversed : List IndexStmt)
     (finalCall := false) : Except String (List IndexStmt × List Token) := do
-  match tokens with
-  | ⟨.symbol '}', _⟩ :: _ => return (reversed.reverse, tokens)
-  | ⟨.word "call", _⟩ :: _ =>
-    if finalCall then return (reversed.reverse, tokens)
-    expected "an indexed statement or '}'" tokens
-  | _ =>
+  match finalCall, tokens with
+  | _, ⟨.symbol '}', _⟩ :: _ => return (reversed.reverse, tokens)
+  -- Only a slice argument marks the final call in a shrinking prefix loop.
+  | true, ⟨.word "call", _⟩ :: _ :: ⟨.symbol '(', _⟩ :: _ :: ⟨.symbol '[', _⟩ :: _ =>
+    return (reversed.reverse, tokens)
+  | _, _ =>
     let (stmt, rest) ← parseIndexStmt tokens
     parseIndexBody rest (stmt :: reversed) finalCall
 
@@ -363,10 +370,7 @@ mutual
     | ⟨.word "set", _⟩ :: rest =>
       let (name, value, rest) ← parseWordAssignment rest
       return (.set name value, rest)
-    | ⟨.word "call", _⟩ :: rest =>
-      let (fn, array, args, rest) ← parseArrayCall rest
-      let (dest, rest) ← parseCallDestination rest
-      return (.call fn array args dest, ← expect (.symbol ';') rest)
+    | ⟨.word "call", _⟩ :: rest => parseCallStmt ArrayStmt.call rest
     | ⟨.word "emit", _⟩ :: rest => parseEmit rest none
     | ⟨.word "commit", _⟩ :: rest =>
       let (array, rest) ← parseName rest "an array parameter name"

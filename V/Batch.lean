@@ -60,8 +60,10 @@ private theorem batchCeiling (base : Nat) (room : Bool) (visit : Cost)
 /-- Reserve the entire possible growth before the first write. A fixed
     helper needs no spare slots. A growing helper gets one per visit. -/
 def make (decl : ArrayFn)
-    (p : Tail k room false) (initial dispatch cost : Nat)
-    (prepare : Vector Word decl.params.length → Word → Vector Word k) :
+    (p : Tail k room false) (initial : Nat)
+    (init : Vector Word decl.params.length → Timed (Vector Word m) initial)
+    (dispatch cost : Nat)
+    (prepare : Vector Word decl.params.length → Vector Word m → Word → Timed (Vector Word k) cost) :
     Except String StreamFn := do
   let visit := Cost.add (.lit (1 + dispatch + cost)) p.bound
   let batch := Stream.Plan.batch (initial + 2) room visit
@@ -71,10 +73,10 @@ def make (decl : ArrayFn)
       rw [source_bill, Stream.growth]
       let xs := source inputs
       let work := Stream.visits visit room b.data.size xs.size
-      refine Stream.preallocateChecked b space (room.toNat * xs.size) (initial + 2) work grant
-        ?_ (fun dst len free => ?_)
+      refine Stream.preallocateFrame b space (room.toNat * xs.size) (init args) work grant
+        ?_ (fun frame dst len free => ?_)
       · simpa [batch, Stream.Plan.eval, Stream.copyCharge, work, xs, source] using covered
-      · let kernel := Kernel.ordinary p (prepare args) dispatch cost
+      · let kernel := Kernel.ordinary p dispatch cost (prepare args frame)
         let out := kernel.scan dst xs free
         exact ⟨.done, out.after, out.work, out.peak, out.capacity, out.length,
           by unfold work; rw [← len]; exact out.paid⟩
@@ -97,36 +99,38 @@ def chooseFixed (below full : Tail k false false) : Tail (k + 1) false false whe
 
 /-- A visit policy is independent of the traversal. It receives room for
     at most one extra word, and only below its stable limit. -/
-structure Policy (n : Nat) where
+structure Policy (n m : Nat) where
   index : Fin n
   price : Cost
   depth : Nat
-  run : (args : Vector Word n) → (b : Buffer) → Word →
+  run : (args : Vector Word n) → Vector Word m → (b : Buffer) → Word →
     let added := allowance true (some (args.get index).val) b.data.size 1
     b.data.size + added ≤ b.capacity →
       Stream.Filled b added (price.eval b.data.size) depth false
 
-def Policy.kernel (p : Policy n) (args : Vector Word n) : Kernel where
+def Policy.kernel (p : Policy n m) (args : Vector Word n) (frame : Vector Word m) : Kernel where
   room := true
   limit := some (args.get p.index).val
   visit := p.price
   depth := p.depth
-  run := p.run args
+  run := p.run args frame
 
 def Policy.branches (index : Fin n) (below : Tail k true false) (full : Tail k false false)
-    (prepare : Vector Word n → Word → Vector Word k) : Policy n where
+    (prepare : Vector Word m → Word → Vector Word k) : Policy n m where
   index
   price := Cost.add (.lit 2) (below.bound.common full.bound).bound
   depth := max below.depth full.depth
-  run args b x space := by
-    let step := (Kernel.capped (args.get index).val below full (prepare args) 0 0).run b x space
+  run args frame b x space := by
+    let step := (Kernel.capped (args.get index).val below full 0 0
+      (fun w => .full (prepare frame w) 0)).run b x space
     exact ⟨.done, step.after, step.work, ⟨step.peak.val, by simpa [Kernel.capped] using step.peak.isLt⟩,
       step.capacity, step.length, step.paid⟩
 
 /-- Both local branches and separately compiled visits use the same
     preallocation, growth proof, and traversal price. -/
 def makeCapped (decl : ArrayFn)
-    (policy : Policy decl.params.length) (initial : Nat) : Except String StreamFn := do
+    (policy : Policy decl.params.length m) (initial : Nat)
+    (init : Vector Word decl.params.length → Timed (Vector Word m) initial) : Except String StreamFn := do
   let index := policy.index
   let base := initial + 2
   let visit := policy.price
@@ -145,10 +149,10 @@ def makeCapped (decl : ArrayFn)
       let added := min xs.size (limit - b.data.size)
       let work := Stream.cappedVisits visit b.data.size xs.size limit
       rw [source_bill, Nat.one_mul, Stream.growth]
-      refine Stream.preallocateChecked b space added base work grant ?_ (fun dst len free => ?_)
+      refine Stream.preallocateFrame b space added (init args) work grant ?_ (fun frame dst len free => ?_)
       · simpa only [plan, Stream.Plan.eval, key, Stream.cappedCost, Stream.copyCharge,
           added, work, limit, xs, source] using covered
-      · let kernel := policy.kernel args
+      · let kernel := policy.kernel args frame
         unfold added at free ⊢
         unfold work
         rw [← len] at free ⊢
