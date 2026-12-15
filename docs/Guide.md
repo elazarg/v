@@ -500,6 +500,7 @@ Declare array functions in a library or inside the pool before its operations. A
 | `for i in 0 .. len(a) / 2 { ... }` | Visit indices below half the length. Omit the divisor to visit all indices. Pay 3 once, then the body cost plus 2 per visit. [Address rules](Resources.md#walking-an-array-by-index) |
 | `load a[i] into x;` or `store a[i] x;` | Inside an indexed loop, pay one per address expression node and one for access. A store also pays for its word expression. |
 | `swap a[2*i] a[2*i+1];` | Exchange two initialized words in an indexed loop. Pay for both addresses plus four steps. |
+| `repeat len(a) prove { amortize pos by 2; } { ... }` | [Charge for cursor progress](Resources.md#amortized-visits) in a loop without nested visits. |
 | `repeat len(a) { ... }` | Choose positions with checked word probes. Stop with `break;` or spend another available visit with `next;`. A literal or `bits(len(a))` can also bound visits. Nest another `repeat` to scan with the outer checked addresses in scope. [Charges and exhaustion](Resources.md#bounded-visits) |
 | `descend i in a { ... }` | Start at the root if present. Pay 2 plus at most `bits(n)` visits. Each path ends in `break;` or `next child;`. |
 | `if index child = 2*i + 1 { ... } else { ... }` | Inside a descent, pay for the address, one test and the chosen arm. Only the first arm can use the new index. |
@@ -617,7 +618,7 @@ wordref     ::= name ("." name)?
 child       ::= "call" name "(" name ("," wordexpr)* ")"
 emit        ::= "emit" name wordexpr ";"
 arraystmt   ::= "try" "reserve" name "else" "return" ";"
-              | "repeat" visitlimit visitblock
+              | "repeat" visitlimit visitproof? visitblock
               | "partition" name "in" name "while" wordexpr "into" wordref ";"
               | "if" wordprobe editblock ("else" editblock)?
               | "try" child ("into" wordref)? "else" "return" ";"
@@ -632,6 +633,7 @@ arraystmt   ::= "try" "reserve" name "else" "return" ";"
 visitlimit  ::= natural | "len" "(" name ")" | "bits" "(" "len" "(" name ")" ")"
 wordprobe   ::= "index" name "=" wordexpr "in" name
 editblock   ::= "{" (slotstmt | "if" (wordexpr | wordprobe) editblock ("else" editblock)?)* "}"
+visitproof  ::= "prove" "{" "amortize" wordref "by" natural ";" "}"
 visitblock  ::= "{" (slotstmt | "repeat" visitlimit visitblock
                   | "if" (wordexpr | wordprobe) visitblock ("else" visitblock)?)*
                 ("break" ";" | "next" ";")? "}"

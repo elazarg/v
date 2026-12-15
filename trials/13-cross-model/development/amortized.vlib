@@ -1,0 +1,130 @@
+export opA, opB;
+
+// Inclusive final address distinguishes malformed ranges from ranges
+// ending exactly one past the largest word.
+fn chunk(word start, word count, word boundary, word limit) returns word steps infer {
+  let room = select(boundary, boundary - start % boundary, count);
+  return select(start + count - 1 < start, count, min(count, min(room, limit)));
+}
+
+fn opA(mut array a, word x, word y) returns word steps infer {
+  let limit = select(y - 1 < 2147483647, y, 2147483647);
+  let readAt = 0;
+  let end = 0;
+  let start = 0;
+  let size = 0;
+  let left = 0;
+  let piece = 0;
+  let gap = 0;
+  let pos = 0;
+
+  // Count one piece per continuing visit. The checked slot and
+  // overflow guard show that end advances by two without wrapping.
+  // No writes occur until every output piece is known to fit.
+  repeat len(a) prove { amortize end by 2; } {
+    if left {} else {
+      if index lengthPos = readAt + 1 in a {
+        load a[lengthPos] into size;
+      } else { break; }
+      set left = size % 2147483648;
+      if left == 0 { break; }
+      if index address = readAt in a { load a[address] into start; }
+      set readAt = readAt + 2;
+    }
+    if index slot = end + 1 in a {
+      if end > 4294967293 { set end = 4294967295; break; }
+      set end = end + 2;
+    } else { set end = 4294967295; break; }
+    set piece = chunk(start, left, x, limit);
+    set left = left - piece;
+    set start = start + piece;
+    next;
+  }
+  if end == 4294967295 { return end; }
+  if left { return 4294967295; }
+  set gap = end - readAt;
+  if gap == 0 { return end / 2; }
+
+  // Move the live prefix right by its expansion, back to front.
+  repeat len(a) {
+    set readAt = readAt - 1;
+    if index src = readAt in a {
+      if index dst = readAt + gap in a {
+        load a[src] into size;
+        store a[dst] size;
+      }
+    }
+    if readAt == 0 { break; }
+    next;
+  }
+  // Every unread descriptor still needs at least one output slot.
+  // Growing forward from zero can never overtake the shifted input.
+  set readAt = gap;
+  repeat len(a) {
+    if left {} else {
+      if index address = readAt in a { load a[address] into start; }
+      if index lengthPos = readAt + 1 in a { load a[lengthPos] into size; }
+      set left = size % 2147483648;
+      set readAt = readAt + 2;
+    }
+    set piece = chunk(start, left, x, limit);
+    set left = left - piece;
+    if index out = pos in a { store a[out] start; }
+    if index flag = pos + 1 in a {
+      store a[flag] select(left, piece, piece + size / 2147483648 * 2147483648);
+    }
+    set start = start + piece;
+    set pos = pos + 2;
+    if pos == end { break; }
+    next;
+  }
+  if index marker = end + 1 in a {
+    if index address = end in a { store a[address] 0; }
+    store a[marker] 0;
+  }
+  return end / 2;
+}
+
+fn opB(mut array a, word x, word y) returns word steps infer {
+  let limit = select(y - 1 < 2147483647, y, 2147483647);
+  let readAt = 0;
+  let end = 0;
+  let start = 0;
+  let size = 0;
+  let left = 0;
+  let address = 0;
+  let count = 0;
+  let last = 0;
+  let pos = 0;
+
+  repeat len(a) {
+    if index lengthPos = readAt + 1 in a { load a[lengthPos] into size; } else { break; }
+    set left = size % 2147483648;
+    if left == 0 { break; }
+    if index src = readAt in a { load a[src] into start; }
+    set readAt = readAt + 2;
+    set last = start + left - 1;
+    // count includes the flag. Checking both inequalities before the
+    // addition rules out overflow and joining across a packet end.
+    if (count != 0) * (count <= limit) * (left <= limit - count) *
+       (address + count == start) * (address < start) *
+       (last >= start) * (address / x == last / x) {
+      set count = count + size;
+    } else {
+      set address = start;
+      set count = size;
+      set end = end + 2;
+    }
+    if index dst = end - 2 in a { store a[dst] address; }
+    if index final = end - 1 in a { store a[final] count; }
+    next;
+  }
+  set pos = end;
+  repeat len(a) {
+    if pos == readAt { break; }
+    if index old = pos in a { store a[old] 0; }
+    set pos = pos + 1;
+    next;
+  }
+  return end / 2;
+}

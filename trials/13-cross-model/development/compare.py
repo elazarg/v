@@ -17,11 +17,18 @@ def compare(cli, tmp):
     load = '      set readAt = readAt + 2;'
     require(source.count(load + '\n      next;') == 2, 'expected two loading phases')
     fused = source.replace(load + '\n      next;', load)
-    for code, reserved, spent in [(source, 1185, 529), (fused, 1505, 519)]:
+    annotated = (HERE / 'amortized.vlib').read_text()
+    proof = ' prove { amortize end by 2; }'
+    require(annotated.count(proof) == 1, 'expected one cursor proof')
+    guarded = annotated.replace(proof, '')
+    for code, fits, reserved, spent in [
+        (source, True, 1185, 529), (fused, False, 1505, 519),
+        (guarded, False, 1505, 517), (annotated, True, 1244, 517),
+    ]:
         provider.write_text(code)
         status = invoke(cli, 'check', provider, '--against', HERE.parent / 'control.vlib',
-                        'opA', 'opB', accept=code == source)
-        if code == fused:
+                        'opA', 'opB', accept=fits)
+        if not fits:
             require('cannot prove 181*n + 57 ≤ 160*n + 128' in status, status)
         lines = invoke(cli, 'trace', sample).splitlines()
         a, _ = trace_event(lines, 'call opA(')
