@@ -10,7 +10,7 @@
 
 An author publishes a checked array library. Another author can call it in a finite pool, handle refusal, retry and cleanup, then replace the provider while keeping the published resource proof. The experiment succeeds when they can predict what happens across those boundaries and explain a rejection without inspecting the compiler. Syntax and costs can change as we learn.
 
-**0.1 preview scope.** Start with the [retry walkthrough](../examples/README.md), then try [checked input edits](Language.md#fixed-edits-with-readers) and [replacement checks](Modularity.md#checking-a-replacement). These exercises fit the library language today. The [guided histogram exercise](../trials/11-histogram/REPORT.md) is evidence for writing a new library with a short brief. We have no human usability result yet.
+**0.1 preview scope.** Start with the [retry walkthrough](../examples/README.md), then try [checked input edits](Language.md#fixed-edits-with-readers) and [replacement checks](Modularity.md#checking-a-replacement). These exercises fit the library language today. Two authors wrote new libraries, one with a [syntax brief](../trials/11-histogram/REPORT.md) and one using the [public docs and CLI alone](../trials/12-changes/REPORT.md). We have no human usability result yet.
 
 | Commitment | What counts as evidence | Status |
 | --- | --- | --- |
@@ -84,7 +84,8 @@ Before promoting a general rule, test it in at least two unrelated programs and 
 | 34. Nest bounded traversals | Complete within one fixed-length array | [Selection sort](#milestone-34-results) keeps an outer address live across a suffix scan. Length-dependent prices compose. |
 | 35. Check a static word provider | Complete for arity and work | [One scan](#milestone-35-results) accepts two layouts and two comparators under one resource ceiling. Layout and behavioral contracts remain experimental. |
 | 36. Address independent buffers | Complete for fixed edits with one writable destination per loan | [Multi-buffer libraries](#milestone-36-results) use typed positions, nested visits, reader loans and reusable work and frame bounds. |
-| 37. Try a library from the docs alone | Next | Give an independent author the reference and CLI without a syntax brief. Measure first-attempt checking and data correctness, then ask for an interchangeable provider. Capture diagnostics before editing anything. |
+| 37. Try a library from the docs alone | Complete for fixed edits | [Change detection](../trials/12-changes/REPORT.md) passed on the first attempt with two interchangeable implementations. Both matched 150 data cases. The control exposed 80 wrong results. |
+| 38. Extract a calculation with an early exit | Next | Use the same guarded word helper in an array edit, a pool and an owning function. Charge only the evaluated path, preserve a common upper bound across replacement and check that a caller cannot rely on an unpublished refund. |
 
 Advance by demonstrated capability. If an experiment exposes a more basic obstruction, record the failing case and change the next milestone explicitly. Replays of known tasks remain development evidence.
 

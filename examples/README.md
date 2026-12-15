@@ -102,6 +102,7 @@ With 54 credits V rejects the schedule before execution. The heartbeat at `call 
 
 ## Where to go next
 
+- [Swap two change detectors](../trials/12-changes/REPORT.md) under one client. Watch their writes run in opposite orders, compare refunds and try a provider that meets the budget while getting the data wrong.
 - [Update a journal index](library/journal-index.vlib) with the word returned by a successful append. [Compare five and six cells](../docs/Ownership.md#using-a-word-only-on-success) to see how refusal differs from returning zero.
 - [Capture a batch of samples](library/sample-capture.v) and [compare the returned checksum with a refusal](../docs/Ownership.md#returning-a-word-from-a-stream).
 - [Keep a reservation across calls](library/booking.v) and prove how much room survives cancellation.
