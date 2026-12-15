@@ -1,0 +1,32 @@
+use "roster.vlib";
+export enroll;
+
+own fn enroll(array, array, word id) returns (array, array)
+prove {
+  progress with 0 free_cells;
+  grant <= 100*capacity + 200, frames <= 3;
+} {
+  first { call contract inquire(id); }
+  match first {
+    Present {
+      second { call contract inquire(id); }
+      match second {
+        Present {}
+        Open { second { call contract acceptSlot(id); } }
+        Full {}
+      }
+    }
+    Open {
+      second { call contract inquire(id); }
+      match second {
+        Present { first { call contract acceptSlot(id); } }
+        Open {
+          first { call contract acceptSlot(id); }
+          second { call contract acceptSlot(id); }
+        }
+        Full { first { call contract releaseSlot(); } }
+      }
+    }
+    Full {}
+  }
+}
