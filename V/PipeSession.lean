@@ -71,6 +71,7 @@ def Meter.settle (m : Meter) (t : Transfer) (sibling : Nat := 0) : Except String
     An invalid byte or failed transport still has a cancellation path. -/
 inductive Phase where
   | reading
+  | returned (tag : String)
   | prepare (more : Bool)
   | writing (pending : Pending)
   | resuming
@@ -104,19 +105,24 @@ inductive Reply where
 
 private def nextPhase (final : Bool) : Phase := if final then .closed else .reading
 
-private def install (l : Limits) (s : Session) (m : Meter) (final : Bool) (t : Transfer) :
+/-- Commit the returned owner and its receipt before interpreting the reply.
+    A finished resume consumes the old suspension, even on protocol errors. -/
+private def install (s : Session) (m : Meter) (final : Bool) (t : Transfer) :
     Except String Session := do
   let m ← m.settle t
   let (tag, state) ← t.exit
-  if tag == "More" then return {s with state, final, phase := .prepare true, meter := m}
-  unless valid l.width state do throw "pipe handler changed buffer shape"
+  let phase := if tag == "More" then Phase.prepare true else .returned tag
+  return {s with state, final, phase, meter := m}
+
+def validate (l : Limits) (s : Session) (tag : String) : Except String Session := do
+  unless valid l.width s.state do throw "pipe handler changed buffer shape"
   match tag with
   | "Read" =>
-    if final then throw "Read after EOF"
-    return {s with state, final := false, phase := .reading, meter := m}
-  | "Reject" => return {s with state, final, phase := nextPhase final, meter := {m with rejected := m.rejected + 1}}
-  | "End" => return {s with state, final, phase := .closed, meter := m}
-  | "Write" => return {s with state, final, phase := .prepare false, meter := m}
+    if s.final then throw "Read after EOF"
+    return {s with phase := .reading}
+  | "Reject" => return {s with phase := nextPhase s.final, meter.rejected := s.meter.rejected + 1}
+  | "End" => return {s with phase := .closed}
+  | "Write" => return {s with phase := .prepare false}
   | _ => throw s!"unknown pipe exit '{tag}'"
 
 def prepare (l : Limits) (s : Session) (more : Bool) : Except String Session := do
@@ -129,14 +135,13 @@ def prepare (l : Limits) (s : Session) (more : Bool) : Except String Session := 
 def resume (p : Plan) (l : Limits) (s : Session) : Except String Session := do
   let some c := p.handler.continuation | throw "missing pipe continuation"
   let t ← c.resume.call l s.state #v[] p.cells
-  install l s {s.meter with resumed := s.meter.resumed + 1} s.final t
+  install s {s.meter with resumed := s.meter.resumed + 1} s.final t
 
-def cancel (p : Plan) (l : Limits) (s : Session) : Except String Meter := do
+def cancel (p : Plan) (l : Limits) (s : Session) : Except String Session := do
   let some c := p.handler.continuation | throw "missing pipe cancellation"
   let t ← c.cancel.call l s.state #v[] p.cells
   let m ← s.meter.settle t
-  unless valid l.width t.result && m.held == 0 do throw "cancellation failed to restore pipe buffers"
-  return {m with cancelled := m.cancelled + 1}
+  return {s with state := t.result, phase := .closed, meter := {m with cancelled := m.cancelled + 1}}
 
 /-- A successful retry leaves the entire pending request in place, including
     the confirmed cursor, even when the destination changes. -/
@@ -161,9 +166,10 @@ def advance (plan : Plan) (l : Limits) (s : Session) (reply : Reply) :
   let m := {s.meter with attempts := s.meter.attempts + 1}
   let receive := fun (event : Fin 257) (m : Meter) => do
     let t ← plan.handler.input.call l s.state (argument event) plan.cells
-    return (← install l s m (event.val == 256) t, ByteArray.empty)
+    return (← install s m (event.val == 256) t, ByteArray.empty)
   match s.phase, reply with
-  | .closed, _ | .resuming, _ | .prepare _, _ | .stopped _, _ => throw "pipe is not polling"
+  | .closed, _ | .returned _, _ | .resuming, _ | .prepare _, _ | .stopped _, _ =>
+    throw "pipe is not polling"
   | _, .wait =>
     return ({s with meter := {m with waits := m.waits + 1}}, ByteArray.empty)
   | .writing p, .failure =>

@@ -8,7 +8,7 @@ from subprocess import run
 from tempfile import TemporaryDirectory
 
 from library_cases import cli_path
-from pipe import counters, invoke_pipe, save_replay, verify
+from pipe import counters, invoke_pipe, meter_fields, save_replay, verify
 from shortlist import ROOT, require
 
 
@@ -118,9 +118,25 @@ def check_admission(cli, folder):
         result = invoke_pipe(cli, service=SERVICE, name='numbered', extra=extra)
         require(result.returncode != 0 and b'must take' in result.stderr, result)
 
-    # A malformed More still owns the suspended byte during validation.
     source = SERVICE.read_text()
     path = folder / 'bad.vlib'
+    # Both callbacks consume the saved byte. A bad returned owner must
+    # retain the receipt and cannot trigger a second cleanup.
+    for callback in ('resumeLine', 'cancelLine'):
+        start = source.index('own fn ' + callback)
+        resume = callback == 'resumeLine'
+        body = source.index('  reorder', start)
+        insert = source.index('  wrap Action.Write;' if resume else '\n}', body)
+        path.write_text(source[:source.index('prove', start)] + '{\n' + source[body:insert]
+                        + '\n  first { trim 1; match { ok {} short {} } }\n' + source[insert:])
+        result = invoke_pipe(cli, b'A', width=12, service=path, name='numbered', meter=True,
+                             extra=(*RESUME, *CANCEL, '--attempts', '2' if resume else '1'))
+        require(result.returncode != 0 and result.stdout == (b'1: ' if resume else b''), result)
+        require((b'changed buffer shape' if resume else b'failed to restore') in result.stderr, result)
+        meter_fields(result, read=1, written=3 if resume else 0, attempts=2 if resume else 1,
+                     resumed=int(resume), cancelled=int(not resume), held=0, peak_held=1)
+
+    # A malformed More still owns the suspended byte during validation.
     for n in [0, 13]:
         path.write_text(source.replace('recordPrefix(line, size);', f'recordPrefix(line, {n});'))
         result = invoke_pipe(cli, b'A', width=12, service=path, name='numbered',

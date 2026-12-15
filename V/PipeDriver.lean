@@ -93,7 +93,7 @@ private def respond (input : IO.FS.Stream) (script : Option IO.FS.Handle)
 
 private def authorize (opt : Options) (s : Session) : Except String Unit := do
   if let .stopped _ := s.phase then throw "transport error, recovery policy stopped the session"
-  if let .prepare _ := s.phase then return
+  unless s.phase matches .reading | .writing _ do return
   if let some bound := opt.attempts then
     if s.meter.attempts ≥ bound then throw s!"pipe exhausted {bound} transport attempts"
   if let .writing p := s.phase then
@@ -139,40 +139,51 @@ private def counts (m : Meter) : String :=
   s!"primary={m.written - m.alternate} alternate={m.alternate} " ++
   s!"recoveries={m.recoveries} redirected={m.redirected}"
 
-/-- The suspended payload stays with the driver until the last write has
-    succeeded. Failures in validation or transport take the cancellation path. -/
+/-- Only cancel a still-live suspension. A completed cleanup has its own
+    receipt even if it returns malformed buffers. -/
+private def abort (plan : Plan) (l : Limits) (opt : Options) (s : Session) (err : IO.Error) :
+    IO α := do
+  let report := fun (m : Meter) => do
+    if opt.meter then IO.eprintln (counts m)
+  if s.phase.suspended then
+    match cancel plan l s with
+    | .error msg =>
+      report s.meter
+      throw (IO.userError s!"{err}\npipe cancellation: {msg}")
+    | .ok done =>
+      report done.meter
+      unless valid l.width done.state && done.meter.held == 0 do
+        throw (IO.userError s!"{err}\npipe cancellation: cancellation failed to restore pipe buffers")
+  else report s.meter
+  throw err
+
+/-- A poll commits its write only after flush. Dispatch commits before
+    protocol validation. Neither validation nor resume spends a poll. -/
 private def drive (plan : Plan) (l : Limits) (opt : Options)
     (script alternate : Option IO.FS.Handle) : IO Meter := do
   let t : Transport := ⟨← IO.getStdin, ← IO.getStdout, alternate, opt.primaryLimit, script⟩
   let mut s := plan.startSession
   repeat
-    match s.phase with
-    | .closed => break
-    | .resuming => s ← checked "pipe resume" (resume plan l s)
-    | _ =>
-      let current := s
-      let permit := authorize opt current
-      try
-        checked "pipe" permit
-        if let .prepare more := current.phase then
-          s ← checked "pipe write" (prepare l current more)
-        else
-          s ← poll plan l t current
-      catch err =>
-        -- An attempted transport operation costs a poll even on failure.
-        -- Refusing a quota or validating a buffer has not polled the host.
-        let failed := match permit, current.phase with
-          | .ok (), .reading | .ok (), .writing _ =>
-            {current with meter := {current.meter with attempts := current.meter.attempts + 1}}
-          | _, _ => current
-        let m ← if current.phase.suspended then
-            checked s!"{err}\npipe cancellation" (cancel plan l failed)
-          else pure failed.meter
-        if opt.meter then IO.eprintln (counts m)
-        throw err
-  if let some file := script then
-    unless (← file.getLine).isEmpty do throw (IO.userError "replay event after pipe closed")
-  return s.meter
+    let current := s
+    if let .closed := current.phase then
+      if let some file := script then
+        unless (← file.getLine).isEmpty do
+          return ← abort plan l opt current (IO.userError "replay event after pipe closed")
+      return current.meter
+    let permit := authorize opt current
+    try
+      checked "pipe" permit
+      match current.phase with
+      | .returned tag => s ← checked s!"pipe after attempt {current.meter.attempts}" (validate l current tag)
+      | .resuming => s ← checked "pipe resume" (resume plan l current)
+      | .prepare more => s ← checked "pipe write" (prepare l current more)
+      | _ => s ← poll plan l t current
+    catch err =>
+      let failed := match permit, current.phase with
+        | .ok (), .reading | .ok (), .writing _ =>
+          {current with meter.attempts := current.meter.attempts + 1}
+        | _, _ => current
+      return ← abort plan l opt failed err
 
 def run (path name : String) (args : List String) : IO Unit := do
   let opt ← checked "pipe" (options args)

@@ -164,6 +164,8 @@ printf 'alpha\nbeta\n' |
 - `--attempts N` also bounds retries. A policy returning the same depleted sink repeatedly can otherwise continue indefinitely. Recovery itself consumes a V dispatch. A failed transport attempt consumes one attempt and transfers no bytes.
 - An OS write or flush exception can leave the delivered length unknown. The driver terminates and cancels suspended work instead of replaying uncertain bytes. The meter counts confirmed writes. There is no atomic delivery guarantee across destinations.
 
+With `--meter`, a protocol error after a dispatch reports the consumed input and the completed call, even if the returned buffers have the wrong shape. Once a resume returns ordinary buffers it has consumed the suspension. A failed buffer check cannot cancel that same suspension again. A malformed `More` still carries a live owner, so the driver cancels it and includes the cleanup receipt.
+
 ## Replay protocol
 
 Supply one event per line with `--replay FILE`. Replay replaces stdin and still writes accepted bytes to stdout.

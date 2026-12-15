@@ -80,14 +80,20 @@ def verify(result, expected):
     require(result.stdout == expected, (result.stdout, expected))
 
 
-def counters(result, *, read, written, rejected, waits):
-    lines = result.stderr.splitlines()
+def meter_fields(result, **checks):
+    lines = [line for line in result.stderr.splitlines() if b'needed=' in line]
     require(len(lines) == 1, result.stderr)
     fields = {name.decode(): int(value) for name, value in re.findall(rb'(\w+)=(\d+)', lines[0])}
-    for name, expected in dict(read=read, written=written, rejected=rejected, waits=waits).items():
+    for name, expected in checks.items():
         require(fields.get(name) == expected, (name, expected, lines[0]))
     require(fields.get('spent', 0) > 0, lines[0])
-    require(fields['needed'] == fields['spent'] + fields['returned'], fields)
+    require(fields['needed'] == fields['spent'] + fields['returned'] + fields['held'], fields)
+    return fields
+
+
+def counters(result, *, read, written, rejected, waits):
+    require(len(result.stderr.splitlines()) == 1, result.stderr)
+    fields = meter_fields(result, read=read, written=written, rejected=rejected, waits=waits, held=0)
     require(fields['attempts'] >= read + waits + 1, fields)
     return fields['spent']
 
@@ -212,6 +218,18 @@ def check_budget(cli, path):
 
 def check_protocol(cli, directory):
     service = directory / 'protocol.vlib'
+    # A consumed byte and a completed dispatch survive rejection of the
+    # returned buffers. EOF is also a dispatch, but consumes no byte.
+    for wire, body, message, spent in [
+            (b'a', 'first { trim 1; match { ok {} short {} } } wrap Action.End;',
+             b'changed buffer shape', 7),
+            (b'', 'wrap Action.Read;', b'Read after EOF', 2)]:
+        service.write_text('exits Action { Read(array, array); End(array, array); }\n'
+                           'own fn bad(array, array, word event) returns Action { ' + body + ' }')
+        result = invoke_pipe(cli, wire, service=service, name='bad', meter=True)
+        require(result.returncode != 0 and not result.stdout and message in result.stderr, result)
+        meter_fields(result, read=len(wire), attempts=1, spent=spent, held=0, written=0)
+
     for old, new, message in [
             ('exits Action', 'linear Action', b'public exits'),
             ('store state[slot] 1', 'store state[slot] 9', b'output length'),
