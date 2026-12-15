@@ -345,21 +345,31 @@ private def compileScans (f : ArrayFn) :
     return (.each (f.inputs.idxOf array) step later, exit)
   | _ => .error "a stream accepts input loops and emits followed by an optional return"
 
-/-- Keep each arm's dispatch cost, argument expressions and storage
-    effect. The extra immutable slot carries the input item for this visit. -/
-private def batchArm (fs : Table) (scope : ArrayFn) (item : String) (body : List ArrayStmt) :
-    Except String (Routine (scope.params.length + 1) false) := do
-  let [.call name array args none] := body
-    | throw "each length branch must contain one void helper call"
-  checkArray scope array
-  let g ← target fs name
-  let (cost, pass) ← arguments (loopWord scope item) g args
-  let read := fun vars : Vector Word (scope.params.length + 1) =>
-    pass ⟨vars.back, vars.pop⟩
-  if h : g.decl.returnsWord = false then
-    let callee : Routine g.decl.params.length false := h ▸ g.impl
-    return callee.forward cost read fs.dispatch
-  throw s!"length branch helper '{name}' must return no word"
+/-- The batch reserves before any edits. A fixed call preserves the slot
+    needed by its suffix. A growing call consumes that permission and its
+    fixed suffix is priced at up to one extra element by `Program.bind`.
+    Preparing the whole bind rules out refusal even after earlier edits. -/
+private def batchArm (fs : Table) (scope : ArrayFn) (item : String) :
+    List ArrayStmt → Except String ((room : Bool) × Tail (scope.params.length + 1) room false)
+  | [] => return ⟨false, .finish⟩
+  | .call name array args none :: rest => do
+    checkArray scope array
+    let g ← target fs name
+    let (cost, pass) ← arguments (loopWord scope item) g args
+    -- The extra immutable slot carries this visit's input item.
+    let read := fun vars : Vector Word (scope.params.length + 1) =>
+      pass ⟨vars.back, vars.pop⟩
+    if h : g.decl.returnsWord = false then
+      let callee : Routine g.decl.params.length false := h ▸ g.impl
+      match callee, ← batchArm fs scope item rest with
+      | .fixed p, ⟨room, tail⟩ =>
+        return ⟨room, .call p .discard cost read tail fs.dispatch⟩
+      | .growing p, ⟨false, tail⟩ =>
+        return ⟨true, (p.bind .discard cost read tail fs.dispatch).prepared⟩
+      | .growing _, ⟨true, _⟩ =>
+        throw "a length branch can call at most one growing helper"
+    throw s!"length branch helper '{name}' must return no word"
+  | _ => .error "a batch length branch accepts only void helper calls"
 
 /-- Publish the budget once, after the entire successful path is known.
     The entry guards are compiled outside this combination. -/
@@ -418,16 +428,16 @@ private def compileStreamCore (fs : Table) (entry : StreamEntry) (f : ArrayFn) :
     unless entry.params.contains limit do throw s!"expected a word parameter for the growth limit, found '{limit}'"
     let index ← wordIndex f limit
     let below ← batchArm fs scope item left
-    let .fixed full ← batchArm fs scope item right
+    let ⟨false, full⟩ ← batchArm fs scope item right
       | throw "the full branch must preserve length and cannot reserve"
     let prepare := fun args =>
       let frame := init.frame.run args
       fun word => frame.push word
     withBatchFinish fs f rest fun budget =>
       match below with
-      | .growing p => Batch.makeCapped { f with budget }
-          (.branches index p.prepared full prepare) init.frame.cost
-      | .fixed p =>
+      | ⟨true, p⟩ => Batch.makeCapped { f with budget }
+          (.branches index p full prepare) init.frame.cost
+      | ⟨false, p⟩ =>
         Batch.make { f with budget } (Batch.chooseFixed p full) init.frame.cost 0 0
           (fun args x => (prepare args x).push (args.get index))
   | .each item src [.call name dst args none] false none :: rest

@@ -372,7 +372,7 @@ The [leaderboard](../examples/library/scores.v) defines a void function with one
 
 ### Calling different helpers below and at a limit
 
-A stream with one read-only input can use a length test as its entire loop body. The test names the mutable destination and an outer word parameter `k`. Each branch contains exactly one void call on that destination. The calls can take different word expressions over the current item and the frame. The full branch must preserve length and cannot reserve. [Selection library](../examples/library/selection.vlib) · [Telemetry library](../examples/library/telemetry.vlib)
+A stream with one read-only input can use a length test as its entire loop body. The test names the mutable destination and an outer word parameter `k`. Each branch contains zero or more void calls on that destination. Below the limit at most one call may grow the array. Fixed edits before and after it run in order, and a later scan pays for the possible extra element. The calls can take different word expressions over the current item and the frame. The full branch must preserve length and cannot reserve. [Selection library](../examples/library/selection.vlib) · [Telemetry library](../examples/library/telemetry.vlib)
 
 ```text
 for item in src {
@@ -381,7 +381,9 @@ for item in src {
 }
 ```
 
-If the below-limit helper can grow, V reserves room for at most `a = min(m, max(0, k-d))` new words before any helper runs. In the example, the public summary reports `append at_most min(len(src), max(0, k - len(dst)))`. Capacity becomes `max(c, d+a)`. If growth is needed, it takes `d+a` free cells while the original allocation is still live and costs `d` copy steps. Refusal leaves the destination intact and runs no helpers. A destination already at or above the limit needs no additional capacity, and each remaining input still invokes the full helper. When both helpers preserve length, the loop always uses the original capacity and its append bound is zero. [Capped traversal](../V/BatchKernel.lean) · [Bounded traversal tests](../Workloads/Bounded.lean)
+If the below-limit arm can grow, V reserves room for at most `a = min(m, max(0, k-d))` new words before any helper runs. In the example, the public summary reports `append at_most min(len(src), max(0, k - len(dst)))`. Capacity becomes `max(c, d+a)`. If growth is needed, it takes `d+a` free cells while the original allocation is still live and costs `d` copy steps. Refusal leaves the destination intact and runs no helpers. A destination already at or above the limit needs no additional capacity, and each remaining input still executes the full arm. When both arms preserve length, the loop always uses the original capacity and its append bound is zero. [Capped traversal](../V/BatchKernel.lean) · [Bounded traversal tests](../Workloads/Bounded.lean)
+
+[The sequence tests](../tests/batch_arms.py) edit the destination before an append and double the result afterward. Batch preallocation ensures that refusal skips all three calls. A named visit can also be called directly, where editing before a failed reservation could expose a partial change. Named visits retain their single-call rule.
 
 ### A final pass after a batch
 
