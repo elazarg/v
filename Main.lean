@@ -306,6 +306,7 @@ private def usage := String.intercalate "\n" [
   "  v pipe FILE.vlib NAME --width N (--quote | --steps N --frames N)",
   "      [--replay FILE] [--attempts N] [--output-limit N] [--meter]",
   "      [--cells N] [--resume NAME --cancel NAME]   Handle a suspended More exit",
+  "      [--recover NAME --alternate NEW_FILE [--primary-limit N]]",
   "  v play FILE [--meter]            Run a terminal session",
   "  v run FILE NAME N REGISTER FUEL [FRAMES]   Run a register function",
   "  v quote FILE NAME MODE LENGTH CAPACITY [INPUT_LENGTH ...] [--words WORD ...]",
