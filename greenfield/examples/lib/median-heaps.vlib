@@ -1,0 +1,69 @@
+export rootOr, raiseLeaf, replaceRoot, writeMedian;
+
+// The lower partition is a max-heap, the upper a min-heap.
+fn ahead(word x, word y, word largest) returns word steps infer {
+  return select(largest, x > y, x < y);
+}
+
+fn rootOr(mut array heap, word fallback) returns word steps infer {
+  if index root = 0 in heap { load heap[root] into fallback; }
+  return fallback;
+}
+
+fn raiseLeaf(mut array heap, word largest) steps infer {
+  let child = 0;
+  let parent = 0;
+  ascend i in heap {
+    if index p = (i - 1) / 2 {
+      load heap[i] into child;
+      load heap[p] into parent;
+      if ahead(child, parent, largest) {
+        swap heap[i] heap[p];
+        next p;
+      } else { break; }
+    } else { break; }
+  }
+}
+
+fn replaceRoot(mut array heap, word x, word largest) steps infer {
+  let a = 0;
+  let b = 0;
+  if index root = 0 in heap { store heap[root] x; }
+  descend i in heap {
+    if index l = 2 * i + 1 {
+      load heap[l] into a;
+      if index r = 2 * i + 2 {
+        load heap[r] into b;
+        if ahead(b, a, largest) {
+          if ahead(b, x, largest) { swap heap[i] heap[r]; next r; }
+          else { break; }
+        } else {
+          if ahead(a, x, largest) { swap heap[i] heap[l]; next l; }
+          else { break; }
+        }
+      } else {
+        if ahead(a, x, largest) { swap heap[i] heap[l]; next l; }
+        else { break; }
+      }
+    } else { break; }
+  }
+}
+
+// Publish both middle order statistics to keep half-integers exact.
+fn writeMedian(mut array report, array low, array high) steps infer {
+  let x = 0;
+  let y = 0;
+  if index lo = 0 in low {
+    load low[lo] into x;
+    set y = x;
+    if len(low) == len(high) {
+      if index hi = 0 in high { load high[hi] into y; }
+    }
+    if index first = 0 in report {
+      if index second = 1 in report {
+        store report[first] x;
+        store report[second] y;
+      }
+    }
+  }
+}

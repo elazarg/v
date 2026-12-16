@@ -1,0 +1,211 @@
+import V2.Diagnostic
+import V2.Scalar
+import V2.Stream
+import V2.Loan
+
+/-!
+# Source libraries
+
+Every file is elaborated in its own import scope. Private helper bodies are
+already resolved before export filtering. A shared dependency is checked once
+and keeps its defining path when re-exported.
+-/
+namespace V2.Modules
+
+open System (FilePath)
+
+structure Library where
+  words : List Scalar.Helper := []
+  loans : List Loan.Func := []
+  streams : List Stream.Func := []
+
+def Library.names (lib : Library) : List String :=
+  lib.words.map (·.name) ++ lib.loans.map (·.name) ++ lib.streams.map (·.name)
+
+def Library.select (lib : Library) (keys : List String) : Library :=
+  ⟨lib.words.filter (keys.contains ·.name), lib.loans.filter (keys.contains ·.name),
+    lib.streams.filter (keys.contains ·.name)⟩
+
+def describe (lib : Library) : String :=
+  let ws := lib.words.map fun f => s!"word {f.name} steps={f.cost} result<={f.upper}{f.exactText}"
+  let ls := lib.loans.map fun f => s!"loan {f.name} steps={f.formula}"
+  let ss := lib.streams.map fun f =>
+    s!"stream {f.name} pass_steps={f.formula} width={f.widthFormula}"
+  String.intercalate "\n" (ws ++ ls ++ ss)
+
+def price (lib : Library) (name : String) (n : Nat) : Except String String := do
+  if let some f := lib.words.find? (·.name == name) then
+    return s!"word {name} steps={f.cost} result<={f.upper}{f.exactText}"
+  if let some f := lib.loans.find? (·.name == name) then
+    return s!"loan {name} n={n} steps={f.cost n}"
+  if let some f := lib.streams.find? (·.name == name) then
+    return s!"stream {name} n={n} pass_steps={f.cost n} width={f.width n}"
+  throw s!"unknown function '{name}'"
+
+private def maxNames := 256
+
+def exports : Scalar.Parse.Parser (Option (List String)) := do
+  unless ← Scalar.Parse.accept "export" do return none
+  let mut keys := []
+  for _ in [:maxNames] do
+    let key ← Scalar.Parse.name
+    if keys.contains key then throw s!"duplicate export '{key}'"
+    keys := key :: keys
+    if ← Scalar.Parse.accept ";" then return some keys
+    Scalar.Parse.expect ","
+  throw s!"more than {maxNames} exports"
+
+private def publicNames (lib : Library) (keys : Option (List String)) : Except String Library := do
+  let some visible := keys | return lib
+  let all := lib.names
+  for key in visible do
+    unless all.contains key do throw s!"unknown export '{key}'"
+  return lib.select visible
+
+private def declaration (site : Site) (lib : Library) (head : String) (tail : List String) :
+    Except String (Library × List String) := do
+  let key :: _ := tail | throw "missing function name"
+  let locate := (site.nested 1).report
+  let names := lib.names
+  if names.contains key then throw s!"duplicate function '{key}'"
+  if names.length ≥ maxNames then throw s!"more than {maxNames} visible functions"
+  if head == "stream" then
+    let (f, rest) ← (Stream.parseFunc lib.words).run tail locate
+    return ({ lib with streams := lib.streams ++ [f] }, rest)
+  if let _ :: "(" :: "mut" :: _ := tail then
+    let (f, rest) ← (Loan.Elab.function lib.words lib.loans).run tail locate
+    return ({ lib with loans := lib.loans ++ [f] }, rest)
+  let (f, rest) ← (Scalar.Parse.helper lib.words).run tail locate
+  return ({ lib with words := lib.words ++ [f] }, rest)
+
+/-- Elaborate after resolving `use` directives. Stop before a procedure or pool. -/
+def parse (lib : Library) (tokens : List String) (site : Site := {}) : Except String (Library × List String) := do
+  let (visible, rest) ← exports.run tokens
+  let mut scope := lib
+  let mut input := rest
+  let mut errors := #[]
+  for _ in [:maxNames+1] do
+    match input with
+    | [] | "pool" :: _ | "proc" :: _ =>
+      unless errors.isEmpty do throw (String.intercalate "\n" errors.toList)
+      return (← publicNames scope visible, input)
+    | kw :: ts =>
+      unless kw == "fn" || kw == "stream" do
+        throw (site.report input s!"expected declaration, found '{kw}'")
+      match declaration site scope kw ts with
+      | .ok (after,tail) => scope := after; input := tail
+      | .error e =>
+        errors := errors.push (site.report input e)
+        input := nextDeclaration input
+        if errors.size == 8 && !input.isEmpty then
+          throw (String.intercalate "\n" errors.toList ++ "\nstopped after 8 errors")
+  throw "too many declarations"
+
+private def maxFiles := 64
+private def maxBytes := 65536
+
+private def imports : Scalar.Parse.Parser (List FilePath) := do
+  let mut uses := []
+  for _ in [:maxFiles+1] do
+    unless ← Scalar.Parse.accept "use" do return uses.reverse
+    let t ← Scalar.Parse.pop
+    unless t.startsWith "\"" && t.endsWith "\"" && t.utf8ByteSize > 2 do
+      throw "expected a nonempty quoted import path"
+    let path : FilePath := ⟨((t.drop 1).dropEnd 1).toString⟩
+    if path.isAbsolute || path.toString.contains '\x00' then throw "invalid relative import path"
+    Scalar.Parse.expect ";"
+    uses := path :: uses
+  throw s!"more than {maxFiles} imports"
+
+structure Linked where
+  lib : Library := {}
+  origins : List (String × FilePath) := []
+
+def merge (dst src : Linked) : Except String Linked := do
+  let mut added := []
+  let mut origins := dst.origins
+  for (key, path) in src.origins do
+    if let some old := origins.lookup key then
+      if old != path then throw s!"ambiguous import '{key}'"
+    else
+      origins := (key, path) :: origins
+      added := key :: added
+  if origins.length > maxNames then throw s!"more than {maxNames} visible functions"
+  let extra := src.lib.select added
+  return ⟨⟨dst.lib.words ++ extra.words, dst.lib.loans ++ extra.loans,
+           dst.lib.streams ++ extra.streams⟩, origins⟩
+
+/-- In dependency order, each canonical source occurs exactly once. -/
+structure SourceFile where
+  path : FilePath
+  imports : List FilePath
+  tokens : List String
+  site : Site := {}
+
+private abbrev Cache := List SourceFile
+private abbrev Loader := StateT Cache (ExceptT String IO)
+
+private def requireOk {α : Type} (result : Except String α) : Loader α :=
+  match result with
+  | .ok x => pure x
+  | .error msg => throw msg
+
+private def fileLabel (path : FilePath) := path.fileName.getD "source"
+
+private def canonical (path : FilePath) : IO (Except String FilePath) := do
+  try
+    return .ok (← IO.FS.realPath path)
+  catch _ =>
+    return .error s!"cannot resolve '{fileLabel path}'"
+
+/-- Both the size check and the read itself are bounded. A file changing size
+during a read is rejected rather than silently parsing an incomplete prefix. -/
+def readText (path : FilePath) : IO (Except String String) := do
+  let label := fileLabel path
+  try
+    let stat ← path.metadata
+    if stat.type != .file then return .error s!"expected a regular file '{label}'"
+    if stat.byteSize.toNat > maxBytes then return .error s!"'{label}' exceeds {maxBytes} bytes"
+    let bytes ← IO.FS.withFile path .read fun h => h.read (maxBytes+1).toUSize
+    if bytes.size != stat.byteSize.toNat then return .error s!"incomplete read of '{label}'"
+    let some src := String.fromUTF8? bytes | return .error s!"invalid UTF-8 in '{label}'"
+    if src.contains '\x00' then return .error s!"NUL in '{label}'"
+    return .ok src
+  catch _ =>
+    return .error s!"cannot read '{label}'"
+
+private def load : Nat → List FilePath → FilePath → Option String → Loader FilePath
+  | 0, _, _, _ => throw "import nesting exceeds 32 files"
+  | fuel+1, active, path, supplied => do
+    let key ← requireOk (← canonical path)
+    if active.contains key then throw s!"import cycle at '{fileLabel key}'"
+    let cache ← get
+    if cache.any (·.path == key) then return key
+    if cache.length + active.length ≥ maxFiles then throw s!"more than {maxFiles} source files"
+    let src ← match supplied with
+      | some src => pure src
+      | none => requireOk (← readText key)
+    let check := fun {α : Type} (res : Except String α) =>
+      requireOk (res.mapError fun msg => s!"{fileLabel key}: {msg}")
+    let site ← requireOk (Site.ofText (fileLabel key) src)
+    let (paths, outer) ← check (imports.run (← check (Scalar.lex src)))
+    -- An opening pool may put its imports directly inside the braces.
+    let (inner,tokens) ← match outer with
+      | "pool" :: _ => do
+        let (hdr,body) := outer.span (· != "{")
+        let _ :: body := body | throw "expected a pool body"
+        let (localPaths,rest) ← check (imports.run body)
+        pure (localPaths, hdr ++ ("{" :: rest))
+      | _ => pure ([],outer)
+    let mut deps := []
+    for file in paths ++ inner do
+      deps := (← load fuel (key :: active) (key.parent.getD "." / file) none) :: deps
+    modify fun done => ⟨key,deps.reverse,tokens,site⟩ :: done
+    return key
+
+def graph (path : FilePath) (supplied : Option String := none) :
+    IO (Except String (List SourceFile)) := do
+  let result ← ((load 32 [] path supplied).run []).run
+  return result.map (fun (_,files) => files.reverse)
+
+end V2.Modules

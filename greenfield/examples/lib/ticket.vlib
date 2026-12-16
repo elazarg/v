@@ -1,0 +1,22 @@
+// Clients can transfer the right to fill four slots. Only this module can
+// see the pending reservation behind that right.
+export Ticket, order, redeem, release;
+linear Ticket = pending;
+
+proc order(array log) returns ((Ticket | array) log) {
+  issue log 4;
+  match log {
+    left  { seal log as Ticket; left log array; }
+    right { right log Ticket; }
+  }
+}
+
+proc redeem(Ticket log, word sample) returns (array log) {
+  open log;
+  fill log sample;
+}
+
+proc release(Ticket log) returns (array log) {
+  open log;
+  cancel log;
+}

@@ -1,0 +1,6 @@
+// Negative control. The provider pays its bills but always refuses.
+export appendSamples;
+
+proc appendSamples(array log, word count, word sample) returns ((array | array) log) {
+  right log array;
+}

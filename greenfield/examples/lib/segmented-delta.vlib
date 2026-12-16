@@ -1,0 +1,61 @@
+export Encoder, start, advance, finish;
+linear Encoder = ((array, (saved, saved)) | array)
+  resume advance cancel finish;
+
+fn encodeOne(mut array data, word i, word previous, word reset)
+    returns word steps infer {
+  let x = 0;
+  if index pos = i in data {
+    load data[pos] into x;
+    store data[pos] x - select(reset, 0, previous);
+  }
+  return x;
+}
+
+proc start(array data) returns (Encoder job) {
+  word position = 0;
+  word previous = 0;
+  pack position previous as cursor;
+  pack data cursor as job;
+  left job array;
+  seal job as Encoder;
+}
+
+// The left arm holds a resumable cursor. The right arm is already complete.
+proc advance(Encoder job, word reset) {
+  open job;
+  match job {
+    left {
+      unpack job as job cursor;
+      unpack cursor as position previous;
+      if position < len(job) {
+        call encodeOne(job, position, previous, reset) into previous;
+        set position = position + 1;
+      }
+      if position < len(job) {
+        pack position previous as cursor;
+        pack job cursor as job;
+        left job array;
+      } else {
+        drop previous;
+        drop position;
+        right job (array, (saved, saved));
+      }
+    }
+    right { right job (array, (saved, saved)); }
+  }
+  seal job as Encoder;
+}
+
+proc finish(Encoder job) returns (array job) {
+  open job;
+  match job {
+    left {
+      unpack job as job cursor;
+      unpack cursor as position previous;
+      drop previous;
+      drop position;
+    }
+    right {}
+  }
+}

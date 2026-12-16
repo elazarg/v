@@ -1,0 +1,16 @@
+name = "greenfield"
+version = "0.1.0"
+defaultTargets = ["V2", "v2"]
+testDriver = "v2Tests"
+
+[[lean_lib]]
+name = "V2"
+
+[[lean_exe]]
+name = "v2"
+root = "Main"
+
+[[lean_exe]]
+name = "v2Tests"
+root = "Tests"
+needs = ["v2"]

@@ -1,0 +1,15 @@
+use "buffered.vlib";
+export submitSamples;
+
+// Left commits the complete run and retires its scratch entry.
+// Right retries one sample and keeps scratch for later reconciliation.
+proc submitSamples(array log, array scratch, word sample) {
+  call appendSamples(log, 4, sample);
+  match log {
+    left { trim scratch; }
+    right {
+      call appendSamples(log, 1, sample);
+      match log { left {} right {} }
+    }
+  }
+}

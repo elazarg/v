@@ -1,0 +1,9 @@
+export record;
+
+proc record(array dst, saved misses, word sample) {
+  issue dst 1;
+  match dst {
+    left  { fill dst sample; }
+    right { set misses = misses + 1; }
+  }
+}

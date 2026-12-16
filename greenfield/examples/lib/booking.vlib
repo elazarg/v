@@ -1,0 +1,17 @@
+export Booking, orderSlots, releaseSlots;
+linear Booking = pending;
+
+proc orderSlots(array log, word count) returns ((Booking | array) log) {
+  issue log count upto 8;
+  match log {
+    left  { seal log as Booking; left log array; }
+    right { right log Booking; }
+  }
+}
+
+// Read the width before consuming the right to write the reserved suffix.
+proc releaseSlots(Booking ticket, saved width) returns (array ticket, saved width) {
+  open ticket;
+  set width = ticket.width;
+  cancel ticket;
+}

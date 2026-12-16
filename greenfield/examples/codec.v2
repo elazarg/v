@@ -1,0 +1,45 @@
+// Adjacent differences are calculated in the ring of 32-bit words.
+// The caller supplies the sample that immediately preceded the buffer.
+fn encode(mut array buf, word previous) steps at_most 9*n + 1 {
+  for sample in buf {
+    set sample = sample - previous;
+    set previous = previous + sample;
+  }
+}
+
+fn decode(mut array buf, word previous) steps infer {
+  for delta in buf {
+    set delta = previous + delta;
+    set previous = delta;
+  }
+}
+
+// Apply the zero-baseline transform twice to capture changes in the differences.
+fn encodeTwice(mut array buf) steps infer {
+  call encode(buf, 0);
+  call encode(buf, 0);
+}
+
+fn decodeTwice(mut array buf) steps infer {
+  call decode(buf, 0);
+  call decode(buf, 0);
+}
+
+pool {
+  array deltas;
+  push deltas 4294967295;
+  push deltas 2;
+  push deltas 2;
+  push deltas 0;
+  call encode(deltas, 5);
+  drop deltas; // [4294967290, 3, 0, 4294967294]
+
+  array samples;
+  push samples 4294967295;
+  push samples 2;
+  push samples 2;
+  push samples 0;
+  call encodeTwice(samples);
+  call decodeTwice(samples);
+  drop samples; // [4294967295, 2, 2, 0]
+}

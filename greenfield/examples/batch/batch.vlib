@@ -1,0 +1,30 @@
+use "ticket.vlib";
+export Batch, Ticket, bundle, abandon, publish;
+
+// The two amounts survive transfer. Ticket's representation remains private.
+linear Batch = (Ticket, Ticket)
+  measure records = first.room
+  measure offsets = second.room;
+
+proc bundle(Ticket data, Ticket index) returns (Batch job)
+    ensures job.records >= data.room
+    ensures job.offsets >= index.room {
+  pack data index as job;
+  seal job as Batch;
+}
+
+proc abandon(Batch job) returns (array data, array offsets)
+    ensures data.spare >= job.records
+    ensures offsets.spare >= job.offsets {
+  open job;
+  unpack job as data offsets;
+  call release(data);
+  call release(offsets);
+}
+
+proc publish(Batch job, word record, word position) returns (array data, array offsets) {
+  open job;
+  unpack job as data offsets;
+  call stamp(data, record);
+  call stamp(offsets, position);
+}

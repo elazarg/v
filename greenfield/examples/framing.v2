@@ -1,0 +1,29 @@
+// Double zero in a payload, then terminate the frame with 0, 1.
+stream stuffFrame(mut array dst, array payload) returns word steps infer {
+  state frame { raw = 0; }
+  for x in payload {
+    set frame.raw = frame.raw + 1;
+    if x == 0 { emit dst 0; }
+    emit dst x;
+  }
+  emit dst 0;
+  emit dst 1;
+  return frame.raw;
+}
+
+pool {
+  array wire;
+  array payload;
+  push payload 42;
+  push payload 0;
+  push payload 7;
+  word size = 0;
+  call stuffFrame(wire, payload) into size upto 8 {
+    push payload size;
+  } else {
+    push payload 99;
+  }
+  drop wire;
+  drop payload;
+  drop size;
+}

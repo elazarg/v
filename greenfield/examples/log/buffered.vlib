@@ -1,0 +1,15 @@
+export appendSamples;
+
+// Hold the sample in a separate cell until the reservation is decided.
+// The private count parameter becomes a success flag once the width is read.
+proc appendSamples(array log, word count, word sample) returns ((array | array) log) {
+  word held = sample;
+  reserve log count upto 4 {
+    fill log held;
+    set count = 1;
+  } else {
+    set count = 0;
+  }
+  drop held;
+  if count { left log array; } else { right log array; }
+}

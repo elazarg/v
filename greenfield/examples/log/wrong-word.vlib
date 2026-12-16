@@ -1,0 +1,12 @@
+// Negative control. Scaling a reading instead of repeating it goes unnoticed for count one.
+export appendSamples;
+
+proc appendSamples(array log, word count, word sample) returns ((array | array) log) {
+  reserve log count upto 4 {
+    fill log sample * count;
+    set count = 1;
+  } else {
+    set count = 0;
+  }
+  if count { left log array; } else { right log array; }
+}

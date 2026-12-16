@@ -1,0 +1,15 @@
+// A provider can use a private helper without exposing the ticket.
+export record;
+
+proc store(pending dst, word sample) returns (array dst) {
+  fill dst sample;
+}
+
+proc record(array dst, saved misses, word sample)
+    budget steps s + 10 cells 2*s + 3 frames 2 growth 1 {
+  issue dst 1;
+  match dst {
+    left  { call store(dst, sample); }
+    right { set misses = misses + 1; }
+  }
+}

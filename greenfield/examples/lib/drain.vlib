@@ -1,0 +1,25 @@
+export Drain, start, takeLast, stop;
+
+linear Drain = array resume takeLast cancel stop;
+
+proc start(array data) returns (Drain data) {
+  seal data as Drain;
+}
+
+// Yield the last word and the next owner, or return the empty array.
+proc takeLast(Drain job) returns (((saved, Drain) | array) job) {
+  open job;
+  if pop item = job {
+    word value = item;
+    seal job as Drain;
+    pack value job as job;
+    left job array;
+  } else {
+    right job (saved, Drain);
+  }
+}
+
+// The caller recovers the unconsumed prefix.
+proc stop(Drain job) returns (array job) {
+  open job;
+}

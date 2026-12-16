@@ -1,0 +1,142 @@
+export startGraph, offer, record, finishGraph, discardGraph;
+
+// Disjoint sets over positions of the target array. A root carries the
+// high bit and its component size minus one. Other words are parent links.
+fn singletonSets(mut array tree) steps at_most 3*n + 1 {
+  for x in tree { set x = 2147483648; }
+}
+
+// Union by size ensures a vertex can descend at most floor(log2(n)) times.
+// Path halving replaces traversed links by their grandparents.
+fn root(mut array tree, word vertex) returns word steps infer {
+  let parent = 0;
+  let grandparent = 0;
+  repeat bits(len(tree)) {
+    if index i = vertex in tree {
+      load tree[i] into parent;
+      if parent >= 2147483648 { return vertex; }
+      if index j = parent in tree {
+        load tree[j] into grandparent;
+        if grandparent >= 2147483648 { return parent; }
+        store tree[i] grandparent;
+        set vertex = grandparent;
+        next;
+      }
+    }
+    break;
+  }
+  return 4294967295;
+}
+
+// Endpoints have already been validated. If sizes tie, choose the first root.
+fn unite(mut array tree, word a, word b) returns word steps infer {
+  let left = 0;
+  let right = 0;
+  let x = 0;
+  let y = 0;
+  call root(tree, a) into left;
+  call root(tree, b) into right;
+  if left == right { return 0; }
+  if index i = left in tree {
+    if index j = right in tree {
+      load tree[i] into x;
+      load tree[j] into y;
+      if x >= y {
+        store tree[i] x + (y - 2147483648) + 1;
+        store tree[j] left;
+      } else {
+        store tree[j] y + (x - 2147483648) + 1;
+        store tree[i] right;
+      }
+      return 1;
+    }
+  }
+  return 0;
+}
+
+fn writeTotal(mut array report, word high, word low) steps infer {
+  if index first = 0 in report {
+    if index second = 1 in report {
+      store report[first] high;
+      store report[second] low;
+    }
+  }
+}
+
+// The graph owns its forest, last valid weight and two words of total.
+proc startGraph(array tree) returns ((array, (saved, (saved, saved))) graph) {
+  call singletonSets(tree);
+  word previous = 0;
+  word high = 0;
+  word low = 0;
+  pack high low as total;
+  pack previous total as ledger;
+  pack tree ledger as graph;
+}
+
+// Left is an accepted edge (1 chosen or 0 redundant). Right is a
+// rejected edge (2 invalid endpoint or 3 decreasing weight). A valid
+// redundant edge advances the ordering boundary. Rejections preserve it.
+proc offer((array, (saved, (saved, saved))) graph, word u, word v, word weight)
+    returns ((array, (saved, (saved, saved))) graph, (saved | saved) verdict) {
+  unpack graph as tree ledger;
+  unpack ledger as previous total;
+  unpack total as high low;
+  word verdict = 0;
+  if (u >= len(tree)) + (v >= len(tree)) {
+    set verdict = 2;
+    right verdict saved;
+  } else {
+    if weight < previous {
+      set verdict = 3;
+      right verdict saved;
+    } else {
+      set previous = weight;
+      call unite(tree, u, v) into verdict;
+      if verdict {
+        set low = low + weight;
+        if low < weight { set high = high + 1; }
+      }
+      left verdict saved;
+    }
+  }
+  pack high low as total;
+  pack previous total as ledger;
+  pack tree ledger as graph;
+}
+
+// Keep an audit trail in input order.
+proc record((array, (saved, (saved, saved))) graph, array decisions,
+            word u, word v, word weight) {
+  call offer(graph, u, v, weight);
+  match verdict { left {} right {} }
+  push decisions verdict;
+  drop verdict;
+}
+
+proc discardGraph((array, (saved, (saved, saved))) graph) returns (array tree) {
+  unpack graph as tree ledger;
+  unpack ledger as previous total;
+  unpack total as high low;
+  drop previous;
+  drop high;
+  drop low;
+}
+
+// A short report returns the complete session for retry. The successful
+// arm consumes the ledger and returns the forest with a two-word report.
+proc finishGraph((array, (saved, (saved, saved))) graph, array report)
+    returns ((array | (array, (saved, (saved, saved)))) graph, array report) {
+  if len(report) < 2 {
+    right graph array;
+  } else {
+    unpack graph as graph ledger;
+    unpack ledger as previous total;
+    unpack total as high low;
+    call writeTotal(report, high, low);
+    drop previous;
+    drop high;
+    drop low;
+    left graph (array, (saved, (saved, saved)));
+  }
+}

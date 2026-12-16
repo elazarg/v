@@ -31,6 +31,17 @@ jobs:
         run: lake test
       - name: Audit axioms in the library and CLI
         run: lake env lean tests/Audit.lean
+      - name: Check the greenfield language and compare both interpreters
+        working-directory: greenfield
+        run: |
+          lake build
+          lake test
+          lake env lean tests/Audit.lean
+          python3 -B tests/differential.py
+          python3 -B tests/arrays.py
+          python3 -B tests/loan_compat.py --strict
+          .lake/build/bin/v2 trace ../examples/library/selection-sort.v
+          .lake/build/bin/v2 check ../examples/exact-words/compact.vlib --against ../examples/exact-words/reference.vlib
       - name: Check standalone Lean studies
         run: |
           for study in experimental/{continuations,traversal,llvm,core-language}/*.lean; do

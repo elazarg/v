@@ -1,0 +1,23 @@
+// Transferring a Ticket also transfers the right to write its entire suffix.
+export Ticket, claim, release, stamp;
+linear Ticket = pending measure room = width;
+
+proc claim(array a, word n) returns ((Ticket | array) a)
+    ensures a.left.room >= n {
+  issue a n upto 3;
+  match a {
+    left  { seal a as Ticket; left a array; }
+    right { right a Ticket; }
+  }
+}
+
+proc release(Ticket t) returns (array t)
+    ensures t.spare >= t.room {
+  open t;
+  cancel t;
+}
+
+proc stamp(Ticket t, word value) returns (array t) {
+  open t;
+  fill t value;
+}
