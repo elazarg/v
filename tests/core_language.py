@@ -195,6 +195,16 @@ def checks(cli, folder):
                  ('x != 0', '0 < x')]:
         invoke('check', exact(a, f'return {b};'))
     error(exact('x < y', 'return y < x;'), 'cannot prove')
+    # All pairs of variable operands use the same orientation. The
+    # shared suffix forces the comparison underneath the addition.
+    for op, opposite, reverse in [('==', '!=', '=='), ('!=', '==', '!='),
+                                  ('<', '>=', '>'), ('>=', '<', '<='),
+                                  ('>', '<=', '<'), ('<=', '>', '>=')]:
+        body = (f'let r=x; if x {op} y {{ set r=y*5; }} else {{ set r=x*9+5; }} '
+                'return r+3;')
+        invoke('check', exact(f'select(x {opposite} y,x*9+8,y*5+3)', body))
+        invoke('check', exact(f'select(y {reverse} x,y*5+3,x*9+8)', body))
+        error(exact(f'select(x {op} y,x*9+8,y*5+3)', body), 'cannot prove result')
     edits = 'let a = x; ' + 'set a = a + 1; '*4000 + 'return a;'
     invoke('check', exact('x + 4000', edits))
     error(exact('x + 3999', edits), 'cannot prove')

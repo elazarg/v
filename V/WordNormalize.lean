@@ -52,20 +52,18 @@ private theorem reverseCmp_eval (op : Cmp) (x y : Word) :
     (reverseCmp op).evalWord y x = op.evalWord x y := by
   cases op <;> simp [reverseCmp, Cmp.evalWord, Cmp.test] <;> grind
 
--- Keep constants on the right for the zero and one rules. Orient the
--- remaining comparisons so reversed operands have one normal form.
-private def shouldSwap (op : Cmp) (a b : WordTerm k) : Bool :=
+-- Use the same operand order for every comparison. Reversal changes
+-- the operator, so complements test the same pair before mux flips arms.
+-- Keep constants on the right for the zero and one rules.
+private def shouldSwap (a b : WordTerm k) : Bool :=
   match a, b with
-    | _, .lit _ => false
-    | .lit _, _ => true
-    | _, _ => match op with
-      | .eq | .ne => compare a b == .gt
-      | .gt | .ge => true
-      | _ => false
+  | _, .lit _ => false
+  | .lit _, _ => true
+  | _, _ => compare a b == .gt
 
 def flag (op : Cmp) (a b : WordTerm k) : WordTerm k :=
   if a = b then .lit (op.evalWord 0 0) else
-  if shouldSwap op a b then flagRight (reverseCmp op) b a else flagRight op a b
+  if shouldSwap a b then flagRight (reverseCmp op) b a else flagRight op a b
 
 theorem eval_flag (xs : Vector Word k) (op : Cmp) (a b : WordTerm k) :
     (flag op a b).eval xs = op.evalWord (a.eval xs) (b.eval xs) := by
