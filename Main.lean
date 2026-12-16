@@ -306,6 +306,7 @@ private def usage := String.intercalate "\n" [
   "--draw replaces a leading draw. --steps changes the total host budget.",
   "With explore, give one option a comma-separated list to compare runs.",
   "",
+  "  v compare LEFT.v RIGHT.v         Compare data at every event of two closed pool runs",
   "  v pipe FILE.vlib NAME --width N (--quote | --steps N --frames N)",
   "      [--replay FILE] [--attempts N] [--output-limit N] [--meter]",
   "      [--cells N] [--resume NAME --cancel NAME]   Handle a suspended More exit",
@@ -354,6 +355,11 @@ private def dispatch : List String → IO Unit
       IO.println s!"{entry.name}(n) steps {contract} {entry.bound.pretty} frames {entry.frames}{spent} {post}"
     for line in driverLines do
       IO.println line
+  | ["compare", left, right] => do
+    let (env, p) ← readPool "compare" left
+    let (env', q) ← readPool "compare" right
+    let result ← sourceResult s!"{left} vs {right}" (Pool.compareClosed env p env' q)
+    IO.println result.report
   | "explore" :: path :: args => explore path args
   | "funding" :: path :: args => runPool "funding" path args
   | "trace" :: path :: args => runPool "trace" path args

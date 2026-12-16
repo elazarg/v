@@ -179,6 +179,11 @@ structure AuditEvent where
   full : Bool
   allowance : Option CallAllowance
   held : Nat
+  /-- Retain structured observations only on the audit path. A later
+      overwrite or drop must not erase a difference in an earlier step. -/
+  after : Store
+  result : Option Word
+  scalar : Option Nat
 
 /-- The only difference between an admitted balance and an execution is a
     transfer from the work bound back to liquid credits. -/
@@ -221,7 +226,7 @@ private def Plan.commit (record : Bool) (plan : Plan p) (t : Transfer plan.state
       let overlap := if t.scratch == 0 then "" else s!" during={t.after.cells + t.scratch}"
       let ledger := s!"work={event.spent} host={s.host} free={s.free + extra} held={s.store.held} cells={s.store.cells}{overlap} slots={s.store.slots} burned={s.burned}"
       let row : AuditEvent := ⟨event.message, ledger, op, t.need, event.spent, t.give + event.extra,
-        t.full, t.allowance, s.store.held⟩
+        t.full, t.allowance, s.store.held, t.after, t.result, event.scalar⟩
       ⟨prior.spent + event.spent, extra, row :: prior.events, by
         have h := next.property.1
         have ha := prior.exactSum

@@ -6,12 +6,12 @@ namespace V.Pool
 
 /-- A deterministic operation charges exactly its stated work. -/
 private def fixed {s : Store} (next : Store) (need give work : Nat) (message : String)
-    (balance : s.held + need = next.held + give + work) : Transfer s where
+    (balance : s.held + need = next.held + give + work) (scalar : Option Nat := none) : Transfer s where
   after := next
   need := need
   give := give
   work := work
-  settle _ := ⟨message, 0, work, rfl⟩
+  settle _ := ⟨message, 0, work, rfl, scalar⟩
   balance := balance
 
 private def boundary (s : Store) (draw release burn : Nat) (message : String) :
@@ -23,7 +23,7 @@ private def boundary (s : Store) (draw release burn : Nat) (message : String) :
   draw := draw
   release := release
   burn := burn
-  settle _ := ⟨message, 0, 0, rfl⟩
+  settle _ := ⟨message, 0, 0, rfl, none⟩
   balance := by omega
 
 private def wordLiteral (value : Nat) : Except String Word :=
@@ -35,22 +35,22 @@ private def bufferDetails (b : Buffer) : String :=
   s!"length={b.data.size} capacity={b.capacity} words={b.data.toList.map Fin.val}"
 
 private def bufferFixed {s : Store} (next : Store) (work scratch : Nat) (message : Unit → String)
-    (held : s.held = next.held) : Transfer s where
+    (held : s.held = next.held) (scalar : Option Nat := none) : Transfer s where
   after := next
   need := work
   give := 0
   work := work
   scratch := scratch
-  settle _ := ⟨message (), 0, work, rfl⟩
+  settle _ := ⟨message (), 0, work, rfl, scalar⟩
   balance := by simp [held]
 
 private def bufferChanged {s : Store} {name : String} (owner : Store.Taken s name)
     {before : Buffer} (h : owner.asset = .buffer before) (after : Buffer) (work scratch : Nat)
-    (operation : String) : Transfer s :=
+    (operation : String) (scalar : Option Nat := none) : Transfer s :=
   bufferFixed (owner.rest.put name (.buffer after) owner.gone) work scratch
     (fun _ => s!"{operation} {bufferDetails after}") (by
       rw [owner.held_eq, h]
-      simp [Store.held, Asset.held])
+      simp [Store.held, Asset.held]) scalar
 
 private def launch (s : Store) (name : String) (entry : Entry) (n x : Nat) :
     Except String (Transfer s) := do
@@ -78,7 +78,7 @@ private def schedule {s : Store} {name : String} (t : Store.Taken s name)
           change j.entry.code.work j.n j.x ≤ j.required at enough
           have acc := out.accounted
           unfold slack
-          omega⟩
+          omega, some out.result⟩
       balance := by
         have eq := t.held_eq
         rw [h, Asset.held] at eq
@@ -109,7 +109,7 @@ private def loan {s : Store} {name : String} (owner : Store.Taken s name)
         | none => ""
         | some x => s!" result={x.val}"
       let msg := s!"call {fn}({args}) -> {status}{value} reserved={reserved} spent={spent} returned={reserved-spent}"
-      ⟨s!"{msg} {bufferDetails after}", work - spent, 1 + spent, by omega⟩
+      ⟨s!"{msg} {bufferDetails after}", work - spent, 1 + spent, by omega, none⟩
     balance := by
       have keep : s.held = next.held := by
         rw [owner.held_eq, hb]
@@ -271,11 +271,11 @@ def quote (env : List Entry) (s : Store) (op : Op)
             rw [t.held_eq, h]
             simp only [Store.held, Store.total_put, Asset.held]
             have := Queue.pop_balance hp
-            omega)
+            omega) (some v)
     | .buffer b =>
       if hp : 0 < b.data.size then
         let word := b.data.back hp
-        return bufferChanged t h (b.pop hp) 1 0 s!"pop {name} -> {word.val}"
+        return bufferChanged t h (b.pop hp) 1 0 s!"pop {name} -> {word.val}" (some word.val)
       else throw s!"array '{name}' is empty"
     | .linear p _ => throw s!"'{name}' is a linear '{p.name}'"
     | .word _ | .job _ => throw s!"'{name}' is not a queue"
@@ -284,7 +284,7 @@ def quote (env : List Entry) (s : Store) (op : Op)
     match t.asset with
     | .buffer b =>
       if hi : index < b.data.size then
-        return bufferFixed s 1 0 (fun _ => s!"read {name} {index} -> {b.data[index].val} {bufferDetails b}") rfl
+        return bufferFixed s 1 0 (fun _ => s!"read {name} {index} -> {b.data[index].val} {bufferDetails b}") rfl (some b.data[index].val)
       else throw s!"array '{name}' index {index} out of bounds (length {b.data.size})"
     | _ => throw s!"'{name}' is not an array"
   | .write name index value =>

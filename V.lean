@@ -3,7 +3,7 @@ import V.Checker
 import V.Lowering
 import V.Examples
 import V.Sharing
-import V.Pool
+import V.PoolComparison
 import V.Terminal
 import V.Library
 import V.ArrayPricing

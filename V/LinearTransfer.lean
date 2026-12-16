@@ -35,7 +35,7 @@ def replaceOwners {s : Store} {input output : Port} {source : Pattern input}
            work := r.work
            frames := r.frames
            scratch := Owned.cells t.value + r.peak - Owned.cells r.out
-           settle := fun _ => ⟨message (), r.extra, r.spent, r.accounted⟩
+           settle := fun _ => ⟨message (), r.extra, r.spent, r.accounted, none⟩
            balance := by have := r.balance; omega },
          installed, rfl, rfl, rfl, rfl, rfl, by
            change next.cells + (Owned.cells t.value + r.peak - Owned.cells r.out) = _

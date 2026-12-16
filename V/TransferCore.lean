@@ -20,6 +20,8 @@ structure Settlement (bound : Nat) where
   extra : Nat
   spent : Nat
   accounted : spent + extra = bound
+  /-- Read, pop and dispatch can produce a scalar without binding a handle. -/
+  scalar : Option Nat := none
 
 /-- A transition consumes one entire store and returns its exclusive successor.
     The two columns are the sources and destinations of all credits involved.

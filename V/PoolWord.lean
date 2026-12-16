@@ -91,7 +91,7 @@ def Transfer.withReads {s : Store} (t : Transfer s) (args : Timed α reads) : Tr
       ⟨message, saved + receipt.extra, args.spent + receipt.spent, by
         have := receipt.accounted
         have := args.paid
-        omega⟩
+        omega, receipt.scalar⟩
     balance := by have := t.balance; omega }
 
 theorem Transfer.reads_accounted {s : Store} (t : Transfer s) (args : Timed α reads) :
@@ -103,7 +103,7 @@ theorem Transfer.reads_accounted {s : Store} (t : Transfer s) (args : Timed α r
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 private def settleWord (r : Timed α cost) (msg : String) : Settlement cost :=
-  ⟨msg, cost - r.spent, r.spent, Nat.add_sub_of_le r.paid⟩
+  ⟨msg, cost - r.spent, r.spent, Nat.add_sub_of_le r.paid, none⟩
 
 /-- A new binding has one cell. Assignment reuses that cell. -/
 def bindTimedWord (s : Store) (name : String) (r : Timed Word cost) :
