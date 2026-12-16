@@ -114,6 +114,22 @@ theorem test_admits (c : Next owner) (f : c.signature.Implementation) (h : owner
   · assumption
   · contradiction
 
+/-- At the procedure boundary produced by Pool.applyProc, dispatch is
+exactly the linked call on the packed handle and arguments. This also
+covers an unchanged local body whose own imports are rebound. -/
+theorem invoke_eq_dispatch (p : Procedure) (ok : p.signature.takes owner = true)
+    (env : Providers) (h : owner.denote) (ws : (p.next ok).Words) (b : Budget) :
+    (p.invoke.link env).admit sem ((p.next ok).input h ws) b =
+      (p.next ok).dispatch (p.binding env) h ws b := rfl
+
+theorem test_invoke (p : Procedure) (ok : p.signature.takes owner = true)
+    (env : Providers) (h : owner.denote) (ws : (p.next ok).Words) (b : Budget) (space : Nat)
+    (yes : (((p.next ok).test b).code.run sem h space).1 = .inl h) :
+    let c := p.next ok
+    let r := (p.invoke.link env).run sem (c.input h ws) b.cells
+    (p.invoke.link env).admit sem (c.input h ws) b = some r ∧ c.Receipt h ws b.cells r :=
+  (p.next ok).test_admits (p.binding env) h ws b space yes
+
 theorem dispatch_quote (c : Next owner) (f : c.signature.Implementation) (h : owner.denote)
     (ws : c.Words) :
     let b := c.budget h

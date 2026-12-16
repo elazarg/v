@@ -167,10 +167,13 @@ An unchanged procedure applies the environment to its nested calls.
 same parsed pool under every typed provider environment.
 [Procedure.link_obeys](V2/Pool.lean) preserves declared procedure facts.
 
-`Parsed.substitute` also proves that a conforming library supplies each
-signature in a given list of procedures. The list is an argument to the
-theorem and can be empty. Connecting it to the client's actual imports
-remains a [proof gap](Verification.md#proof-boundaries).
+[`Parsed.substitute`](V2/Portable.lean) requires a specification
+covering **every direct call** in this client, including both arms
+of a branch. Its proof shows each call uses the selected implementation.
+Two environments that supply those same bindings produce identical
+linked client code. An empty list works only for a client without such
+calls. A partial override inside an unchanged wrapper still has the
+general admission guarantee above.
 [A test](tests/Imports.lean) compiles a pool once and replaces the
 provider inside a wrapper.
 

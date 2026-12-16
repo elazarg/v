@@ -27,7 +27,7 @@ theorem Providers.selected {impl spec : List Procedure} (ok : conforms impl spec
   have eq : (Providers.select impl).lookup p.signature = some (p.signature.resolve impl h) := by
     simp only [Providers.select, h, dite_true]
   refine ⟨_, eq, ?_⟩
-  simp only [Procedure.invoke, eq]
+  simp only [Procedure.invoke, Procedure.binding, eq]
   rfl
 
 namespace Block
@@ -67,18 +67,42 @@ theorem Parsed.portable_sound {root : Modules.Project} (p : Parsed root)
     (p.block.link env).admit sem () b = some ((p.block.link env).run sem () b.cells) :=
   (p.block.portable_sound b ok env).1
 
-/-- Keep the same parsed pool and fill its procedure slots with a library.
-The replacement is actually used for every matching public procedure.
-Every larger cell count is admitted, including those that change exits. -/
+/-- Each direct call in the client must have its public signature in
+the specification. An empty specification suffices only for closed code. -/
+def CoversCalls {α β : Type} {i : Account α} {j : Account β}
+    (p : Block i j) (spec : List Procedure) : Prop :=
+  ∀ c, p.calls.has c → c.sig ∈ spec.map Procedure.signature
+
+/-- Supply every direct site in this particular pool. The selected bodies
+determine the whole linked client independently of other bindings.
+Admission holds at every larger cell count, even across changes of exit. -/
 theorem Parsed.substitute {root : Modules.Project} (p : Parsed root)
     (b : Budget) (ok : p.block.portableCheck b = true)
-    {impl spec : List Procedure} (conformsTo : conforms impl spec = true) :
+    {impl spec : List Procedure} (covers : CoversCalls p.block spec)
+    (conformsTo : conforms impl spec = true) :
     let env := Providers.select impl
-    (∀ f ∈ spec, ∃ g, env.lookup f.signature = some g ∧ f.invoke.link env = g.code) ∧
+    (∀ c, p.block.calls.has c →
+      ∃ g, env.lookup c.sig = some g ∧ c.link env = g.code) ∧
+    (∀ other : Providers, (∀ c, p.block.calls.has c → other.lookup c.sig = env.lookup c.sig) →
+      p.block.link other = p.block.link env) ∧
     ∀ n, b.cells ≤ n →
       (p.block.link env).admit sem () { b with cells := n } =
         some ((p.block.link env).run sem () n) := by
-  refine ⟨fun _ member => Providers.selected conformsTo member, fun n more => ?_⟩
+  let env := Providers.select impl
+  have supplied (s : Signature) (member : s ∈ spec.map Procedure.signature) :
+      ∃ f, env.lookup s = some f := by
+    obtain ⟨q, pub, rfl⟩ := List.mem_map.mp member
+    obtain ⟨g, yes, _⟩ := Providers.selected conformsTo pub
+    exact ⟨g, yes⟩
+  refine ⟨?_, ?_, fun n more => ?_⟩
+  · intro c site
+    obtain ⟨g, yes⟩ := supplied c.sig (covers c site)
+    exact ⟨g, yes, c.selected env g yes⟩
+  · intro other same
+    apply p.block.calls.complete
+    intro c site
+    obtain ⟨g, yes⟩ := supplied c.sig (covers c site)
+    exact (c.selected other g ((same c site).trans yes)).trans (c.selected env g yes).symm
   have h : p.block.portableQuote.Fits b := of_decide_eq_true ok
   have fits : p.block.portableQuote.Fits { b with cells := n } :=
     ⟨h.1, Nat.le_trans h.2.1 more, h.2.2⟩

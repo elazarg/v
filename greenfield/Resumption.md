@@ -129,12 +129,13 @@ comparisons reduce to one size threshold. The compiler finds it by
 binary search. [Next.test_run](V2/NextTest.lean) proves the four-step
 test returns the original handle in the correct branch.
 
-[Next.test_admits and Next.dispatch_sound](V2/Next.lean) connect the
-test to admission, the declared exit facts and the receipt for
-`Next.dispatch`. The [source elaborator](V2/Pool.lean) lowers
-`resume(...)` and `cancel(...)` through ordinary procedure calls.
-The resulting program has the usual [pool guarantees](Verification.md#pool-commands).
-Agreement between that lowering and `Next.dispatch` remains unproved.
+[Next.test_invoke and Next.invoke_eq_dispatch](V2/Next.lean) connect
+the test to the [linked procedure call](V2/Pool.lean) on this handle
+and its packed arguments. The call has the same admission result as
+`Next.dispatch`, including under provider replacement. A positive test
+establishes admission, the declared exit facts and the receipt. Resolving
+the procedure name and packing the arguments from source remain
+[elaboration assumptions](Verification.md#proof-boundaries).
 
 `Next.Receipt.yield_bound_of` and `resume_of` cover a
 successor inside a returned pair or active choice. Even before the

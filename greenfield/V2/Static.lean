@@ -4,6 +4,42 @@ namespace V2.Static
 open Store
 variable {α β γ : Type} {i : Account α} {j : Account β} {k : Account γ}
 
+/-- A direct call site records the code inserted at that boundary. A
+successful lookup leaves no choice of fallback implementation. -/
+structure CallSite where
+  sig : Named.Signature
+  link : Providers → Prog Op sig.Input sig.Output
+  selected : ∀ env f, env.lookup sig = some f → link env = f.code
+
+/-- A proof-only description of the calls in a block. Completeness ties
+the description to the actual linker, including both arms of a branch.
+No list of calls is constructed or expanded at run time. -/
+structure Calls {A : Type 1} (link : Providers → A) where
+  has : CallSite → Prop
+  complete : ∀ a b, (∀ c, has c → c.link a = c.link b) → link a = link b
+
+namespace Calls
+
+variable {A B C : Type 1}
+
+def closed (v : A) : Calls (fun _ => v) :=
+  ⟨fun _ => False, fun _ _ _ => rfl⟩
+
+def single (c : CallSite) : Calls c.link :=
+  ⟨fun s => s = c, fun _ _ same => same c rfl⟩
+
+def map {x : Providers → A} (sx : Calls x) (f : A → B) :
+    Calls (fun e => f (x e)) :=
+  ⟨sx.has, fun a b same => congrArg f (sx.complete a b same)⟩
+
+def join {x : Providers → A} {y : Providers → B} (sx : Calls x) (sy : Calls y)
+    (f : A → B → C) : Calls (fun e => f (x e) (y e)) :=
+  ⟨fun c => sx.has c ∨ sy.has c, fun a b same =>
+    congr (congrArg f (sx.complete a b fun c h => same c (.inl h)))
+      (sy.complete a b fun c h => same c (.inr h))⟩
+
+end Calls
+
 /-- Shared procedure bodies have a compositional summary. Each equality is
 erased after checking, so a second use reuses the first price. `weight` is
 only a heuristic for choosing between two proved bounds. -/
@@ -29,6 +65,7 @@ structure Block (i : Account α) (j : Account β) where
   priced : ∀ env, (costOf (link env)).Le portable
   covers : ∀ env n a s, Fact.Describes (summarize n) (i.view a)
     (j.view ((link env).run sem a s).1)
+  calls : Calls link
 
 namespace Block
 
@@ -52,6 +89,7 @@ def withFlow (p : Block i j) (f : Fact.Flow)
     summarize := Fact.Analysis.single f
     link := fun _ => p.code
     original := rfl
+    calls := .closed p.code
     portable := ⟨p.growth, p.plan⟩
     shaped := fun _ => p.shape
     priced := fun _ => by
@@ -65,7 +103,7 @@ def leaf (p : Prog Op α β) (h : Shape i j p)
       by intro a s; exact Fact.forget_sound _ _) : Block i j :=
   ⟨p, h, (infer p).growth, offer p, 1, rfl, rfl, 1, Fact.Analysis.single f,
     fun _ => p, rfl, costOf p, fun _ => h, fun _ => .refl _,
-    fun _ n a s => Fact.Describes.single (describes a s) n⟩
+    fun _ n a s => Fact.Describes.single (describes a s) n, .closed p⟩
 
 def skip : Block i i :=
   leaf .skip .skip Fact.Flow.same fun _ _ => Fact.Describes.same _
@@ -90,7 +128,8 @@ def seq (x : Block i j) (y : Block j k) : Block i k :=
       let r := (x.link env).run sem a s
       Fact.Describes.seq (fun fuel => x.covers env fuel a s)
         (fun fuel => y.covers env fuel r.1 (r.2.cells.remaining s))
-        x.flowWeight y.flowWeight n⟩
+        x.flowWeight y.flowWeight n,
+    x.calls.join y.calls Prog.seq⟩
 
 def first (x : Block i j) : Block (pair i k) (pair j k) :=
   ⟨.first x.code, .first x.shape, x.growth, x.plan, 1 + x.weight,
@@ -99,7 +138,8 @@ def first (x : Block i j) : Block (pair i k) (pair j k) :=
     fun env => .first (x.link env), by rw [x.original], x.portable,
     fun env => .first (x.shaped env), fun env => x.priced env,
     fun env n a s =>
-      Fact.Describes.first (fun fuel => x.covers env fuel a.1 s) (k.view a.2) n⟩
+      Fact.Describes.first (fun fuel => x.covers env fuel a.1 s) (k.view a.2) n,
+    x.calls.map Prog.first⟩
 
 def swap : Block (pair i j) (pair j i) :=
   leaf .swap .swap Fact.Flow.swap fun _ _ => Fact.Describes.swap _ _
@@ -142,7 +182,8 @@ def branch (x : Block i k) (y : Block j k) : Block (sum i j) k :=
       · exact Fact.Describes.branchLeft (fun fuel => x.covers env fuel a s) y.summarize
           x.flowWeight y.flowWeight n
       · exact Fact.Describes.branchRight (fun fuel => y.covers env fuel b s) x.summarize
-          x.flowWeight y.flowWeight n⟩
+          x.flowWeight y.flowWeight n,
+    x.calls.join y.calls Prog.branch⟩
 
 def loop (n : Nat) (x : Block i i) : Block i i :=
   ⟨.loop n x.code, .loop x.shape, n * x.growth, x.plan.times n, 1 + x.weight,
@@ -154,7 +195,8 @@ def loop (n : Nat) (x : Block i i) : Block i i :=
       apply Fact.Describes.single
       cases n
       · exact Fact.Describes.same _
-      · exact Fact.forget_sound _ _⟩
+      · exact Fact.forget_sound _ _,
+    x.calls.map (Prog.loop n)⟩
 
 def call (x : Block i j) : Block i j :=
   ⟨.call x.code, .call x.shape, x.growth, x.plan.invoke, 1 + x.weight,
@@ -162,7 +204,8 @@ def call (x : Block i j) : Block i j :=
     1 + x.flowWeight, Fact.Analysis.call x.summarize,
     fun env => .call (x.link env), by rw [x.original], x.portable.invoke,
     fun env => .call (x.shaped env), fun env => (x.priced env).invoke,
-    fun env n a s => Fact.Describes.call (fun fuel => x.covers env fuel a s) n⟩
+    fun env n a s => Fact.Describes.call (fun fuel => x.covers env fuel a s) n,
+    x.calls.map Prog.call⟩
 
 end Block
 

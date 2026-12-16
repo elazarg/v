@@ -93,18 +93,20 @@ execute separate Lean programs.
   cover products and sums up to three selectors deep around six terminal
   forms, including forwarded measures and exit tags.
 - **Provider selection (L1).** [`Parsed.substitute`](V2/Portable.lean)
-  proves selection for each member of a supplied specification list.
-  The list can be empty. There is no premise equating it to this
-  client's imports. Admission still holds under every typed environment.
+  requires `CoversCalls` for the compiled client. Each direct call
+  selects the supplied implementation. [Completeness](V2/Static.lean)
+  proves those bindings determine the entire linked client. The command
+  `portable` proves admission even under partial rebinding. It does
+  not require the user to supply a complete replacement.
 - **Primitive edits (L2).** [`Edit.preflight_ok`](V2/Store.lean)
   requires an optional meter to accept exactly when the reference
   charge fits. The edit author supplies the underlying operation and
   its charge. Matching resource totals and prices alone cannot establish
   equal output data.
-- **Resumption (L3).** [`Next.test_admits`](V2/Next.lean) concludes
-  admission of `Next.dispatch`. [Source calls](V2/Pool.lean) lower
-  through ordinary procedure calls. Their agreement with that standalone
-  dispatch model has no proof.
+- **Resumption (L3).** [`Next.invoke_eq_dispatch` and `test_invoke`](V2/Next.lean)
+  cover the linked procedure call on a resolved handle with packed word
+  arguments. Identifying that method and staging those arguments from
+  [source](V2/Pool.lean) remain elaborator responsibilities.
 - **Cost model.** Steps, cells and frames measure V execution. They give
   no host time or memory guarantee. [Checker limits](Prices.md#checker-limits)
   can stop evaluation even for a funded program. An inconclusive search

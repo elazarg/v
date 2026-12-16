@@ -3,6 +3,19 @@ import V2.Next
 
 open V2 V2.Named V2.Store V2.Static
 
+-- Even under a branch and a sequence, a real direct call cannot be
+-- discharged with the empty specification from the project review.
+example (p : Procedure) :
+    ¬ CoversCalls (Block.seq (.branch p.invoke p.invoke) .skip) [] := by
+  intro h
+  have absent := h _ (.inl (.inr rfl))
+  exact List.not_mem_nil absent
+
+example (p : Procedure) : CoversCalls p.invoke [p] := by
+  intro c site
+  cases site
+  exact List.mem_cons_self
+
 -- An opaque supplier returns an array. The client must pay for dropping
 -- whatever was returned. It never sees the contents or allocation policy.
 private def supplier : Signature :=

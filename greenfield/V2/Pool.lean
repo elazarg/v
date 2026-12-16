@@ -142,18 +142,25 @@ def Procedure.implementation (p : Procedure) (env : Providers) : p.signature.Imp
   priced := Bill.dispatch _ env p.paid
   facts := p.link_obeys env
 
+/-- The body selected at a direct call, including the original fallback. -/
+def Procedure.binding (p : Procedure) (env : Providers) : p.signature.Implementation :=
+  match env.lookup p.signature with
+  | some impl => impl
+  | none => p.implementation env
+
 /-- Only declared facts and the public price cross a procedure boundary.
 A concrete quote may additionally use the selected code. A portable quote
 covers every implementation at this call site. -/
 def Procedure.invoke (p : Procedure) : Code (layout p.params) (layout p.body.ys) :=
   let call := Block.call p.body.code
-  let choose := fun env : Providers => match env.lookup p.signature with
-    | some impl => impl
-    | none => p.implementation env
+  let choose := p.binding
   { call with
     flowWeight := 1
     summarize := Fact.Analysis.single (Fact.publish (layout p.body.ys) p.clauses)
     link := fun env => (choose env).code
+    calls := .single ⟨p.signature, fun env => (choose env).code, by
+      intro env f yes
+      simp [choose, binding, yes]⟩
     original := by
       change Prog.call (p.body.code.link .original) = Prog.call p.body.code.code
       rw [p.body.code.original]
@@ -167,6 +174,9 @@ inductive Method where
   | resume | cancel
   deriving DecidableEq
 
+def Procedure.next (p : Procedure) {owner : Kind} (ok : p.signature.takes owner = true) :
+    Next owner := ⟨p.signature, ok⟩
+
 /-- Resolve only the published method and its proof of the input shape.
 Both source dispatch and the size test use this same signature. -/
 def nextContract (ts : Types) (ps : List Procedure) (owner : Kind) (method : Method) :
@@ -177,7 +187,7 @@ def nextContract (ts : Types) (ps : List Procedure) (owner : Kind) (method : Met
     | .resume => methods.resume
     | .cancel => methods.cancel
   let some f := ps.find? (·.key == key) | throw s!"procedure '{key}' is unavailable here"
-  if h : f.signature.takes owner then return ⟨f.signature,h⟩
+  if h : f.signature.takes owner then return f.next h
   throw s!"procedure '{key}' cannot consume this handle"
 
 private structure Actual where
