@@ -189,9 +189,10 @@ def literal_claims(cli, tmp):
     check('select(y, x + 1, x + 2) * 3', body)
     check('select(y, x + 1, x + 3) * 3', body, False)
     for expr in ['x % 4 < 4', '4 > x % 4', 'min(x, 3) < 4', 'x / 2 < 2147483648',
-                 'select(y, x % 4, 2) <= 4']:
+                 'select(y, x % 4, 2) <= 4', 'x % 4 <= 3', '3 >= x % 4']:
         check('1', f'return {expr};')
-    for expr in ['x % 0 < 4', 'x % y < y', 'x % 4 < 3', 'x + 1 > x']:
+    check('0', 'return x % 4 > 3;')
+    for expr in ['x % 0 < 4', 'x % y < y', 'x % 4 < 3', 'x % 4 <= 2', 'x % 4 == 3', 'x + 1 > x']:
         check('1', f'return {expr};', False)
 
 

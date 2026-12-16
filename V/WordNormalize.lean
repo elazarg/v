@@ -63,19 +63,28 @@ private def shouldSwap (a b : WordTerm k) : Bool :=
 
 private def ordered (op : Cmp) (a b : WordTerm k) : WordTerm k :=
   match b with
-  | .lit y => if a.upper < y.val then .lit (op.evalWord 0 1) else flagRight op a b
+  | .lit y =>
+    let hi := a.upper
+    if hi < y.val then .lit (op.evalWord 0 1)
+    else if hi ≤ y.val ∧ (op = .le ∨ op = .gt) then .lit (op.evalWord 0 0)
+    else flagRight op a b
   | _ => flagRight op a b
 
 private theorem eval_ordered (xs : Vector Word k) (op : Cmp) (a b : WordTerm k) :
     (ordered op a b).eval xs = op.evalWord (a.eval xs) (b.eval xs) := by
   unfold ordered
   split
-  · split
+  · dsimp only
+    split
     · rename_i y h
       have lt := Nat.lt_of_le_of_lt (a.eval_le xs) h
       cases op <;> simp [eval, Cmp.evalWord, Cmp.test, lt, Nat.ne_of_lt lt,
         Nat.le_of_lt lt, Nat.not_lt.mpr (Nat.le_of_lt lt), Nat.not_le.mpr lt] <;> decide
-    · exact eval_flagRight ..
+    · split
+      · rename_i y _ h
+        have le := Nat.le_trans (a.eval_le xs) h.1
+        rcases h.2 with rfl | rfl <;> simp [eval, Cmp.evalWord, Cmp.test, le, Nat.not_lt.mpr le]
+      · exact eval_flagRight ..
   · exact eval_flagRight ..
 
 def flag (op : Cmp) (a b : WordTerm k) : WordTerm k :=
