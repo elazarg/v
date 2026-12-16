@@ -15,9 +15,14 @@ def snippets(relative):
     return re.findall(r'^```v\n(.*?)^```$', (ROOT / relative).read_text(), re.M | re.S)
 
 
+def excerpt(relative, start):
+    matches = [code for code in snippets(relative) if code.startswith(start)]
+    require(len(matches) == 1, f'expected one {start!r} example in {relative}')
+    return matches[0]
+
+
 def check_timer(cli, folder):
-    guarded, = (code for code in snippets('docs/Verification.md')
-                if code.startswith('fn remaining('))
+    guarded = excerpt('docs/Verification.md', 'fn remaining(')
     reference = folder / 'timer.vlib'
     candidate = folder / 'unguarded.vlib'
     reference.write_text(guarded)
@@ -44,7 +49,9 @@ def check(cli, folder):
     for guide in ('README.md', 'docs/Guide.md'):
         require(f'Lean {version}' in (ROOT / guide).read_text(),
                 f'{guide} should name the pinned Lean {version}')
-    encoder, demo, booking = snippets('README.md')
+    encoder = excerpt('README.md', 'fn encode(')
+    demo = excerpt('README.md', 'pool steps ')
+    booking = excerpt('README.md', 'use "booking.vlib";')
     library = folder / 'examples/library'
     library.mkdir(parents=True)
     codec = library / 'codec.vlib'
@@ -59,7 +66,15 @@ def check(cli, folder):
 
     # The README adapter includes its imports and public surface. Check
     # the shorter excerpt in the reference against that same source.
-    surface, scalar, guarded, comparator, visit, walk, amortized, helper = snippets('docs/Language.md')
+    guide = 'docs/Language.md'
+    surface = excerpt(guide, 'use "booking.vlib";')
+    scalar, = [s for s in snippets(guide) if 'fn double(' in s]
+    guarded, = [s for s in snippets(guide) if 'fn increment(' in s]
+    comparator = excerpt(guide, 'fn compareExchange(')
+    visit = excerpt(guide, 'if index shelf')
+    walk = excerpt(guide, 'fn reachesRoot(')
+    amortized = excerpt(guide, 'repeat len(samples)')
+    helper = excerpt(guide, 'fn appendSample(')
     # Keep the excerpts in sync with the executable examples.
     require(comparator in (LIBRARY / 'network.vlib').read_text(), comparator)
     require(indent(visit, '    ') in (LIBRARY / 'shipping.v').read_text(), visit)
@@ -72,7 +87,7 @@ def check(cli, folder):
     source.write_text(guarded.replace('draw 8;', 'draw 7;'))
     require('drop sample' in invoke(cli, 'check', source, accept=False), guarded)
     require(booking.startswith(surface), surface)
-    submit, = snippets('examples/README.md')
+    submit = excerpt('examples/README.md', 'own fn submitReading(')
     for name, body in (('booking', booking), ('ingest', 'use "ingest.vlib";\n' + submit)):
         shutil.copy(LIBRARY / f'{name}.vlib', folder)
         adapter = folder / 'adapter.vlib'

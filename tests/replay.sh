@@ -5,12 +5,27 @@ set -euo pipefail
 # Frozen reports compare the original one-line diagnostics. Source
 # locations for generated fixtures are checked separately by the CLI suite.
 export V_DIAGNOSTICS=short
+if [[ $# == 2 && $1 == --baseline ]]; then
+  baseline=$(cd -- "$2" && pwd)
+elif [[ $# != 0 ]]; then
+  printf 'usage: bash tests/replay.sh [--baseline DIR]\n' >&2
+  exit 2
+fi
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 # Keep the same executable for every case, even if another build relinks v.
 v="$scratch/v"
-cp .lake/build/bin/v "$v"
+if [[ $# == 2 ]]; then
+  # Verify the actual copy passed to every scorer. A missing archive or
+  # a changed checkout cannot fall back to the development executable.
+  cp "$baseline/v" "$v"
+  python3 -B tests/freeze_trial.py verify "$baseline/before.json" "$v"
+  printf 'Replaying with the verified snapshot checker.\n'
+else
+  cp .lake/build/bin/v "$v"
+  printf 'Compatibility replay with the current checker.\n'
+fi
 
 replay() {
   local expected=$1 script=$2

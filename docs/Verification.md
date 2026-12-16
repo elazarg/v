@@ -10,7 +10,17 @@ The [scoring library](../examples/word-core/score.vlib) sums at most ten decimal
 2. `Core.Program.eval` interprets that syntax without a budget or receipts. Its loop adds work on return from recursion. The executable uses the [traversal accumulator](../V/Traversal.lean). `Core.Code.agrees` identifies both the value and the actual work for every input. `Core.Code.paid` transfers the static ceiling to the interpreter.
 3. [WordEnv.compile](../V/WordLink.lean) retains that agreement in `WordCode.adequate` and proves the public ceiling in `WordCode.within`. `WordEnv.guarantees` transfers both declared bounds to the interpreter. An [owning caller](../V/LinearCount.lean) can use the bound to price a reservation. [Substitution](../V/Replacement.lean) checks the published promise, even if the candidate privately computes a tighter range.
 
-The interpreter and executable share primitive word arithmetic and the charges attached during lowering. A wrong price attached to a primitive can affect both. The [independent digit calculation](../tests/word_core.py) checks the total against the source rules. The proofs start after parsing and name resolution. There is no corresponding general interpreter for ownership or full pools.
+The core interpreter shares primitives and charges with the executable. A wrong price attached during lowering could affect both. The [source interpreter](../V/WordProgram.lean) checks this earlier boundary separately.
+
+### From a word declaration to an execution
+
+[WordSource.runFunction](../V/WordProgramProof.lean) takes a parsed declaration, a word environment and arguments. It evaluates initializers in order, follows the chosen branches and returns the final value and actual work. Each repeat starts with two ticks. Its counter advances or stops with the edited frame. An inner break returns to the outer visit. The interpreter reads statement syntax directly and has no access to the lowered body, its bounds or its receipts.
+
+- [SourceOps](../V/SourceOps.lean) uses unsigned 32-bit vectors for arithmetic, comparisons and selection. The implementation uses finite natural numbers. The equivalence proofs cover wraparound and both zero-divisor cases.
+- `WordSource.lower_adequate` relates every successful lowering to this evaluation on all argument vectors. The proof tracks both the return from a nested block and the case where the block falls through to its continuation.
+- `WordSource.compile_adequate` starts from success of the actual word linker. `WordSource.guarantees` then transfers the declared step limit, result ceiling and exact formula to the source execution. A missing binding, absent return or unsupported operation cannot cause this execution to fail.
+
+The source evaluator shares parsing, call resolution, and the earlier callee’s reference interpreter with the compiler. It checks the caller’s argument evaluation and the charge of the call at its use site. The [executable checks](../TestSuite/Core.lean) independently count nested breaks and [decimal digit visits](../tests/word_core.py). Ownership and full pools still lack an independent general source interpreter.
 
 ## Count a loop independently
 
@@ -41,7 +51,9 @@ For **variable-price bodies**, `Counted.compiled_scan` relates every successful 
 
 [ScanSource.eval](../V/ScanSource.lean) runs the linked instructions in order. It checks natural addresses against the concrete vector, reads the current contents after each mutation and counts setup, loop control and the final failed test. A missing word, invalid address or unsupported instruction can produce no result. **Successful compilation rules this out for every input length.** `ScanSource.adequate` proves that `compileIndexed` gives the source instruction price and that the scan agrees with source evaluation on the complete buffer, all registers and actual work. This includes empty inputs, incomplete groups at the end, overlapping accesses and variable-price calls. No per-instruction agreement hypothesis remains.
 
-The two paths share primitive word operations, the address expression arithmetic and its price, and the slot resolver for assignment and load targets. The source evaluator starts with a linked syntax tree. Parsing, library visibility, the choice of machine charges and other traversal forms remain outside this comparison.
+[AddressMachine](../V/AddressMachine.lean) emits a postfix instruction sequence and uses its length as the address price. Its evaluator checks the final position against the vector length. `push` proves the stack effect for an arbitrary initial stack and remaining program. `price_eq` identifies the instruction count with the compiler’s price. `resolve` proves that a successfully compiled address reaches the same in-bounds position at every live cursor.
+
+The source evaluator starts with linked syntax. It shares the assignment and load destination resolver, vector operations and the earlier callee’s interpreter. It treats cursor and array names as resolved. Parsing, visibility, the choice of physical machine charges and other traversal forms remain outside this comparison.
 
 ## Check a word result as well as its price
 
@@ -83,9 +95,24 @@ For a helper priced at `p`, the reserved scan cost is `3 + n*(7 + p)`. The seven
 
 1. [Relink.verify](../V/Relink.lean) visits calls throughout each affected expression. It checks the closed helper already bound at that site against the proposed word with the same name. Both must publish matching exact contracts. The proof uses the ordinary `WordEnv.resolve` to identify the replacement expression. When the original expression compiles, so does the replacement, with equal data and a ceiling no higher.
 2. [Relink.checkScan](../V/RelinkScan.lean) composes the argument across instructions and visits. `Actions.scan` proves equality of the entire resulting state, even with different accumulated work. `Actions.paid` bounds the replacement using the original per-word rate. `Scan.source` gives a single output state for both linked source evaluations, with a distinct step count for each.
-3. [Relink.checkClient](../V/ScanClient.lean) carries the two successful production tail compiler equations. Each leading scan resumes with equal data and register values. An unchanged continuation can therefore compute a return value or perform more edits. `Tails.init` reinstates the same local initialization on both sides. The resulting tails agree on the exit, buffer including capacity, and peak call depth. `Tails.paid` uses the original static ceiling. It permits a path that was cheap on one input to become more expensive.
+3. [Rebound.sound](../V/ScanControl.lean) carries equality through a block for either loop pricing rule and both spare-slot states. The proof relates continuations only when their compilation succeeds. This matters when both arms return and the unused suffix would fail the missing-return check. The source relation visits both branches and every counted scan. It cannot skip a changed helper just because an earlier call or a different loop intervenes.
+4. [Rebound.program](../V/ScanProgram.lean) handles entry guards, reservation, and delegation to fixed or fallible helpers. A successful resize can change the live length before the next scan. Refusal bypasses it. [Client.receipt](../V/ScanClient.lean) reinstates the same local initialization and compares the actual exit, result word, whole buffer including capacity, temporary cells and peak frames for every input and available space. It checks both price polynomials and the resulting preflight price. A particular input can spend more after relinking.
 
-For the five words in [scan.v](../examples/exact-words/scan.v), both links return 17 and leave `[14, 8, 8, 0, 17]`. The [differential tests](../tests/scan_relink.py) rebuild the example against each provider and independently calculate both prices, actual charges, refunds and data. These claims concern the checked transformation of the scan prefix. Changing imports globally may also change initializers or later code. Whole-pool equivalence and the behavior of unrelated functions are outside the guarantee.
+For the five words in [scan.v](../examples/exact-words/scan.v), both links return 17 and leave `[14, 8, 8, 0, 17]`. The [tests](../tests/scan_relink.py) independently calculate charges, refunds and data, replace one helper at a time in nested branches, and exercise refusal, spare capacity and growth after a delegated call.
+
+The comparison uses the ordinary program compiler’s first-visit estimate for both bodies before any public padding or alternative price search. It changes word calls inside counted index loops in the named routine. A global change of imports can also affect local initializers, other scans in callees and statements outside those loops. Read the [command scope](Modularity.md#checking-word-replacements-inside-array-code) before applying a result to a library.
+
+### From a fixed scan to an owner
+
+[Client.fixed](../V/ScanClient.lean) recovers a fixed replacement when the reference is fixed. [Tails.loan](../V/OwnerRelink.lean) uses a common price covering the original length bound and passes both the returned word and the edited array to the owning code. `Tails.discard` covers a caller that drops the result. `Tails.into` covers a caller that binds the word and executes an arbitrary continuation with a proved storage requirement. Reusing a tighter argument-dependent quote would need additional evidence.
+
+`Linear.Code.Preserves` strengthens resource portability with equality of the full typed output. It composes through sequencing, exit handlers, either side of an owned pair, argument passing and dispatch. The proof first compares the outputs with all funding requests allowed. Readiness then gives the same receipts under a gate funding the original estimate. [Pool.State.same_call](../V/OwnerRelink.lean) uses the actual preflight gate for a resolved input pattern. The two receipts may charge differently. This result requires the relation on the two compiled bodies. An arbitrary pair of resource-compatible owners need not satisfy it.
+
+### Compare two closed pools
+
+[Pool.compareClosed](../V/PoolComparison.lean) prepares two closed, linked plans and checks their chronological observations. Each event includes the action and handles, full flag, branch or return word, unbound scalar results, and the live store. Capturing the store at each step catches a difference that a later overwrite or drop would hide. `ownerValue_injective` proves that equal projections of two owners of the same port imply equality of the owners. It visits only the active branch, including private pending data, cursor position and saved words. Jobs expose the entry name, arguments and fuel. Their code can differ.
+
+`Comparison.sound` ties the observations to both executions and proves the work bound and ledger balance separately for each one. This is evidence for the supplied runs only. It uses the existing plan and settlement semantics. It cannot establish source-level equivalence, compare arbitrary hidden code or prove that different pool inputs produce equal behavior. The [worked comparison](Modularity.md#compare-two-closed-executions) shows a resource-compatible error.
 
 ## Audit one replacement
 
@@ -189,6 +216,13 @@ import V
 #print V.Linear.Code.KeepsSinks
 #check V.Pipe.duplicate_control
 #check V.Pipe.Redirect.valid_after
+#check V.WordSource.guarantees
+#check V.Borrow.Indexed.AddressMachine.resolve
+#check V.Relink.Client.receipt
+#check V.Relink.Tails.into
+#check V.Pool.State.same_call
+#check V.Pool.ownerValue_injective
+#check V.Pool.Comparison.sound
 #check V.Pool.check_sound
 LEAN
 lake env lean tests/Audit.lean
@@ -217,4 +251,4 @@ The [audit](../tests/Audit.lean) checks every declaration in Main and its import
 - **LLVM experiments.** [`Memory.compiled_receipt`](../experimental/llvm/Memory.lean) checks two V programs that differ by one load. [`Alias.safe_iff`](../experimental/llvm/Alias.lean) shows when a store between two loads can invalidate reuse. Both use the same [checked block](../V/IndexGuard.lean) as the compiler. The proofs concern V. [LLVM and native comparisons](../experimental/llvm/README.md) are separate experiments.
 - **RV32.** [`Scan.simulation`](../V/Scan.lean) requires agreement on stopping and preservation of a relation at each live visit. [`Loop.live` and `word_bytes`](../experimental/rv32/RV32/Loop.lean) establish cursor and offset arithmetic in a word model. The [separate replay](../experimental/rv32/README.md) compares compiled behavior. Its [lowering pass](../experimental/rv32/RV32/Lower.lean) rejects calls inside checked blocks. Connecting the emitted instructions and ELF execution to V semantics remains open.
 
-Lean checks the proofs against the definitions. Running the CLI additionally relies on the Lean compiler, runtime and host. Use `lake test` for executable regressions and `bash tests/replay.sh` for the [archived AI trials](Evaluation.md). Keep behavioral controls even when a resource proof passes.
+Lean checks the proofs against the definitions. Running the CLI additionally relies on the Lean compiler, runtime and host. The [documentation check](../tests/doc_blocks.py) runs every V fence in the README, guides and examples. It inserts fragments into executable contexts, restores explicitly elided branches from their examples and checks the rejection examples against their expected failures. Use `lake test` for executable regressions and `bash tests/replay.sh` for the [archived AI trials](Evaluation.md). Keep behavioral controls even when a resource proof passes.

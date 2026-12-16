@@ -173,9 +173,39 @@ lake exe v check experimental/generic/descending.vlib --against experimental/gen
 lake exe v check examples/exact-words/compact.vlib --against examples/exact-words/scan.vlib --scan accumulate
 ```
 
-Here `accumulate` names a public array function in the **reference client**. The candidate supplies word helpers. The command rebinds all word calls in the consecutive counted index loops at the start of the function body. This includes calls inside arguments and unselected arms of `select`. Each reference helper must have an exact result formula. V checks its candidate against the original call’s bound code, so a shadowing definition cannot stand in for a private helper. The candidate need only export the names used by those scans.
+Here `accumulate` names a public array function in the **reference client**. The candidate supplies word helpers. The command rebinds all word calls in every counted index loop in that body, including loops inside either branch and loops reached after a helper call, reservation or append. This includes calls inside arguments and unselected arms of `select`. Each reference helper must have an exact result formula. V checks its candidate against the original call’s bound code, so a shadowing definition cannot stand in for a private helper. The candidate need only export the names used by those scans.
 
-The example checks two scans and lowers the inferred body ceiling from `51*n + 10` to `34*n + 10`. The result and array contents agree at all lengths. The prices include initialization and the unchanged continuation. They exclude caller dispatch and any padding in a declared budget. The command makes no file changes. It leaves initializers and everything from the first non-scan statement onward bound as before. [See the proof and its scope](Verification.md#relink-a-sequence-of-scans).
+The example checks two scans and lowers the inferred body ceiling from `51*n + 10` to `34*n + 10`. The result and array contents agree at all lengths. The prices include initialization and continuations. They use the first-visit estimate and exclude caller dispatch and any padding in a declared budget. A growing routine must also keep its spare-slot ceiling. The [proof](Verification.md#relink-a-sequence-of-scans) covers refusal and the temporary storage of a resize. It applies to ordinary single-array routines. Streams and operations inside other traversal forms keep their own checking rules.
+
+The command makes no file changes. Initializers, tests, ordinary statements outside counted loops and separately defined array callees retain their original bindings. A global change of imports can affect these too. A fixed scan can feed a [proved owning continuation](Verification.md#from-a-fixed-scan-to-an-owner) under a shared length-based price. The CLI does not infer this stronger relation for arbitrary owner source files.
+
+### Compare two closed executions
+
+`v compare LEFT.v RIGHT.v` admits both pools independently and compares each event in order. Here the direct and buffered providers agree on the data at all eight events. They spend 26 and 30 steps and peak at nine and ten cells respectively.
+
+```sh
+v=.lake/build/bin/v
+dir=$(mktemp -d)
+cp examples/library/sample-log*.vlib "$dir/"
+sed 's/sample-log-buffered/sample-log/' examples/library/sample-log-pair.v > "$dir/direct.v"
+"$v" compare "$dir/direct.v" examples/library/sample-log-pair.v
+```
+
+For a negative control, run the following from the repository root. The contract check passes. The final command fails at event 7, the first call to `serve`. The pending count at index zero is 3 in the reference and 0 in the faulty version. The return word alone would miss it.
+
+```sh
+v=.lake/build/bin/v
+trial=trials/15-queue-service
+dir=$(mktemp -d)
+cp "$trial/ignore-limit.vlib" "$dir/"
+sed 's/attempt-1/ignore-limit/' "$trial/ticks.v" > "$dir/changed.v"
+"$v" check "$trial/ignore-limit.vlib" --against "$trial/attempt-1.vlib" serve
+"$v" compare "$trial/ticks.v" "$dir/changed.v"
+```
+
+The [comparison](Verification.md#compare-two-closed-pools) is deliberately strict about action kinds, handle names and order, active owner variants, queue representation and buffer capacities. It compares intermediate data even when later discarded. It ignores expression spelling, source positions and differences in ledger charges. A changed action sequence can fail even if final application outputs match. A successful comparison applies only to those two executions.
+
+
 
 **Fixed edits**
 

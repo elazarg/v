@@ -42,7 +42,8 @@ The project studies what AI authors can implement and predict from public contra
 3. [Extract a writing helper](docs/Interactions.md#can-a-helper-perform-the-store). Check which positions survive a call and how much it adds to the cost. Then [collect meter counts twice](docs/Interactions.md#extract-a-helper-from-an-amortized-loop) to expose an incorrect store.
 4. [Follow two sink keys](docs/Verification.md#follow-two-sink-keys). See how a body can satisfy its budget while returning the same handle twice.
 5. [Relink the helpers in two array scans](docs/Verification.md#relink-a-sequence-of-scans). Check that the new helpers preserve every output word and the final cursor while lowering the ceiling from `51*n + 10` to `34*n + 10`.
-6. [Inspect the Lean claims](docs/Verification.md). Check which inputs each theorem covers and which assumptions it uses.
+6. [Compare two closed pools](docs/Modularity.md#compare-two-closed-executions) with `v compare LEFT.v RIGHT.v`. See the first changed word or owner exit, even if both programs later discard the data.
+7. [Inspect the Lean claims](docs/Verification.md). Check which inputs each theorem covers and which assumptions it uses.
 
 ```sh
 .lake/build/bin/v explore examples/library/guarded-work.v --cells 5,6,7
@@ -56,7 +57,7 @@ python3 -B tests/redirect.py
 lake env lean tests/Audit.lean
 ```
 
-For a first attempt on an unfamiliar task, try [two rounds of queue service](trials/15-queue-service/REPORT.md). The AI author predicted exactly 144 steps. A one-word change to the program keeps that budget and serves the wrong queues. The [evaluation archive](docs/Evaluation.md) separates these trials from development examples.
+For a first attempt on an unfamiliar task, try [two rounds of queue service](trials/15-queue-service/REPORT.md). The AI author predicted exactly 144 steps. A one-word change to the program keeps that budget and serves the wrong queues. An [exhaustive development check](docs/Evaluation.md#small-queue-controls) tests six resource-compatible faults on the same task. The [evaluation archive](docs/Evaluation.md) separates these controls from the first submissions.
 
 ## Reuse an array library
 

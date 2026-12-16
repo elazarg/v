@@ -47,6 +47,25 @@ A separate [weighted histogram exercise](../trials/11-histogram/REPORT.md) teste
 
 All [example libraries](../examples/library), all twelve unseen trials and three follow-up exercises now count as development material. Future trials must use fresh material. The prediction below records the state before the first trial.
 
+### Small queue controls
+
+This is a development study of an exposed task. It contributes no new independent author samples. Reproduce it with `python3 -B tests/queue_contrast.py .lake/build/bin/v`.
+
+The [test](../tests/queue_contrast.py) enumerates every array of zero to three queues with counts from zero to two. The budget and limit each range from zero to three, giving 640 inputs. For each prefix, its total service must be the smaller of the original budget and the sum of the individually capped demands. Subtracting adjacent prefix totals gives each queue’s service. This calculation avoids updating the budget in a loop like the submission.
+
+The [submission](../trials/15-queue-service/attempt-1.vlib) agrees on every input. Each faulty version passes the resource comparison and spends the same number of steps as the submission for every case. For each batch of 32 fresh arrays, [pool comparison](Modularity.md#compare-two-closed-executions) reports the first differing event or confirms agreement throughout. The data columns can overlap.
+
+| Fault | Wrong cases | Wrong arrays | Wrong returned budgets |
+| --- | ---: | ---: | ---: |
+| [Ignore the limit](../trials/15-queue-service/ignore-limit.vlib) | 150 | 150 | 132 |
+| Serve in reverse order | 142 | 142 | 0 |
+| Keep the original budget at each visit | 324 | 142 | 324 |
+| Replace the queue’s demand with the limit | 206 | 206 | 102 |
+| Leave queue lengths unchanged | 324 | 324 | 0 |
+| Return the final service amount | 288 | 0 | 288 |
+
+The last two controls isolate the two observations. An oracle restricted to either the buffer or the returned word misses one of them. Five faults were added during development after the submission was visible. The first is the archived control. These counts describe the stated finite domain and say nothing about the frequency of mistakes by new authors.
+
 ## Question and prediction
 
 Can a programmer implement a previously unseen library against a frozen V toolchain, preserving its behavior, sharing its implementation across clients and checking its resource contracts?
@@ -104,6 +123,10 @@ python3 tests/freeze_trial.py verify "$baseline/before.json"
 ```
 
 Retain this directory in the trial archive outside the checkout. After development resumes, use `verify-cli` with the trusted manifest and saved executable to check the binary alone. The full `verify` command also checks the current source tree and build. Archive the source revision and runtime dependencies separately.
+
+To repeat a **whole archive replay at the recorded revision**, restore its source tree and run `bash tests/replay.sh --baseline "$baseline"`. The script copies the retained checker to a temporary directory and verifies that copy and every recorded input before invoking any scorer. It needs no current build. A changed source, scorer, fixture or checker stops the run. Only run archived binaries from a trusted source. The hashes verify byte identity. Provenance requires independent evidence.
+
+With no option, `bash tests/replay.sh` tests compatibility with the current build. CI records a snapshot of the revision under test and runs the verified mode against it. Neither mode recreates a trial’s historical first run in the absence of its original checker and inputs.
 
 For a test of library abstraction, freeze the library source and public interface alongside the language before choosing a fresh client. Measure which facts the client had to learn from the implementation, which bounds it could establish from the interface and any changes required outside the library. The [reservation study](Ownership.md) supplies a development example. It is outside the blind trials.
 
