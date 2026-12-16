@@ -193,9 +193,11 @@ pool header. An added export can conflict with an importer even when
 the provider alone passes `--against`. No file is modified. For a concrete data guarantee, give the
 pool a `delivers` clause as in [the sample log](Log.md). Without a header,
 relinking checks elaboration and reports the new inferred budget.
-The [pool theorems](Verification.md#pool-commands) apply separately to
-the original and rebuilt programs. The graph rewrite itself has no
-substitution theorem.
+The [relink certificate](V2/SourceClaims.lean) records the original
+registry, the provider selected by path, compatibility and the rebuilt
+registry. The client path and pool tokens must match. `Parsed.relink_sound`
+then gives the original header guarantee for both programs at every
+allowed storage size. A header without `delivers` permits different data.
 
 A lower worst-case ceiling can still increase the cost of a particular
 exit. The [regression test](tests/review.py) replaces a costly refusal
