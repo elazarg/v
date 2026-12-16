@@ -1,4 +1,5 @@
 import V.Interface
+import V.Iteration
 
 namespace V.Static
 open Store
@@ -188,14 +189,11 @@ def branch (x : Block i k) (y : Block j k) : Block (sum i j) k :=
 def loop (n : Nat) (x : Block i i) : Block i i :=
   ⟨.loop n x.code, .loop x.shape, n * x.growth, x.plan.times n, 1 + x.weight,
     by rw [x.correctGrowth, infer], by rw [x.correctOffer, offer],
-    1, Fact.Analysis.single (if n = 0 then Fact.Flow.same else Fact.forget),
+    1 + n * x.flowWeight, Fact.Analysis.loop n x.summarize,
     fun env => .loop n (x.link env), by rw [x.original], x.portable.times n,
-    fun env => .loop (x.shaped env), fun env => (x.priced env).times n, by
-      intro env fuel a s
-      apply Fact.Describes.single
-      cases n
-      · exact Fact.Describes.same _
-      · exact Fact.forget_sound _ _,
+    fun env => .loop (x.shaped env), fun env => (x.priced env).times n,
+    fun env => Fact.Analysis.loop_sound i.view ((x.link env).run sem) x.summarize
+      (x.covers env) n,
     x.calls.map (Prog.loop n)⟩
 
 def call (x : Block i j) : Block i j :=

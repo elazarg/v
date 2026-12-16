@@ -3,14 +3,11 @@ import V.Post.Path
 /-!
 # Preservation of procedure postconditions
 
-Match both the public name and its resolved position. A stronger literal
-bound suffices. A symbolic promise retains the same input observation.
-The order of clauses is irrelevant.
+Match both the public name and its resolved position. A stronger bound
+suffices. A symbolic promise retains the same input observation. The
+order of clauses is irrelevant.
 -/
 namespace V.Fact
-
-private def subject (c : Clause) : String :=
-  (c.text.splitOn " >= ").headD c.text
 
 /-- A provider can require less room for the same exit, or guarantee
 that exit unconditionally. Keep both the public label and its meaning. -/
@@ -18,10 +15,15 @@ def Guard.covers : Option Guard → Option Guard → Bool
   | none, _ => true
   | some _, none => false
   | some a, some b =>
-    decide (a.label = b.label ∧ a.path = b.path ∧ a.minimum ≤ b.minimum)
+    decide (a.label = b.label ∧ a.path = b.path ∧ a.direction = b.direction) &&
+      (match a.direction with
+        | .lower => decide (a.threshold ≤ b.threshold)
+        | .upper => decide (b.threshold ≤ a.threshold))
 
 theorem Guard.covers_refl (g : Option Guard) : Guard.covers g g = true := by
-  cases g <;> simp [covers]
+  cases g with
+  | none => rfl
+  | some g => cases e : g.direction <;> simp [covers, e]
 
 theorem Guard.covers_sound {a b : Option Guard} {x : Tree}
     (ok : Guard.covers a b = true) (h : Met b x) : Met a x := by
@@ -31,41 +33,46 @@ theorem Guard.covers_sound {a b : Option Guard} {x : Tree}
     cases b with
     | none => contradiction
     | some b =>
-      simp only [covers, decide_eq_true_eq] at ok
-      simp only [Met, ok.2.1]
-      exact Nat.le_trans ok.2.2 h
+      simp only [covers, Bool.and_eq_true, decide_eq_true_eq] at ok
+      obtain ⟨⟨_, path, dir⟩, le⟩ := ok
+      cases e : a.direction <;>
+        simp [Met, path, ← dir, e, Direction.holds] at le h ⊢ <;> omega
+
+/-- Order terms by their values. When both refer to an input, its
+public name must agree as well as its resolved position. -/
+private def namedLe (a b : Term) (ia ib : String) : Bool :=
+  a.le b && match a, b with
+    | .ref .., .ref .. => decide (ia = ib)
+    | _, _ => true
 
 def Clause.covers (actual required : Clause) : Bool :=
-  Guard.covers actual.guard required.guard && decide (actual.path = required.path) &&
+  Guard.covers actual.guard required.guard &&
+    decide (actual.path = required.path ∧ actual.result = required.result) &&
     match actual.bound, required.bound with
-    | none, none => decide (actual.text = required.text)
-    | some (.lit a), some (.lit b) => decide (subject actual = subject required ∧ b ≤ a)
-    | some (.ref p), some (.ref q) => decide (actual.text = required.text ∧ p = q)
+    | .tag, .tag => true
+    | .lower a, .lower b => namedLe b a required.input actual.input
+    | .upper a, .upper b => namedLe a b actual.input required.input
     | _, _ => false
 
 theorem Clause.covers_refl (c : Clause) : c.covers c = true := by
   unfold covers
   rw [Guard.covers_refl]
   cases c.bound with
-  | none => simp
-  | some t => cases t <;> simp
+  | tag => simp
+  | lower t | upper t => cases t <;> simp [namedLe]
 
 theorem Clause.covers_sound {a b : Clause} {x y : Tree}
     (ok : a.covers b = true) (h : a.Holds x y) : b.Holds x y := by
-  obtain ⟨p, aa, ta, ga⟩ := a
-  obtain ⟨q, bb, tb, gb⟩ := b
+  obtain ⟨p, aa, ta, ia, ga⟩ := a
+  obtain ⟨q, bb, tb, ib, gb⟩ := b
   simp only [covers, Bool.and_eq_true, decide_eq_true_eq] at ok
-  obtain ⟨⟨guardOk, rfl⟩, valid⟩ := ok
+  obtain ⟨⟨guardOk, rfl, _⟩, valid⟩ := ok
   intro met
   specialize h (Guard.covers_sound guardOk met)
-  cases aa with
-  | none => cases bb <;> simp_all [Guarantee]
-  | some av =>
-    cases bb with
-    | none => cases av <;> simp_all
-    | some bv =>
-      cases av <;> cases bv <;> simp_all [Guarantee, Term.eval]
-      exact fun present => Nat.le_trans valid.2 (h present)
+  cases aa <;> cases bb <;> simp only [namedLe, Bool.and_eq_true] at valid <;> try contradiction
+  · exact h
+  · exact fun present => Nat.le_trans (Term.le_sound valid.1 x) (h present)
+  · exact fun present => Nat.le_trans (h present) (Term.le_sound valid.1 x)
 
 def covers (actual required : List Clause) : Bool :=
   required.all fun b => actual.any fun a => a.covers b

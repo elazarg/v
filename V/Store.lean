@@ -37,11 +37,14 @@ def wordSize : Account Word :=
   ⟨fun _ => 0, fun _ => 0, fun _ => 0, fun _ => 0, fun w => .atom w.toNat⟩
 def savedSize : Account Saved :=
   ⟨fun _ => 0, fun _ => 1, fun _ => 0, fun _ => 0, fun w => .atom w.value.toNat⟩
+/-- Observe both sides of a buffer's capacity. A pending write adds
+its width without changing the initialized prefix. The pair layout is
+private to the checker. Source contracts use the named projections. -/
 def bufferSize : Account Buffer :=
-  ⟨fun b => b.data.length, Buffer.cells, fun _ => 0, fun b => b.stock.phi, fun b => .atom b.spare⟩
+  ⟨fun b => b.data.length, Buffer.cells, fun _ => 0, fun b => b.stock.phi, fun b => .pair (.atom b.spare) (.atom b.data.length)⟩
 def pendingSize : Account Pending :=
   ⟨fun p => p.buf.data.length + p.width, fun p => p.buf.cells, Pending.held, fun p => p.stock.phi,
-    fun p => .atom p.width⟩
+    fun p => .pair (.atom p.width) (bufferSize.view p.buf)⟩
 
 section
 variable {α β : Type}

@@ -85,12 +85,17 @@ private def project (ts : Types) (k : Kind) (result : Bool) : Parser Projection 
           let some p := (ts.measures tag).lookup key
             | throw s!"'{tag}' has no public measure '{key}'"
           pure p
-        | .buffer => do
-          unless key == "spare" do throw s!"expected 'spare' on an array, found '{key}'"
-          pure []
-        | .pending => do
-          unless key == "width" do throw s!"expected 'width' on a pending reservation, found '{key}'"
-          pure []
+        | .buffer => match key with
+          | "spare" => pure [.fst]
+          | "length" => pure [.snd]
+          | _ => throw s!"expected 'spare' or 'length' on an array, found '{key}'"
+        | .pending => match key with
+          | "width" => pure [.fst]
+          -- Before commit, spare capacity includes the reserved suffix.
+          | "spare" => pure [.snd, .fst]
+          -- The initialized prefix excludes the reserved suffix.
+          | "length" => pure [.snd, .snd]
+          | _ => throw s!"expected 'width', 'spare' or 'length' on a pending reservation, found '{key}'"
         | _ => throw s!"no resource measure '{key}' on this type"
       if ← accept "." then throw s!"cannot project through measure '{key}'"
       return ⟨dirs.reverse ++ suffix, String.intercalate "." labels.reverse, false⟩
@@ -128,42 +133,64 @@ private def inputAmount (ts : Types) (params : Fields) (key : String) (allowWord
   let p ← project ts k false
   return (base ++ p.path, key ++ "." ++ p.text)
 
-private def lowerBound (ts : Types) (params : Fields) : Parser (Fact.Term × String) := do
+private def boundTerm (ts : Types) (params : Fields) : Parser (Fact.Term × String) := do
   let key ← pop
   unless Scalar.isName key do
     let some n := Scalar.word? key | throw s!"expected a word literal or input measure, found '{key}'"
-    return (.lit n.toNat, toString n.toNat)
+    return (.lit n.toNat, "")
   let (path,label) ← inputAmount ts params key true
-  return (.ref path, label)
+  let op :: rest ← get | return (.ref path, label)
+  unless op == "+" || op == "-" do return (.ref path, label)
+  set rest
+  let raw ← pop
+  let some offset := Scalar.word? raw | throw s!"expected a word literal after '{op}', found '{raw}'"
+  let n := offset.toNat
+  let term : Fact.Term := if op == "+" then .ref path 0 n else .ref path n 0
+  return (term, label)
+
+private def comparison : Parser (Option Fact.Direction) := do
+  if ← accept ">=" then return some .lower
+  if ← accept "<=" then return some .upper
+  return none
 
 private def exitGuard (ts : Types) (params : Fields) : Parser (Option Fact.Guard) := do
   unless ← accept "when" do return none
   let (path,label) ← inputAmount ts params (← name) false
-  expect ">="
+  let some dir ← comparison | throw s!"expected '>=' or '<=' after '{label}'"
   let value ← pop
   let some n := Scalar.word? value | throw s!"expected a guard threshold literal, found '{value}'"
-  return some ⟨path, n.toNat, label⟩
+  return some ⟨path, n.toNat, label, dir⟩
 
-private def clause (ts : Types) (params results : Fields) : Parser Fact.Clause := do
+/-- Exact amounts expand into two ordinary inequalities. They share the
+same resolved result path and input expression. -/
+private def clause (ts : Types) (params results : Fields) : Parser (List Fact.Clause) := do
   let key ← name
   let (k,base) ← field results key "result"
   expect "."
   let p ← project ts k true
   let label := key ++ "." ++ p.text
+  let op ← comparison
+  let eq ← accept "=="
   if p.isTag then
-    if ← accept ">=" then throw s!"'{label}' is a tag, expected a resource measure"
-    return ⟨base ++ p.path, none, label, ← exitGuard ts params⟩
-  expect ">="
-  let (term,text) ← lowerBound ts params
+    if op.isSome || eq then throw s!"'{label}' is a tag, expected a resource measure"
+    return [⟨base ++ p.path, .tag, label, "", ← exitGuard ts params⟩]
+  unless op.isSome || eq do throw s!"expected '>=', '<=' or '==' after '{label}'"
+  if op.isSome && eq then throw s!"multiple comparisons after '{label}'"
+  let (term,input) ← boundTerm ts params
   if ← accept "when" then throw "only an exit tag can have a 'when' guard"
-  return ⟨base ++ p.path, some term, label ++ " >= " ++ text, none⟩
+  let atPath := fun bound => Fact.Clause.mk (base ++ p.path) bound label input none
+  match op with
+  | some .lower => return [atPath (.lower term)]
+  | some .upper => return [atPath (.upper term)]
+  | none => return [atPath (.lower term), atPath (.upper term)]
 
-/-- Read the zero or more clauses preceding the procedure body. -/
+/-- Count normalized clauses, including both sides of each equality. -/
 def postconditions (ts : Types) (params results : Fields) : Parser (List Fact.Clause) := do
   let mut clauses := []
   for _ in [:65] do
     unless ← accept "ensures" do return clauses.reverse
-    clauses := (← clause ts params results) :: clauses
+    clauses := (← clause ts params results).reverse ++ clauses
+    if clauses.length > 64 then break
   throw "more than 64 procedure postconditions"
 
 end V.Named

@@ -155,7 +155,7 @@ private theorem readMark_sound (key : String) (xs : Fields) (v : Value xs)
     all_goals exact rest
 
 private def exprMark (xs : Fields) (m : Fact.Mark) : Scalar.Expr → Fact.Mark
-  | .lit x => .atom (.lit x.toNat) true
+  | .lit x => .known (.lit x.toNat)
   | .var key => readMark key xs m
   | _ => .unknown
 
@@ -164,7 +164,7 @@ private theorem exprMark_sound (xs : Fields) (v : Value xs) (e : Scalar.Expr)
     Fact.Holds root (exprMark xs m e) (.atom (e.eval (env xs v)).toNat) := by
   cases e
   case var key => exact readMark_sound key xs v h
-  case lit x => exact ⟨Nat.le_refl _, fun _ => rfl⟩
+  case lit x => exact Fact.known_ok rfl
   all_goals simp [exprMark,Fact.Holds]
 
 def word (xs : Fields) (e : Scalar.Expr) : Code (layout xs) (.pair .word (layout xs)) :=

@@ -1,4 +1,4 @@
-import Std
+import V.Amount
 
 /-!
 # Observable amounts on linear owners
@@ -10,83 +10,143 @@ Unknown parts are always safe to forget. A list represents alternatives.
 -/
 namespace V.Fact
 
-inductive Dir where
-  | fst | snd | inl | inr
-  deriving Repr, DecidableEq
-
-abbrev Path := List Dir
-
+/-- The amount remaining after consuming up to `take` and returning `give`.
+Keeping both tracks the floor at zero as well as the net change. -/
 inductive Term where
   | lit (n : Nat)
-  | ref (path : Path)
+  | ref (path : Path) (take : Nat := 0) (give : Nat := 0)
   deriving Repr, DecidableEq
+
+inductive Direction where
+  | lower
+  | upper
+  deriving Repr, DecidableEq
+
+def Direction.op : Direction → String
+  | .lower => ">="
+  | .upper => "<="
+
+def Direction.holds : Direction → Nat → Nat → Prop
+  | .lower, t, n => t ≤ n
+  | .upper, t, n => n ≤ t
 
 structure Guard where
   path : Path
-  minimum : Nat
+  threshold : Nat
   label : String
+  direction : Direction
+  deriving Repr, DecidableEq
+
+inductive Bound where
+  | tag
+  | lower (t : Term)
+  | upper (t : Term)
   deriving Repr, DecidableEq
 
 structure Clause where
   path : Path
-  bound : Option Term
-  text : String
+  bound : Bound
+  result : String
+  input : String
   guard : Option Guard := none
   deriving Repr, DecidableEq
+
+private def Term.text (input : String) : Term → String
+  | .lit n => toString n
+  | .ref _ take give =>
+    let debit := if take == 0 then "" else s!" - {take}"
+    let credit := if give == 0 then "" else s!" + {give}"
+    s!"{input}{debit}{credit}"
+
+/-- Paths determine the semantics. Result and input labels preserve the
+published API independently of the formatting used in diagnostics. -/
+def Clause.text (c : Clause) : String :=
+  match c.bound with
+  | .tag => c.result
+  | .lower t => s!"{c.result} >= {t.text c.input}"
+  | .upper t => s!"{c.result} <= {t.text c.input}"
 
 def Clause.describe (c : Clause) : String :=
   match c.guard with
   | none => c.text
-  | some g => s!"{c.text} when {g.label} >= {g.minimum}"
-
-inductive Tree where
-  | atom (n : Nat)
-  | pair (a b : Tree)
-  | inl (x : Tree)
-  | inr (x : Tree)
-  deriving Repr, DecidableEq
-
-def Tree.get : Tree → Path → Nat
-  | .atom n, [] => n
-  | .pair a _, .fst :: p => a.get p
-  | .pair _ b, .snd :: p => b.get p
-  | .inl x, .inl :: p | .inr x, .inr :: p => x.get p
-  | _, _ => 0
+  | some g => s!"{c.text} when {g.label} {g.direction.op} {g.threshold}"
 
 def Guard.Met (g : Option Guard) (x : Tree) : Prop :=
   match g with
   | none => True
-  | some g => g.minimum ≤ x.get g.path
+  | some g => g.direction.holds g.threshold (x.get g.path)
 
 def Term.eval (root : Tree) : Term → Nat
   | .lit n => n
-  | .ref p => root.get p
+  | .ref p take give => root.get p - take + give
 
-def Term.le : Term → Term → Bool
-  | .lit a, .lit b => decide (a ≤ b)
-  | .ref p, .ref q => decide (p = q)
-  | .lit a, .ref _ => decide (a = 0)
-  | .ref _, .lit _ => false
+def Term.amount : Term → Amount
+  | .lit n => .lit n
+  | .ref p take give => .ref p take give
+
+@[simp] theorem Term.eval_amount (t : Term) (root : Tree) :
+    t.amount.eval root = t.eval root := by
+  cases t <;> simp [amount, eval]
+
+def Term.le (a b : Term) : Bool := a.amount.le b.amount
+
+@[simp] theorem Term.le_refl (a : Term) : a.le a = true := Amount.le_refl _
 
 theorem Term.le_sound {a b : Term} (ok : a.le b = true) (root : Tree) :
     a.eval root ≤ b.eval root := by
-  cases a <;> cases b <;> simp [le,eval] at *
-  all_goals simp_all
+  simpa only [eval_amount] using Amount.le_sound (x := a.amount) (y := b.amount) ok root
+
+/-- A single upper bound remains a single term under substitution. -/
+def Term.shift (t : Term) (take give : Nat) : Term :=
+  match t with
+  | .lit n => .lit (n - take + give)
+  | .ref p a b =>
+    let g := (Demand.ofGate a b).seq (.ofGate take give)
+    .ref p g.peak (g.remaining g.peak)
+
+@[simp] theorem Term.eval_shift (root : Tree) (t : Term) (take give : Nat) :
+    (t.shift take give).eval root = t.eval root - take + give := by
+  cases t with
+  | lit => rfl
+  | ref p a b =>
+    rw [← eval_amount, shift, amount, ← Amount.shift_ref, Amount.eval_shift, Amount.eval_ref]
+    rfl
+
+namespace Upper
+
+/-- Every member is a valid upper bound. Forgetting any or all of
+them is safe. Bound intermediate work between procedure summaries. -/
+def cap (xs : List Term) : List Term :=
+  if xs.length ≤ 128 then xs.eraseDups else []
+
+theorem mem_cap {xs : List Term} {t : Term} (h : t ∈ cap xs) : t ∈ xs := by
+  unfold cap at h
+  split at h
+  · exact List.mem_eraseDups.mp h
+  · contradiction
+
+end Upper
 
 inductive Mark where
   | unknown
-  | atom (t : Term) (exact : Bool)
+  | atom (t : Amount) (uppers : List Term)
   | pair (a b : Mark)
   | inl (x : Mark)
   | inr (x : Mark)
   deriving Repr, DecidableEq
 
+def Mark.known (t : Term) : Mark := .atom t.amount [t]
+
 def Holds (root : Tree) : Mark → Tree → Prop
   | .unknown, _ => True
-  | .atom t exact, .atom n => t.eval root ≤ n ∧ (exact = true → n = t.eval root)
+  | .atom t us, .atom n => t.eval root ≤ n ∧ (∀ u ∈ us, n ≤ u.eval root)
   | .pair x y, .pair a b => Holds root x a ∧ Holds root y b
   | .inl x, .inl a | .inr x, .inr a => Holds root x a
   | _, _ => False
+
+theorem known_ok {root : Tree} {n : Nat} {t : Term} (h : t.eval root = n) :
+    Holds root (Mark.known t) (.atom n) := by
+  simp [Mark.known, Holds, h]
 
 def Mark.fst : Mark → Mark
   | .pair a _ => a

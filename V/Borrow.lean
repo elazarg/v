@@ -29,9 +29,11 @@ a lexical word because reserving between stream passes can change capacity.
 Length remains constant until commit. Neither view duplicates the owner. -/
 def pickLoan (key : String) (xs : Fields) : Except String (Pick xs .buffer) := do
   let p ← pick key .buffer xs
-  let snapshot := pureEdit (a := .buffer) (b := .pair .buffer .word)
+  let snapshot := observedEdit (a := .buffer) (b := .pair .buffer .word)
     (fun b => (b, BitVec.ofNat 32 b.spare))
     (by intro b; simp [Kind.measure, Account.totals, pair, wordSize])
+    (fun m => [.pair m .unknown])
+    (fun _ _ _ ok => ⟨_, List.mem_singleton_self _, ok, trivial⟩)
   return ⟨(s!"{key}.spare",.word) :: p.rest,
     .seq p.take (.seq (.first snapshot) .assoc),
     .seq (.second (eraseWord (layout p.rest))) p.put⟩
@@ -74,6 +76,8 @@ private def prepay (k : Kind) (args : Scalar.Args) (vars : k.denote → Scalar.E
     paid := fun _ => Nat.le_refl _
     formula := .lit args.cost
     agrees := fun _ => rfl
+    flow := fun m => [.pair m .unknown]
+    describes := fun _ _ _ ok => ⟨_, List.mem_singleton_self _, ok, trivial⟩
     preflight := some fun _ left => decide (args.cost ≤ left)
     preflight_ok := by
       intro test yes x n
@@ -108,6 +112,13 @@ def loan (f : Loan.Func) (xs : Fields) (key : String) (rs : List (Reader xs)) (a
         rintro ⟨⟨b,v⟩,table⟩
         simp [Kind.measure, Account.totals, pair, free, wordSize, editBuffer, bufferSize, Buffer.stock,
           Buffer.cells, Stock.ofSize, f.length]
+      flow := fun m => [.pair .unknown m.fst]
+      describes := by
+        rintro ⟨⟨b,v⟩,table⟩ root m h
+        refine ⟨_, List.mem_singleton_self _, trivial, ?_⟩
+        have prev := Fact.Holds.fst h
+        simpa only [Kind.measure, pair, bufferSize, editBuffer, Buffer.spare, f.length]
+          using prev
       formula := f.body.bound
       agrees := fun _ => rfl
       price := f.cost
@@ -147,6 +158,16 @@ def plan (f : Stream.Func) (xs : Fields) (key : String) (rs : List (Reader xs))
       by_cases h : (f.run (inputs rs v) (unpack args table)).1.length ≤ limit ∧
           (f.run (inputs rs v) (unpack args table)).1.length < 2^32
       all_goals simp [h, Packet, Sized, Kind.measure, Account.totals, pair, free, wordSize, sum] <;> exact ⟨rfl,rfl,rfl,rfl⟩
+    flow := fun m => [.inl (.pair (.pair m.fst.fst .unknown) m.fst.snd), .inr m.fst]
+    describes := by
+      rintro ⟨⟨b,v⟩,table⟩ root m h
+      dsimp only
+      by_cases fits : (f.run (inputs rs v) (unpack args table)).1.length ≤ limit ∧
+          (f.run (inputs rs v) (unpack args table)).1.length < 2^32
+      · erw [ite_eq_left fits]
+        exact ⟨_, List.mem_cons_self, ⟨h.fst.fst, trivial⟩, h.fst.snd⟩
+      · erw [ite_eq_right fits]
+        exact ⟨.inr m.fst, by simp, h.fst⟩
     formula := Modules.Replacement.translate (f.body.bound true)
     agrees := Modules.Replacement.translate_eval _
     price := f.cost
@@ -178,6 +199,10 @@ def commit (f : Stream.Func) (xs : Fields) (key : String) (rs : List (Reader xs)
     same := by
       rintro ⟨⟨p,v⟩,table⟩
       simp [Ticket, Kind.measure, Account.totals, pair, free, wordSize]
+    flow := fun m => [.pair .unknown (.pair (.pair m.fst.fst .unknown) m.fst.snd)]
+    describes := by
+      rintro ⟨⟨p,v⟩,table⟩ root m h
+      exact ⟨_, List.mem_singleton_self _, trivial, ⟨h.fst.fst, trivial⟩, h.fst.snd⟩
     formula := Modules.Replacement.translate (f.body.bound true)
     agrees := Modules.Replacement.translate_eval _
     price := f.cost

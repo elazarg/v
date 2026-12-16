@@ -1,5 +1,5 @@
 import V.Flow
-import V.Store
+import V.Extent
 
 /-!
 # Store observations
@@ -38,65 +38,36 @@ end
 
 namespace Transfer
 
-def literal (n : Nat) : Flow := fun _ => [.atom (.lit n) true]
-
-def lower : Mark → Term
-  | .atom t _ => t
-  | _ => .lit 0
-
-def keepLower : Flow := fun m => [.atom (lower m) false]
-
-def consume : Flow := fun m =>
-  match lower m with
-  | .lit n => [.atom (.lit (n-1)) false]
-  | .ref _ => [.unknown]
+def literal (n : Nat) : Flow := fun _ => [.known (.lit n)]
 
 def possible : Flow := fun m => [.inl m, .inr m]
 
 private theorem literal_ok (x : Tree) (n : Nat) : Describes (literal n) x (.atom n) :=
-  fun _ _ _ => ⟨.atom (.lit n) true, by simp [literal], Nat.le_refl _, fun _ => rfl⟩
+  fun _ _ _ => ⟨.known (.lit n), by simp [literal], known_ok rfl⟩
 
-theorem lower_ok {root : Tree} {m : Mark} {n : Nat} (h : Holds root m (.atom n)) :
-    (lower m).eval root ≤ n := by
-  cases m with
-  | atom => exact h.1
-  | _ => exact Nat.zero_le _
+private def pushOne (m : Mark) := append m (.known (.lit 1))
 
-private theorem keep_ok {n k : Nat} (le : n ≤ k) :
-    Describes keepLower (.atom n) (.atom k) :=
-  fun _ m h => ⟨.atom (lower m) false, by simp [keepLower],
-    Nat.le_trans (lower_ok h) le, by simp⟩
-
-private theorem push_ok (b : Buffer) (x : Word) :
-    Describes consume (.atom b.spare) (.atom (push b x).1.spare) := by
-  intro root m h
-  have le : b.spare - 1 ≤ (push b x).1.spare := by
-    simp only [push, Buffer.spare]
+private theorem push_ok {root : Tree} {m : Mark} {b : Buffer} (x : Word)
+    (h : Holds root m (bufferSize.view b)) :
+    Holds root (pushOne m) (bufferSize.view (push b x).1) := by
+  apply append_ok (w := .known (.lit 1)) (n := 1) h (known_ok rfl)
+  · unfold push
+    split <;> simp
+  · unfold push
     split <;> simp <;> omega
-  have lo := lower_ok h
-  cases e : lower m with
-  | lit n =>
-    rw [e] at lo
-    exact ⟨.atom (.lit (n-1)) false, by simp [consume,e],
-      Nat.le_trans (Nat.sub_le_sub_right lo 1) le, by simp⟩
-  | ref _ => exact ⟨.unknown, by simp [consume,e], trivial⟩
 
 /-- The right arm of a refusal returns the same buffer. A known spare
 lower bound can eliminate that arm, without looking at the free pool. -/
 def outcome (buffer width : Mark) (enough : Bool) : List Mark :=
-  if enough then [.inl width] else [.inl width, .inr buffer]
+  if enough then [.inl (pending buffer width)] else [.inl (pending buffer width), .inr buffer]
 
 theorem outcome_ok {root : Tree} {m w : Mark} {b : Buffer} {n : Nat} {enough : Bool}
-    (buffer : Holds root m (.atom b.spare)) (width : Holds root w (.atom n))
+    (buffer : Holds root m (bufferSize.view b)) (width : Holds root w (.atom n))
     (ready : enough = true → n ≤ b.spare) (s : Nat) :
     ∃ o ∈ outcome m w enough, Holds root o ((sum pendingSize bufferSize).view (b.reserve n s)) := by
   cases e : b.reserve n s with
   | inl p =>
-    have eq := (Buffer.ready_spec e).2.1
-    refine ⟨.inl w, by cases enough <;> simp [outcome], ?_⟩
-    change Holds root w (.atom p.width)
-    rw [eq]
-    exact width
+    exact ⟨.inl (pending m w), by cases enough <;> simp [outcome], pending_ok buffer width e⟩
   | inr old =>
     obtain ⟨eq,lt⟩ := (Buffer.refused_iff ..).mp e
     subst old
@@ -111,105 +82,115 @@ theorem outcome_ok {root : Tree} {m w : Mark} {b : Buffer} {n : Nat} {enough : B
     exact ⟨.inr m, by simp [outcome, no], buffer⟩
 
 def reserve (n : Nat) : Flow := fun m =>
-  outcome m (.atom (.lit n) true) ((Term.lit n).le (lower m))
+  outcome m (.known (.lit n)) ((Amount.lit n).le (lower m.fst))
 
 private theorem reserve_ok (n : Nat) (b : Buffer) (s : Nat) :
-    Describes (reserve n) (.atom b.spare) ((sum pendingSize bufferSize).view (b.reserve n s)) := by
+    Describes (reserve n) (bufferSize.view b) ((sum pendingSize bufferSize).view (b.reserve n s)) := by
   intro root m h
-  exact outcome_ok (b := b) (w := .atom (.lit n) true) (n := n)
-    (enough := (Term.lit n).le (lower m)) h ⟨Nat.le_refl _, fun _ => rfl⟩
-    (fun yes => Nat.le_trans (Term.le_sound yes root) (lower_ok h)) s
+  change Holds root m (.pair (.atom b.spare) (.atom b.data.length)) at h
+  exact outcome_ok (b := b) (w := .known (.lit n)) (n := n)
+    (enough := (Amount.lit n).le (lower m.fst)) h (known_ok rfl)
+    (fun yes => Nat.le_trans (Amount.le_sound yes root) (lower_ok h.fst)) s
 
-/-- A dynamic request saturates at its literal ceiling. A symbolic word
-can be retained unchanged when that ceiling covers every 32-bit word. -/
+/-- The core request saturates at the limit. Both the argument and
+the limit bound the width from above. The lower reference survives
+when the limit covers the entire word range. -/
 def clamp (limit : Nat) (m : Mark) : Mark :=
-  if limit = 0 then .atom (.lit 0) true
-  else if 2^32 ≤ limit + 1 then m
-  else match m with
-    | .atom (.lit n) e => .atom (.lit (min n limit)) e
-    | _ => .unknown
+  if 2^32 ≤ limit + 1 then atMost m limit
+  else .atom (.lit (min (lower m).floor limit)) (Upper.cap (.lit limit :: uppers m))
 
 private theorem clamp_ok {root : Tree} {m : Mark} {x : Word} (h : Holds root m (.atom x.toNat))
     (limit : Nat) : Holds root (clamp limit m) (.atom (min x.toNat limit)) := by
   unfold clamp
   split
-  · rename_i zero
-    simp [zero,Holds,Term.eval]
-  split
   · have := x.isLt
-    rw [Nat.min_eq_left (by omega : x.toNat ≤ limit)]
-    exact h
-  split
-  · simp [Holds,Term.eval] at *
-    exact ⟨by omega, fun eq => by rw [h.2 eq]⟩
-  · trivial
+    have le : x.toNat ≤ limit := by omega
+    rw [Nat.min_eq_left le]
+    exact atMost_ok h le
+  · refine ⟨?_, ?_⟩
+    · rw [Amount.eval_lit]
+      have := Nat.le_trans (Amount.floor_le root _) (lower_ok h)
+      omega
+    · intro u hu
+      rcases List.mem_cons.mp (Upper.mem_cap hu) with rfl | mem
+      · exact Nat.min_le_right ..
+      · exact Nat.le_trans (Nat.min_le_left ..) (uppers_ok h _ mem)
 
-def covered (word : Mark) (spare : Term) : Bool :=
-  match word with
-  | .atom t true => t.le spare
-  | _ => false
+def covered (word : Mark) (spare : Amount) : Bool :=
+  (uppers word).any fun t => t.amount.le spare
 
-theorem covered_ok {root : Tree} {m : Mark} {n : Nat} {spare : Term}
+theorem covered_ok {root : Tree} {m : Mark} {n : Nat} {spare : Amount}
     (h : Holds root m (.atom n)) (ready : covered m spare = true) : n ≤ spare.eval root := by
-  unfold covered at ready
-  split at ready
-  · rw [h.2 rfl]
-    exact Term.le_sound ready root
-  · contradiction
+  obtain ⟨t, mem, yes⟩ := List.any_eq_true.mp ready
+  have := Amount.le_sound yes root
+  rw [Term.eval_amount] at this
+  exact Nat.le_trans (uppers_ok h _ mem) this
 
 def request (limit : Nat) : Flow := fun m =>
-  let spare := lower m.fst
-  outcome m.fst (clamp limit m.snd) ((Term.lit limit).le spare || covered m.snd spare)
+  let spare := lower m.fst.fst
+  outcome m.fst (clamp limit m.snd) ((Amount.lit limit).le spare || covered m.snd spare)
 
 private theorem request_ok (limit : Nat) (b : Buffer) (x : Word) (s : Nat) :
-    Describes (request limit) (.pair (.atom b.spare) (.atom x.toNat))
+    Describes (request limit) (.pair (bufferSize.view b) (.atom x.toNat))
       ((sum pendingSize bufferSize).view (b.reserve (min x.toNat limit) s)) := by
   intro root m h
   refine outcome_ok (b := b) h.fst (clamp_ok (x := x) h.snd limit) ?_ s
   intro ready
-  apply Nat.le_trans _ (lower_ok h.fst)
+  change Holds root m (.pair (.pair (.atom b.spare) (.atom b.data.length)) (.atom x.toNat)) at h
+  apply Nat.le_trans _ (lower_ok h.fst.fst)
   rcases Bool.or_eq_true_iff.mp ready with byLimit | byWord
-  · exact Nat.le_trans (Nat.min_le_right ..) (Term.le_sound byLimit root)
+  · exact Nat.le_trans (Nat.min_le_right ..) (Amount.le_sound byLimit root)
   · exact Nat.le_trans (Nat.min_le_left ..) (covered_ok h.snd byWord)
 
 def primitive : {α β : Type} → Op α β → Flow
   | _, _, .edit e => e.flow
-  | _, _, .newBuffer | _, _, .drop | _, _, .release => literal 0
+  | _, _, .newBuffer => fun _ => [.pair (.known (.lit 0)) (.known (.lit 0))]
+  | _, _, .drop | _, _, .release => literal 0
   | _, _, .save w => literal w.toNat
-  | _, _, .push _ => consume
-  | _, _, .pushWord => fun m => consume m.fst
+  | _, _, .push _ => fun m => [pushOne m]
+  | _, _, .pushWord => fun m => [pushOne m.fst]
   | _, _, .testLen _ => possible
-  | _, _, .trim | _, _, .cancel => keepLower
+  | _, _, .trim => fun m => [shorten m]
+  | _, _, .cancel => fun m => [cancel m]
   | _, _, .reserve w => reserve w
   | _, _, .request w => request w
   | _, _, .gate .. | _, _, .loanGate _ => Flow.same
-  | _, _, .write | _, _, .fill _ | _, _, .fillSaved => forget
+  | _, _, .write | _, _, .fillSaved => fun m => [commit m.fst]
+  | _, _, .fill _ => fun m => [commit m]
 
 theorem primitive_ok (op : Op α β) (a : α) (s : Nat) :
     Describes (primitive op) ((inputSize op).view a) ((outputSize op).view (sem op a s).1) := by
   cases op with
   | edit e => exact e.describes a
-  | newBuffer | drop | release => exact literal_ok _ 0
+  | newBuffer =>
+    exact fun _ _ _ => ⟨_, List.mem_singleton_self _, (known_ok rfl),
+      known_ok rfl⟩
+  | drop | release => exact literal_ok _ 0
   | save x => exact literal_ok _ x.toNat
-  | push x => exact push_ok a x
+  | push x => exact fun _ _ h => ⟨_, List.mem_singleton_self _, push_ok x h⟩
   | pushWord =>
     obtain ⟨b,x⟩ := a
-    exact fun root m h => push_ok b x root m.fst h.fst
+    exact fun _ _ h => ⟨_, List.mem_singleton_self _, push_ok (b := b) x h.fst⟩
   | testLen n =>
     intro root m h
     simp only [sem]
     split
     · exact ⟨.inl m, by simp [primitive,possible], h⟩
     · exact ⟨.inr m, by simp [primitive,possible], h⟩
-  | cancel => exact keep_ok a.cancel_spare
-  | trim =>
-    apply keep_ok
-    simp [sem,trim,Buffer.spare]
-    omega
+  | cancel => exact fun _ _ h => ⟨_, List.mem_singleton_self _, cancel_ok (p := a) h⟩
+  | trim => exact fun _ _ h => ⟨_, List.mem_singleton_self _, shorten_ok (b := a) h⟩
   | reserve n => exact reserve_ok n a s
   | request n => exact request_ok n a.1 a.2 s
   | gate | loanGate => exact Describes.same _
-  | write | fill | fillSaved => exact forget_sound _ _
+  | write =>
+    exact fun _ _ h => ⟨_, List.mem_singleton_self _,
+      commit_ok (p := a.1) (out := write a.1 a.2) h.fst (by simp [write]) rfl⟩
+  | fill x =>
+    exact fun _ _ h => ⟨_, List.mem_singleton_self _,
+      commit_ok (p := a) (out := a.finish x) h (by simp [Pending.finish]) rfl⟩
+  | fillSaved =>
+    exact fun _ _ h => ⟨_, List.mem_singleton_self _,
+      commit_ok (p := a.1) (out := a.1.finish a.2.value) h.fst (by simp [Pending.finish]) rfl⟩
 
 end Transfer
 end V.Static

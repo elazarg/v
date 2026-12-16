@@ -32,8 +32,9 @@ theorem locate_get {v w : Tree} {p : Path} (ok : locate v p = some w) :
 is conditional on its exit being present. -/
 def Clause.Guarantee (c : Clause) (input output : Tree) : Prop :=
   match c.bound with
-  | none => (locate output c.path).isSome = true
-  | some t => (locate output c.path).isSome = true → t.eval input ≤ output.get c.path
+  | .tag => (locate output c.path).isSome = true
+  | .lower t => (locate output c.path).isSome = true → t.eval input ≤ output.get c.path
+  | .upper t => (locate output c.path).isSome = true → output.get c.path ≤ t.eval input
 
 /-- Guarded progress is owed whenever the entry owner has enough room. -/
 def Clause.Holds (c : Clause) (input output : Tree) : Prop :=
@@ -91,15 +92,20 @@ theorem inspect_sound (ok : Holds root m x) (p : Path) :
       | inr => exact ih ok
       | _ => rfl
 
-def lower : Selection → Term
+def lower : Selection → Amount
   | .here (.atom t _) => t
   | _ => .lit 0
 
-theorem lower_sound (ok : Holds root m x) (p : Path) :
-    (lower (inspect m p)).eval root ≤ x.get p := by
+def uppers : Selection → List Term
+  | .here (.atom _ ts) => ts
+  | _ => []
+
+theorem bounds_sound (ok : Holds root m x) (p : Path) :
+    (lower (inspect m p)).eval root ≤ x.get p ∧
+      ∀ t ∈ uppers (inspect m p), x.get p ≤ t.eval root := by
   have valid := inspect_sound ok p
   cases h : inspect m p with
-  | missing | opaquePath => exact Nat.zero_le _
+  | missing | opaquePath => exact ⟨Nat.zero_le _, by simp [uppers]⟩
   | here y =>
     rw [h, Valid] at valid
     obtain ⟨w,hw,good⟩ := valid
@@ -107,8 +113,16 @@ theorem lower_sound (ok : Holds root m x) (p : Path) :
     cases y with
     | atom =>
       cases w <;> simp only [Holds] at good <;> try contradiction
-      exact good.1
-    | _ => exact Nat.zero_le _
+      exact good
+    | _ => exact ⟨Nat.zero_le _, by simp [uppers]⟩
+
+theorem lower_sound (ok : Holds root m x) (p : Path) :
+    (lower (inspect m p)).eval root ≤ x.get p :=
+  (bounds_sound ok p).1
+
+theorem upper_sound (ok : Holds root m x) (p : Path) {t : Term}
+    (mem : t ∈ uppers (inspect m p)) : x.get p ≤ t.eval root :=
+  (bounds_sound ok p).2 t mem
 
 def absent : Selection → Bool
   | .missing => true
@@ -128,24 +142,31 @@ theorem not_absent (ok : Holds root m x) {p : Path} (has : (locate x p).isSome =
 def proves (m : Mark) (c : Clause) : Bool :=
   let r := inspect m c.path
   match c.bound with
-  | none => present r
-  | some t => absent r || t.le (lower r)
+  | .tag => present r
+  | .lower t => absent r || t.amount.le (lower r)
+  | .upper t => absent r || (uppers r).any (·.le t)
 
 theorem proves_sound {c : Clause} (ok : Holds root m x) (yes : proves m c = true) :
     c.Guarantee root x := by
   simp only [proves, Clause.Guarantee] at *
   cases h : c.bound with
-  | none =>
+  | tag =>
     have valid := inspect_sound ok c.path
     rw [h] at yes
     cases lookup : inspect m c.path <;> simp [lookup, present] at yes
     rw [lookup, Valid] at valid
     obtain ⟨_, hw, _⟩ := valid
     simp [hw]
-  | some t =>
+  | lower t =>
     intro has
     simp only [h, not_absent ok has, Bool.false_or] at yes
-    exact Nat.le_trans (Term.le_sound yes root) (lower_sound ok _)
+    rw [← Term.eval_amount]
+    exact Nat.le_trans (Amount.le_sound yes root) (lower_sound ok _)
+  | upper t =>
+    intro has
+    simp only [h, not_absent ok has, Bool.false_or] at yes
+    obtain ⟨s, mem, le⟩ := List.any_eq_true.mp yes
+    exact Nat.le_trans (upper_sound ok _ mem) (Term.le_sound le root)
 
 end Post
 end V.Fact

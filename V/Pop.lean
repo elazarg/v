@@ -9,6 +9,16 @@ open Static Store
 
 abbrev Popped := Kind.sum (.pair .word .buffer) .buffer
 
+/-- Inspecting a last word refines the length on the successful arm.
+The ordinary trim rule can then charge exactly one fewer initialized
+word and expose another spare slot, even for an unknown entry length. -/
+private def lastFlow : Fact.Flow := fun m =>
+  let present := Fact.Mark.inl (.pair .unknown (.pair m.fst (Transfer.atLeast m.snd 1)))
+  let absent := Fact.Mark.inr (.pair m.fst (Transfer.atMost m.snd 0))
+  if Transfer.nonempty m then [present]
+  else if Transfer.covered m.snd (.lit 0) then [absent]
+  else [present, absent]
+
 private def inspectLast : Edit .buffer Popped where
   apply b := match b.data.getLast? with
     | some x => .inl (x,b)
@@ -23,6 +33,35 @@ private def inspectLast : Edit .buffer Popped where
   paid _ := Nat.le_refl _
   formula := .lit 2
   agrees _ := rfl
+  flow := lastFlow
+  describes := by
+    intro b root m ok
+    change Fact.Holds root m (bufferSize.view b) at ok
+    cases eq : b.data.getLast? with
+    | none =>
+      have empty := List.getLast?_eq_none_iff.mp eq
+      have small : Transfer.nonempty m = false := by
+        apply Bool.eq_false_iff.mpr
+        intro yes
+        have := Transfer.nonempty_ok ok yes
+        simp [empty] at this
+      change Fact.Holds root m (.pair (.atom b.spare) (.atom b.data.length)) at ok
+      exact ⟨.inr (.pair m.fst (Transfer.atMost m.snd 0)), by simp [lastFlow, small]; split <;> simp,
+        ok.fst, Transfer.atMost_ok ok.snd (by simp [empty])⟩
+    | some x =>
+      have pos : 1 ≤ b.data.length := by
+        obtain ⟨xs,he⟩ := List.getLast?_eq_some_iff.mp eq
+        simp [he]
+      change Fact.Holds root m (.pair (.atom b.spare) (.atom b.data.length)) at ok
+      refine ⟨.inl (.pair .unknown (.pair m.fst (Transfer.atLeast m.snd 1))), ?_, ?_⟩
+      · have possible : Transfer.covered m.snd (.lit 0) = false := by
+          apply Bool.eq_false_iff.mpr
+          intro yes
+          have z : b.data.length ≤ 0 := Transfer.covered_ok ok.snd yes
+          omega
+        simp only [lastFlow, possible, Bool.false_eq_true, ite_false]
+        split <;> simp
+      · exact ⟨trivial, ok.fst, Transfer.atLeast_ok ok.snd pos⟩
 
 def popLast : Code .buffer Popped :=
   .seq (.prim (.edit inspectLast))

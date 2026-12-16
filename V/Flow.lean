@@ -57,7 +57,7 @@ namespace Flow
 
 def same : Flow := fun m => [m]
 def swap : Flow := fun m => [.pair m.snd m.fst]
-def unit : Flow := fun m => [.pair m (.atom (.lit 0) true)]
+def unit : Flow := fun m => [.pair m (.known (.lit 0))]
 def ununit : Flow := fun m => [m.fst]
 def assoc : Flow := fun m => [.pair m.fst.fst (.pair m.fst.snd m.snd)]
 def inl : Flow := fun m => [.inl m]
@@ -148,7 +148,7 @@ theorem swap (x y : Tree) : Describes Flow.swap (.pair x y) (.pair y x) :=
   fun _ m h => ⟨.pair m.snd m.fst,by simp [Flow.swap],h.snd,h.fst⟩
 
 theorem unit (x : Tree) : Describes Flow.unit x (.pair x (.atom 0)) :=
-  fun _ m h => ⟨.pair m (.atom (.lit 0) true),by simp [Flow.unit],h,Nat.le_refl _,fun _ => rfl⟩
+  fun _ m h => ⟨.pair m (.known (.lit 0)),by simp [Flow.unit],h,known_ok rfl⟩
 
 theorem ununit (x : Tree) : Describes Flow.ununit (.pair x (.atom 0)) x :=
   fun _ m h => ⟨m.fst,by simp [Flow.ununit],h.fst⟩

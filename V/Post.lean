@@ -5,7 +5,7 @@ import V.Post.Shape
 
 The exported flow depends only on the output kind and declared clauses.
 For each output leaf, substitute the caller's knowledge of the inputs into
-the declared lower bounds. Retain every alternative consistent with the
+the declared bounds. Retain every alternative consistent with the
 declared exit tags. No implementation flow is needed by a caller.
 -/
 namespace V.Fact
@@ -18,7 +18,11 @@ its entry threshold from the argument it is actually supplying. -/
 def active (input : Mark) (c : Clause) : Bool :=
   match c.guard with
   | none => true
-  | some g => (Term.lit g.minimum).le (lower (inspect input g.path))
+  | some g =>
+    let r := inspect input g.path
+    match g.direction with
+    | .lower => (Amount.lit g.threshold).le (lower r)
+    | .upper => (uppers r).any (·.le (.lit g.threshold))
 
 theorem active_sound {root x : Tree} {m : Mark} {c : Clause}
     (ok : Holds root m x) (yes : active m c = true) : Guard.Met c.guard x := by
@@ -26,29 +30,34 @@ theorem active_sound {root x : Tree} {m : Mark} {c : Clause}
   cases h : c.guard with
   | none => trivial
   | some g =>
-    rw [h] at yes
-    exact Nat.le_trans (Term.le_sound yes root) (lower_sound ok g.path)
+    cases e : g.direction <;> simp only [Guard.Met, h, e, Direction.holds] at yes ⊢
+    · exact Nat.le_trans (Amount.le_sound yes root) (lower_sound ok g.path)
+    · obtain ⟨u,mem,le⟩ := List.any_eq_true.mp yes
+      exact Nat.le_trans (upper_sound ok g.path mem) (Term.le_sound le root)
 
-
-def resolve (input : Mark) : Term → Term
+/-- Substitution composes the declared shift with the caller's lower bound.
+The result keeps at most one residual per input observation. -/
+def resolve (input : Mark) : Term → Amount
   | .lit n => .lit n
-  | .ref p => lower (inspect input p)
+  | .ref p take give => (lower (inspect input p)).shift take give
 
 theorem resolve_sound {root x : Tree} {m : Mark} (ok : Holds root m x) (t : Term) :
     (resolve m t).eval root ≤ t.eval x := by
   cases t with
   | lit => exact Nat.le_refl _
-  | ref p => exact lower_sound ok p
+  | ref p take give =>
+    rw [resolve, Amount.eval_shift, Term.eval]
+    exact Nat.add_le_add_right (Nat.sub_le_sub_right (lower_sound ok p) take) give
 
-/-- Each leaf has room for one symbolic amount. Prefer the stronger one
-when two declarations on the same leaf have comparable lower bounds. -/
-def amount (input : Mark) (p : Path) : List Clause → Term
+/-- Combine the guarantees on each output leaf after rebasing them onto
+the caller's input. The result keeps the floor and all independent references. -/
+def amount (input : Mark) (p : Path) : List Clause → Amount
   | [] => .lit 0
   | c :: cs =>
     let rest := amount input p cs
     match c.bound with
-    | none => rest
-    | some t => if c.path = p && rest.le (resolve input t) then resolve input t else rest
+    | .lower t => if c.path = p then rest.join (resolve input t) else rest
+    | _ => rest
 
 theorem amount_sound {root x y : Tree} {m : Mark} {cs : List Clause} (ok : Holds root m x)
     (sat : ∀ c ∈ cs, c.Guarantee x y) (p : Path) (n : Nat) (here : locate y p = some (.atom n)) :
@@ -58,28 +67,70 @@ theorem amount_sound {root x y : Tree} {m : Mark} {cs : List Clause} (ok : Holds
   | cons c cs ih =>
     have rest := ih (fun d hd => sat d (List.mem_cons_of_mem _ hd))
     cases hc : c.bound with
-    | none => simpa only [amount,hc] using rest
-    | some t =>
+    | tag | upper => simpa only [amount,hc] using rest
+    | lower t =>
       simp only [amount,hc]
       split
       · rename_i yes
-        simp only [Bool.and_eq_true, decide_eq_true_eq] at yes
         have assertion := sat c List.mem_cons_self
-        simp [Clause.Guarantee, hc, yes.1, here, locate_get here, Tree.get] at assertion
-        exact Nat.le_trans (resolve_sound ok t) assertion
+        simp [Clause.Guarantee, hc, yes, here, locate_get here, Tree.get] at assertion
+        rw [Amount.eval_join]
+        exact Nat.max_le.mpr ⟨rest, Nat.le_trans (resolve_sound ok t) assertion⟩
       · exact rest
+
+/-- Each known upper bound remains valid after the same monotone shift.
+An unbounded input supplies no upper bound, even after subtraction. -/
+def resolveUpper (input : Mark) : Term → List Term
+  | .lit n => [.lit n]
+  | .ref p take give => (uppers (inspect input p)).map (·.shift take give)
+
+theorem resolveUpper_sound {root x : Tree} {m : Mark} (ok : Holds root m x) (t : Term)
+    {u : Term} (mem : u ∈ resolveUpper m t) : t.eval x ≤ u.eval root := by
+  cases t with
+  | lit n =>
+    obtain rfl := List.mem_singleton.mp mem
+    exact Nat.le_refl _
+  | ref p take give =>
+    obtain ⟨s, hs, rfl⟩ := List.mem_map.mp mem
+    rw [Term.eval_shift, Term.eval]
+    exact Nat.add_le_add_right (Nat.sub_le_sub_right (upper_sound ok p hs) take) give
+
+def upperBounds (input : Mark) (p : Path) (cs : List Clause) : List Term :=
+  Upper.cap (cs.flatMap fun c =>
+    match c.bound with
+    | .upper t => if c.path = p then resolveUpper input t else []
+    | _ => [])
+
+theorem upperBounds_sound {root x y : Tree} {m : Mark} {cs : List Clause} (ok : Holds root m x)
+    (sat : ∀ c ∈ cs, c.Guarantee x y) (p : Path) (n : Nat) (here : locate y p = some (.atom n)) :
+    ∀ u ∈ upperBounds m p cs, n ≤ u.eval root := by
+  intro u hu
+  obtain ⟨c, hc, mem⟩ := List.mem_flatMap.mp (Upper.mem_cap hu)
+  cases h : c.bound with
+  | tag | lower => simp [h] at mem
+  | upper t =>
+    simp only [h] at mem
+    split at mem
+    · rename_i yes
+      have assertion := sat c hc
+      simp [Clause.Guarantee, h, yes, here, locate_get here, Tree.get] at assertion
+      exact Nat.le_trans assertion (resolveUpper_sound ok t mem)
+    · contradiction
+
+def leaf (input : Mark) (cs : List Clause) (p : Path) : Mark :=
+  .atom (amount input p cs) (upperBounds input p cs)
 
 def compatible (out : Mark) (c : Clause) : Bool :=
   match c.bound with
-  | some _ => true
-  | none => !absent (inspect out c.path)
+  | .tag => !absent (inspect out c.path)
+  | _ => true
 
 theorem compatible_sound {x y root : Tree} {out : Mark} {c : Clause}
     (ok : Holds root out y) (sat : c.Guarantee x y) : compatible out c = true := by
   simp only [compatible, Clause.Guarantee] at *
   cases hc : c.bound with
-  | some => rfl
-  | none =>
+  | lower | upper => rfl
+  | tag =>
     rw [hc] at sat
     simp [not_absent ok sat]
 
@@ -87,8 +138,7 @@ end Post
 
 def publish (k : Kind) (cs : List Clause) : Flow := fun input =>
   let cs := cs.filter (Post.active input)
-  let leaf := fun p => Mark.atom (Post.amount input p cs) false
-  (Post.shapes leaf k []).filter fun out => cs.all (Post.compatible out)
+  (Post.shapes (Post.leaf input cs) k []).filter fun out => cs.all (Post.compatible out)
 
 theorem publish_sound {k : Kind} {cs : List Clause} (x : Tree) (y : k.denote)
     (ok : Satisfies cs x (k.measure.view y)) :
@@ -99,11 +149,11 @@ theorem publish_sound {k : Kind} {cs : List Clause} (x : Tree) (y : k.denote)
     intro c hc
     obtain ⟨member, yes⟩ := List.mem_filter.mp hc
     exact ok c member (Post.active_sound known yes)
-  let leaf := fun p => Mark.atom (Post.amount m p facts) false
+  let leaf := Post.leaf m facts
   have good : ∀ p n, locate (k.measure.view y) p = some (.atom n) →
       Holds root (leaf p) (.atom n) := by
     intro p n here
-    exact ⟨Post.amount_sound known sat p n here, by simp⟩
+    exact ⟨Post.amount_sound known sat p n here, Post.upperBounds_sound known sat p n here⟩
   obtain ⟨out,mem,holds⟩ :=
     Post.shapes_sound leaf root _ good k y [] (by simp [locate])
   exact ⟨out, List.mem_filter.mpr ⟨mem,List.all_eq_true.mpr fun c hc =>

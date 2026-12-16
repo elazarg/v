@@ -44,23 +44,16 @@ private theorem request_run (k : Kind) (limit : Nat) (x : Word) (b : Buffer) (re
 open Fact
 
 private def over (limit : Nat) (word : Mark) : Bool :=
-  match Transfer.lower word with
-  | .lit n => decide (limit < n)
-  | .ref _ => false
+  decide (limit < (Transfer.lower word).floor)
 
 private theorem over_sound {root : Tree} {m : Mark} {limit n : Nat}
-    (h : Holds root m (.atom n)) (yes : over limit m = true) : limit < n := by
-  have le := Transfer.lower_ok h
-  unfold over at yes
-  split at yes
-  · rename_i eq
-    rw [eq] at le
-    exact Nat.lt_of_lt_of_le (of_decide_eq_true yes) le
-  · contradiction
+    (h : Holds root m (.atom n)) (yes : over limit m = true) : limit < n :=
+  Nat.lt_of_lt_of_le (of_decide_eq_true yes)
+    (Nat.le_trans (Amount.floor_le root _) (Transfer.lower_ok h))
 
 private def certain (limit : Nat) (word spare : Mark) : Bool :=
   (decide (2^32 ≤ limit+1) || Transfer.covered word (.lit limit)) &&
-    (Transfer.covered word (Transfer.lower spare) || (Term.lit limit).le (Transfer.lower spare))
+    (Transfer.covered word (Transfer.lower spare) || (Amount.lit limit).le (Transfer.lower spare))
 
 private theorem certain_sound {root : Tree} {m spare : Mark} {x : Word} {limit n : Nat}
     (h : Holds root m (.atom x.toNat)) (hb : Holds root spare (.atom n))
@@ -74,13 +67,13 @@ private theorem certain_sound {root : Tree} {m spare : Mark} {x : Word} {limit n
   refine ⟨le, Nat.le_trans ?_ (Transfer.lower_ok hb)⟩
   rcases yes.2 with exactWidth | maximum
   · exact Transfer.covered_ok h exactWidth
-  · exact Nat.le_trans le (Term.le_sound maximum root)
+  · exact Nat.le_trans le (Amount.le_sound maximum root)
 
 def requestFlow (limit : Nat) : Flow := fun m =>
-  let success := Mark.inl (.pair m.fst m.snd.snd)
+  let success := Mark.inl (.pair (Transfer.pending m.snd.fst (Transfer.atMost m.fst limit)) m.snd.snd)
   let refusal := Mark.inr m.snd
   if over limit m.fst then [refusal]
-  else if certain limit m.fst m.snd.fst then [success]
+  else if certain limit m.fst m.snd.fst.fst then [success]
   else [success,refusal]
 
 private theorem request_sound (k : Kind) (limit : Nat)
@@ -91,28 +84,26 @@ private theorem request_sound (k : Kind) (limit : Nat)
   obtain ⟨x,b,rest⟩ := a
   erw [request_run k limit x b rest s]
   intro root m h
-  change Holds root m (.pair (.atom x.toNat) (.pair (.atom b.spare) (k.measure.view rest))) at h
-  have refuse (no : certain limit m.fst m.snd.fst = false) :
+  change Holds root m (.pair (.atom x.toNat) (.pair (.pair (.atom b.spare) (.atom b.data.length)) (k.measure.view rest))) at h
+  have refuse (no : certain limit m.fst m.snd.fst.fst = false) :
       .inr m.snd ∈ requestFlow limit m := by
     unfold requestFlow
     split <;> simp [no]
-  have fits := certain_sound (x := x) (limit := limit) h.fst h.snd.fst
+  have fits := certain_sound (x := x) (limit := limit) h.fst h.snd.fst.fst
   by_cases le : x.toNat ≤ limit
   · erw [ite_eq_left le]
     cases e : b.reserve x.toNat s with
     | inl p =>
       have valid : over limit m.fst = false :=
         Bool.eq_false_iff.mpr fun bad => Nat.not_lt_of_ge le (over_sound h.fst bad)
-      refine ⟨.inl (.pair m.fst m.snd.snd), ?_, ?_⟩
+      refine ⟨.inl (.pair (Transfer.pending m.snd.fst (Transfer.atMost m.fst limit)) m.snd.snd), ?_, ?_⟩
       · simp only [requestFlow,valid,Bool.false_eq_true,ite_false]
         split <;> simp
-      · change Holds root m.fst (.atom p.width) ∧ Holds root m.snd.snd (k.measure.view rest)
-        rw [(Buffer.ready_spec e).2.1]
-        exact ⟨h.fst,h.snd.snd⟩
+      · exact ⟨Transfer.pending_ok h.snd.fst (Transfer.atMost_ok h.fst le) e, h.snd.snd⟩
     | inr old =>
       obtain ⟨eq,lt⟩ := (Buffer.refused_iff ..).mp e
       subst old
-      have no : certain limit m.fst m.snd.fst = false := by
+      have no : certain limit m.fst m.snd.fst.fst = false := by
         apply Bool.eq_false_iff.mpr
         intro yes
         have spare := (fits yes).2
