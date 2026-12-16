@@ -1,5 +1,5 @@
 import V.Replacement
-import V.LinearElaboration
+import V.LinearLocalPrice
 
 namespace V.Linear
 namespace Form
@@ -46,10 +46,10 @@ theorem join_mono (h : p.dominated q = true) (g : r.dominated t = true) :
   simp only [coefficients, join, Vector.getElem_ofFn]
   exact ⟨both a d, both b e, fun i => both (c i) (f i)⟩
 
-theorem pass_mono (h : p.dominated q = true) (args : Vector (Operand j) k) :
-    (p.pass args).dominated (q.pass args) = true := by
+theorem price_mono (h : p.dominated q = true) (args : Rates k j) :
+    (p.price args).dominated (q.price args) = true := by
   obtain ⟨a, b, c⟩ := coefficients.mp h
-  unfold pass
+  unfold price
   induction List.finRange k with
   | nil => exact coefficients.mpr ⟨a, b, fun _ => Nat.le_refl _⟩
   | cons i is ih =>
@@ -62,6 +62,10 @@ theorem pass_mono (h : p.dominated q = true) (args : Vector (Operand j) k) :
       · rfl
     simp only [List.foldr_cons, skipZero] at ih ⊢
     exact add_mono (scale_mono (c i) _) ih
+
+theorem pass_mono (h : p.dominated q = true) (args : Vector (Operand j) k) :
+    (p.pass args).dominated (q.pass args) = true :=
+  price_mono h (fun i => .operand args[i.val])
 
 /-- If the continuation no longer needs space, the checker drops the
     growth term entirely. In either case the old allowance suffices. -/
@@ -240,6 +244,24 @@ theorem bindRange {u v : Elaborated (k+1) a b} (h : u.Refines v)
     (u.bindRange read cap bound cost lo low).Refines (v.bindRange read cap bound cost lo low) :=
   ⟨by simp only [Elaborated.bindRange, map, Code.bindRange, Code.charge, h.same],
     Form.pass_mono h.space _, by rw [range_budget, range_budget, h.costs]⟩
+
+theorem bindLocal {u v : Elaborated (k+1) a b} (h : u.Refines v)
+    (w : LocalWord k a) (mode : Code.ExtentBound) (cost : Nat) :
+    (w.bind mode cost u).Refines (w.bind mode cost v) := by
+  unfold LocalWord.bind
+  split
+  · exact h.bindRange ..
+  · exact h.bindRange ..
+  · rename_i rate le _
+    let close (x : Budget (k+1)) : Budget k :=
+      ⟨(Form.const cost).add (x.paid.price (localRates rate)), x.width.price (localRates rate)⟩
+    have prices (t : Elaborated (k+1) a b) :
+        (t.map (Code.bindPrice w rate le cost t.code) Code.Ready.bindPrice
+          (t.estimate.map (·.bindPrice w rate le cost))).budget = t.budget.map close := by
+      simp only [map, budget]
+      cases t.estimate <;> rfl
+    exact ⟨by simp only [map, Code.bindPrice, Code.charge, h.same],
+      Form.price_mono h.space _, by rw [prices, prices, h.costs]⟩
 
 /-- Either helper may choose its own path and result. At a common
     price the continuation receives the same full-range word assumption. -/

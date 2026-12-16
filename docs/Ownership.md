@@ -365,7 +365,11 @@ word next = clipped + 1;                 // wraps if clipped is the maximum word
 word pairs = min(limit, len(self) / 2);  // divide at natural precision
 ```
 
-V rejects `min(limit, len(self) + 1)` because the addition needs a word before the outer minimum runs. A comparison supplies an upper bound of one. A selection keeps a common ceiling if one arm’s bound covers the other. General arithmetic can produce any word. Use an explicit binding when several instructions need the same snapshot.
+V rejects `min(limit, len(self) + 1)` because the addition needs a word before the outer minimum runs. A comparison supplies an upper bound of one. A selection keeps a common ceiling if one arm’s bound covers the other. Subtraction can underflow, so its general ceiling is still the largest word. Use an explicit binding when several instructions need the same snapshot.
+
+**Pricing a computed word.** The [local checker](../V/LinearCount.lean) can also prove a natural upper bound in the caller’s parameters. It adds bounds for sums, scales by a constant ceiling for products and uses `d - 1` for remainder by a positive literal `d`. Remainder by zero keeps the dividend. For example, a helper with grant `capacity + n + 4` called once from a wrapper costs at most `capacity + n + 10` for `n + 1`, `capacity + 2*n + 9` for `2*n` and `capacity + 24` for `n % 16`. These totals include evaluating and binding the argument and entering the wrapper.
+
+[Price substitution](../V/LinearAffine.lean) applies to work, storage, progress and amortized bounds. A natural price may exceed the largest word. The [binding](../V/LinearLocalPrice.lean) keeps that price separate from the operand used in tests. At `n = 4294967295`, the first helper receives zero. If an explicit budget needs the old whole-word ceiling, the compiler tries that derivation too.
 
 **Passing an expression.** A linked or contract call, a loan, `commit`, `reserve`, `fill`, `trim` or `save` accepts a word expression wherever it accepts a word operand. A name or literal passes directly, including inside parentheses. V binds each other operand to an immutable local in source order, before moving the owner or focusing a projected loan. Each occurrence pays the expression cost plus one binding step in addition to the ordinary instruction price. There is no new frame or cell. If the instruction refuses, the caller has already spent the argument work.
 

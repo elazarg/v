@@ -93,6 +93,36 @@ def checks(cli, folder):
     require('own f2(array, word n) returns array grant at_most 15*capacity + 11*n + 19 '
             'extra_cells at_most 2*capacity + 12*n frames 3\n'
             '  also grant at_most capacity + 12*n + 19' in summary, summary[:900])
+    # Affine upper bounds can exceed a word. The operand itself still wraps.
+    leaf = chain.split('own fn f1(', 1)[0].replace('returns array {', '''returns array prove {
+      grant <= capacity + n + 4, extra_cells <= 2*capacity + n, frames <= 1;
+      progress with 0 free_cells; amortized steps <= 3*n + 4, slots <= n;
+    } {''')
+    for mode in ['call', 'call contract']:
+        for expr, price, fixed in [('n + 1', 'n + ', 10), ('2 * n', '2*n + ', 9),
+                                   ('n * 2', '2*n + ', 9), ('n % 16', '', 24),
+                                   ('n % 0', 'n + ', 9), ('(n + 1) * 2', '2*n + ', 13),
+                                   ('2 * (n + 1)', '2*n + ', 13),
+                                   ('min(n + 1, len(self))', 'n + ', 12)]:
+            bound = f'capacity + {price}{fixed}'
+            code = leaf + f'''own fn use(array, word n) returns array
+              prove {{ grant <= {bound}, frames <= 2; }} {{ {mode} f0({expr}); }}'''
+            result = invoke('check', code)
+            require(f'own use(array, word n) returns array grant at_most {bound} ' in result, result)
+            error(code.replace(f'grant <= {bound},', f'grant <= capacity + {price}{fixed-1},'),
+                  'grant: cannot prove')
+        body = leaf + f'''own fn use(array, word n) returns array
+          prove {{ amortized steps <= 3*n + 12, slots <= n + 1; }} {{ {mode} f0(n + 1); }}'''
+        invoke('check', body)
+        error(body.replace('slots <= n + 1', 'slots <= n'), 'cannot prove amortized')
+        client = 'pool steps 64 cells 4 slots 0 frames 2 {\n' + body + '''
+          draw 64; array a; let a = call use(a, 4294967295); drop a; }'''
+        drop, _ = trace_event(invoke('trace', client, library=False).splitlines(), 'drop a')
+        require(array_words(drop) == [], drop)
+    # Keep a provider that explicitly chose a whole-word ceiling.
+    invoke('check', leaf + '''own fn old(array, word n) returns array
+      prove { grant <= capacity + 4294967304, frames <= 2; } { call f0(n+1); }''')
+
     # The same potential survives moving the sibling into either side of
     # the sum, filling the pending buffer and permuting the outputs.
     for side in ['first', 'second']:

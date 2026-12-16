@@ -1,4 +1,4 @@
-import V.Linear
+import V.LinearAffine
 
 namespace V.Linear
 open Owned
@@ -118,6 +118,33 @@ private theorem Flow.Covers.closeWord {x : A} {s : Nat} {r : Receipt x B s}
   exact ⟨p.rebind (localContext lo hi), { e.pass (prices hi) with facts := e.facts.outerScope lo hi },
     List.mem_map.mpr ⟨_, mem, rfl⟩, path.rebind (local_valid low high),
     (he.monoWords (extend_le high)).pass, facts.outerScope low high⟩
+
+def localRates (rate : Form k) : Rates (k+1) k :=
+  atExtended rate fun i => .operand (.param i)
+
+theorem localRates_cover {w : Word} {rate : Form k} (h : w.val ≤ rate.eval 0 xs) :
+    (localRates rate).Covers xs (extend w xs) := by
+  intro i
+  simp only [extend, localRates, Vector.getElem_ofFn, Fin.eta]
+  cases i using Fin.cases with
+  | zero => exact h
+  | succ i => simp [Operand.read]
+
+/-- Use the operand interval for path facts and the independently
+    certified affine expression for all four quantitative effects. -/
+def Flow.closePrice (flow : Flow (k+1)) (lo hi : Operand k) (rate : Form k) : Flow k :=
+  ⟨flow.edges.map fun (p,e) =>
+    (p.rebind (localContext lo hi), e.price (localRates rate) (e.facts.outerScope lo hi))⟩
+
+theorem Flow.Covers.closePrice {x : A} {s : Nat} {r : Receipt x B s}
+    {flow : Flow (k+1)} {lo hi : Operand k} {rate : Form k} {w : Word}
+    (h : flow.Covers (extend w xs) r)
+    (low : (lo.read xs).val ≤ w.val) (high : w.val ≤ (hi.read xs).val)
+    (price : w.val ≤ rate.eval 0 xs) : (flow.closePrice lo hi rate).Covers xs r := by
+  obtain ⟨p, e, mem, path, he, facts⟩ := h
+  exact ⟨p.rebind (localContext lo hi), e.price (localRates rate) (e.facts.outerScope lo hi),
+    List.mem_map.mpr ⟨_, mem, rfl⟩, path.rebind (local_valid low high),
+    he.price (localRates_cover price) _, facts.outerScope low high⟩
 
 def Code.wordLimit : Operand k := .lit ⟨radix - 1, by decide⟩
 

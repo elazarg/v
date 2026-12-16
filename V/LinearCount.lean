@@ -1,3 +1,4 @@
+import V.WordRange
 import V.LinearBind
 import V.WordExpr
 
@@ -26,9 +27,10 @@ private structure Count (k : Nat) (p : Port) where
   floor : Operand k
   lower : ∀ xs x, (floor.read xs).val ≤ read xs x
   ceiling : Option { cap : Operand k // ∀ xs x, read xs x ≤ (cap.read xs).val }
+  rate : Option { f : Form k // ∀ xs x, read xs x ≤ f.eval 0 xs }
 
 private def Count.operand (op : Operand k) : Count k p :=
-  ⟨fun xs _ => (op.read xs).val, op, fun _ _ => Nat.le_refl _, some ⟨op, fun _ _ => Nat.le_refl _⟩⟩
+  ⟨fun xs _ => (op.read xs).val, op, fun _ _ => Nat.le_refl _, some ⟨op, fun _ _ => Nat.le_refl _⟩, none⟩
 
 private def Count.zero : Operand k := .lit ⟨0, by decide⟩
 
@@ -54,6 +56,7 @@ structure LocalWord (k : Nat) (p : Port) where
   cap : Operand k
   lower : ∀ xs x, (floor.read xs).val ≤ (read xs x).val
   bound : ∀ xs x, (read xs x).val ≤ (cap.read xs).val
+  rate : Option { f : Form k // ∀ xs x, (read xs x).val ≤ f.eval 0 xs }
 
 /-- A count is safe as a word operand only when it has a ceiling. This
     check happens before arithmetic, even inside a surrounding minimum. -/
@@ -62,12 +65,81 @@ private def Count.asWord (c : Count k p) (role := "word operand") :
   let some ⟨cap, bound⟩ := c.ceiling
     | throw s!"{role} needs a word bound, use min with a word parameter or literal"
   return ⟨fun xs x => ⟨c.read xs x, Nat.lt_of_le_of_lt (bound xs x) (cap.read xs).isLt⟩,
-    c.floor, cap, c.lower, bound⟩
+    c.floor, cap, c.lower, bound, c.rate⟩
 
 private def Count.word (read : Vector Word k → p.El → Word) (cap : Operand k := Code.wordLimit)
     (high : ∀ xs x, (read xs x).val ≤ (cap.read xs).val := by
       intro xs x; exact Code.withinLimit _ _) : Count k p :=
-  ⟨fun xs x => (read xs x).val, zero, fun _ _ => Nat.zero_le _, some ⟨cap, high⟩⟩
+  ⟨fun xs x => (read xs x).val, zero, fun _ _ => Nat.zero_le _, some ⟨cap, high⟩, none⟩
+
+private def LocalWord.price (w : LocalWord k p) : Form k :=
+  match w.rate with
+  | some r => r.val
+  | none => .operand w.cap
+
+private theorem LocalWord.priced (w : LocalWord k p) (xs : Vector Word k) (x : p.El) :
+    (w.read xs x).val ≤ w.price.eval 0 xs := by
+  unfold price
+  split
+  · rename_i r _; exact r.property xs x
+  · rw [Form.eval_operand]; exact w.bound xs x
+
+private def Count.priced (read : Vector Word k → p.El → Word) (rate : Form k)
+    (ok : ∀ xs x, (read xs x).val ≤ rate.eval 0 xs) : Count k p :=
+  if rate.base ≥ radix - 1 then .word read
+  else { Count.word read with rate := some ⟨rate, ok⟩ }
+
+-- A whole-range ceiling on one side must not hide a smaller
+-- multiplier on the other side, as in (n + 1) * 2.
+private def LocalWord.factor (w : LocalWord k p) :
+    Option { n : Nat // ∀ xs x, (w.read xs x).val ≤ n } :=
+  match h : w.cap with
+  | .lit n =>
+    if n.val < radix - 1 || w.floor == w.cap then
+      some ⟨n.val, fun xs x => by have le := w.bound xs x; rw [h] at le; exact le⟩
+    else none
+  | _ => none
+
+private def Count.binary (op : Bin) (l r : LocalWord k p) : Count k p :=
+  let apply := fun (o : Bin) xs x => o.evalWord (l.read xs x) (r.read xs x)
+  match op with
+  | .add =>
+    .priced (apply .add) (l.price.add r.price) fun xs x => by
+      rw [Form.eval_add]
+      exact Nat.le_trans (Nat.mod_le ..) (Nat.add_le_add (l.priced xs x) (r.priced xs x))
+  | .mul =>
+    let read := apply .mul
+    if let some ⟨a, high⟩ := l.factor then
+      .priced read (r.price.scale a) fun xs x => by
+        rw [Form.eval_scale]
+        exact Nat.le_trans (Nat.mod_le ..) (Nat.mul_le_mul (high xs x) (r.priced xs x))
+    else if let some ⟨b, high⟩ := r.factor then
+      .priced read (l.price.scale b) fun xs x => by
+        rw [Form.eval_scale, Nat.mul_comm]
+        exact Nat.le_trans (Nat.mod_le ..) (Nat.mul_le_mul (l.priced xs x) (high xs x))
+    else .word read
+  | .mod =>
+    let read := apply .mod
+    let fallback := Count.priced read l.price fun xs x => Bin.bounded .mod _ _ (l.priced xs x) (r.priced xs x)
+    if h : r.floor = r.cap then
+      match hr : r.cap with
+      | .lit w =>
+        if pos : 0 < w.val then
+          .word read (.lit ⟨w.val - 1, by have := w.isLt; omega⟩) fun xs x => by
+            have lo := r.lower xs x
+            have hi := r.bound xs x
+            rw [h,hr] at lo
+            rw [hr] at hi
+            have eq : r.read xs x = w := Fin.ext (Nat.le_antisymm hi lo)
+            have := Bin.bounded_literal .mod (l.read xs x) w (Nat.le_refl _)
+            simp only [Bin.withLiteral, Nat.ne_of_gt pos, ↓reduceIte] at this
+            simp only [read, apply, eq, Operand.read]
+            exact Nat.le_trans this (Nat.min_le_right ..)
+        else fallback
+      | _ => fallback
+    else fallback
+  | .div => .priced (apply .div) l.price fun xs x => Bin.bounded .div _ _ (l.priced xs x) (r.priced xs x)
+  | .sub => .word (apply .sub)
 
 /-- A selection can use either arm's ceiling if it also bounds the
     other arm. Incomparable parameters still fit a word. -/
@@ -93,16 +165,17 @@ private def ownerContext (params : List String) (p : Port)
   variableRef name := return .operand (← Operand.compile params (.var name))
   literal n := match Word.ofNat? n with
     | some w => .ok (.operand (.lit w))
-    | none => .ok ⟨fun _ _ => n, Count.zero, fun _ _ => Nat.zero_le _, none⟩
+    | none => .ok ⟨fun _ _ => n, Count.zero, fun _ _ => Nat.zero_le _, none, none⟩
   length path := do
     let read ← lengthAt p (if path == "self" then [] else path.splitOn ".")
-    return ⟨fun _ x => read x, Count.zero, fun _ _ => Nat.zero_le _, none⟩
+    return ⟨fun _ x => read x, Count.zero, fun _ _ => Nat.zero_le _, none, none⟩
   quotient l d := do
     if d == 1 then return l
     return ⟨fun xs x => l.read xs x / d, Count.zero, fun _ _ => Nat.zero_le _, l.ceiling.map fun c =>
-      ⟨c.val, fun xs x => Nat.le_trans (Nat.div_le_self _ _) (c.property xs x)⟩⟩
+      ⟨c.val, fun xs x => Nat.le_trans (Nat.div_le_self _ _) (c.property xs x)⟩,
+      l.rate.map fun t => ⟨t.val, fun xs x => Nat.le_trans (Nat.div_le_self _ _) (t.property xs x)⟩⟩
   asWord c := c.asWord
-  binary op l r := .word fun xs x => op.evalWord (l.read xs x) (r.read xs x)
+  binary := Count.binary
   compare op l r := .word (fun xs x => op.evalWord (l.read xs x) (r.read xs x))
     (.lit ⟨1, by decide⟩) (fun _ _ => op.evalWord_le _ _)
   select := Count.select
@@ -123,9 +196,15 @@ private def ownerContext (params : List String) (p : Port)
       r.ceiling.map fun c =>
         ⟨c.val, fun xs x => Nat.le_trans (Nat.min_le_right _ _) (c.property xs x)⟩
     let lower := l.common r
-    ⟨read, lower.val, lower.property, match left, right with
+    let ceiling := match left, right with
       | some u, some v => if fullRange u.val then some v else some u
-      | _, _ => left.or right⟩
+      | _, _ => left.or right
+    let rate : Option {f : Form params.length // ∀ xs x, read xs x ≤ f.eval 0 xs} :=
+      if ceiling.any (fun c => fullRange c.val) then
+        (l.rate.map fun t => ⟨t.val, fun xs x => Nat.le_trans (Nat.min_le_left ..) (t.property xs x)⟩).or
+          (r.rate.map fun t => ⟨t.val, fun xs x => Nat.le_trans (Nat.min_le_right ..) (t.property xs x)⟩)
+      else none
+    ⟨read, lower.val, lower.property, ceiling, rate⟩
 
 def LocalWord.compile (params : List String) (p : Port) (expr : Expr)
     (fullRange : Operand params.length → Bool) :

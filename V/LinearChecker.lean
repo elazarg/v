@@ -4,7 +4,7 @@ import V.LinearStages
 import V.LinearLoanElaboration
 import V.LinearDistribute
 import V.LinearReorder
-import V.LinearCount
+import V.LinearLocalPrice
 import V.WordTime
 
 namespace V.Linear
@@ -148,10 +148,6 @@ def testWord (a : Port) (op : Operand k) :
     Elaborated k a (TestResult a) :=
   ⟨Code.testZero op, _, Ready.testZero op, some (.testZero op)⟩
 
-private def bindLocal (value : LocalWord k a) (cost : Nat) (body : Elaborated (k+1) a b) :
-    Elaborated k a b :=
-  body.bindRange value.read value.cap value.bound cost value.floor value.lower
-
 /-- A helper result has the whole word range. Compile the arguments
     against the same count and ownership rules as other locals. -/
 private def timedLocal (f : Scope) (a : Port) (expr : Expr) :
@@ -183,7 +179,7 @@ def condition (f : Scope) (a : Port) (expr : Expr) :
   if expr.variableCost then
     return (bindTimed (← timedLocal f a expr) (testWord a (.param ⟨0, by omega⟩)), false)
   let v ← LocalWord.compile f.params a expr f.uninformative
-  return (bindLocal v expr.cost (testWord a (.param ⟨0, by omega⟩)), false)
+  return (v.bind f.extentBound expr.cost (testWord a (.param ⟨0, by omega⟩)), false)
 
 end Checker
 
@@ -292,7 +288,7 @@ def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Derivations) 
       let value ← LocalWord.compile f.params a expr f.uninformative
       let inner := f.bind name (f.uninformative value.cap)
       let ⟨b, code⟩ ← compileBlock arrays ts fs inner a tail
-      return ⟨b, .last (bindLocal value (expr.cost + 1) (← code.finish))⟩
+      return ⟨b, .last (value.bind f.extentBound (expr.cost + 1) (← code.finish))⟩
     | .branch expr yes no =>
       let (test, onZero) ← condition f a expr
       let ⟨b, l⟩ ← compileBlock arrays ts fs f a yes
@@ -426,7 +422,7 @@ def elaborate (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Derivations)
     certificates, measures, conditions, budgets, amortized, amortized_ok, alt.val, alt.property⟩, result.estimate⟩
 
 /-- Prefer the existing width price. If a caller cannot establish its
-    time budget, try capacity throughout its linked dependencies. Each
+    budget, try capacity and the original word ceiling throughout its linked dependencies. Each
     alternative is checked against the helper's own promises and shared
     across callers. Keep the first diagnostic if neither proof works. -/
 def choose (f : OwnFn) (build : Code.ExtentBound → Except String Checked) :
@@ -435,8 +431,7 @@ def choose (f : OwnFn) (build : Code.ExtentBound → Except String Checked) :
   | .ok impl =>
     return ⟨impl, Thunk.mk fun _ => (build .capacity).toOption.getD impl⟩
   | .error err =>
-    let time := fun (h : OwnHint) => h.grant.isSome || h.debit.isSome
-    if f.hints.any time || f.exitBudgets.any (time ·.2) then
+    if !f.hints.isEmpty || !f.exitBudgets.isEmpty || f.progress.isSome || f.amortized.isSome then
       if let .ok impl := build .capacity then return ⟨impl, Thunk.pure impl⟩
     throw err
 
