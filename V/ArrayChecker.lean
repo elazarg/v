@@ -1,3 +1,4 @@
+import V.StreamBlock
 import V.Limited
 import V.ArrayFrame
 import V.IndexedInputs
@@ -291,7 +292,7 @@ def compile (f : ArrayFn) (fs : Table := {}) : Except String (Program f.params.l
   (compileRoutine fs f).map (·.1.code)
 
 private def compileStep (f : ArrayFn) (item : String) (stmt : ArrayStmt) :
-    Except String (Stream.Step f.params.length) := do
+    Except String (Stream.Block f.params.length) := do
   let resolve := loopWord f item
   match stmt with
   | .set name value =>
@@ -300,11 +301,16 @@ private def compileStep (f : ArrayFn) (item : String) (stmt : ArrayStmt) :
     return .assign i (← timedFormula resolve value)
   | .emit array value guard =>
     checkArray f array
-    let emit := Stream.Step.emit (← timedFormula resolve value)
+    let emit := Stream.Block.emit (← timedFormula resolve value)
     if let some (name, lit) := guard then
-      return .whenEq (← resolve name) (← wordLiteral lit) emit
+      return .branch (.eqLit (← resolve name) (← wordLiteral lit)) emit .skip
     return emit
-  | _ => throw "a read-only input loop accepts set and emit, or a single helper call as the whole batch"
+  | .branch test yes no =>
+    let cond ← compileCondition resolve test
+    let left ← yes.mapM (compileStep f item)
+    let right ← no.mapM (compileStep f item)
+    return .branch cond (left.foldl .seq .skip) (right.foldl .seq .skip)
+  | _ => throw "a read-only input loop accepts set, emit and if, or a single helper call as the whole batch"
 
 private def checkScan (f : ArrayFn) (item array : String) : Except String Unit := do
   unless f.inputs.contains array do throw s!"expected a read-only input, found '{array}'"
@@ -312,10 +318,8 @@ private def checkScan (f : ArrayFn) (item array : String) : Except String Unit :
 
 private def compileSteps (f : ArrayFn) (item : String) (body : List ArrayStmt) :
     Except String (Stream.Step f.params.length) := do
-  let mut step := Stream.Step.skip
-  for stmt in body do
-    step := step.seq (← compileStep f item stmt)
-  return step
+  let steps ← body.mapM (compileStep f item)
+  return (steps.foldl Stream.Block.seq Stream.Block.skip).lower
 
 private def headWord (f : ArrayFn) (x y name : String) :
     Except String (Cursor.Heads f.params.length → Word) := do

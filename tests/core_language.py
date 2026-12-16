@@ -142,6 +142,45 @@ def checks(cli, folder):
             require(f'words=[{out}]' in trace, trace)
     error(pool(add, 'array a; call addw(a, 1); drop a;'), 'expects 2 word', library=False)
 
+    pick = '''fn pick(mut array out, array src) steps infer {
+        for x in src { if x % 2 == 0 { emit out x; } }
+    }'''
+    adjust = '''fn adjust(mut array out, array src, word n) steps infer {
+        for x in src {
+          if x < n { set n = n + 1; emit out n; }
+          else { if x != 4 { emit out x; emit out 0; } }
+        }
+    }'''
+    invoke('check', pick + adjust)
+    error(pick.replace('emit out x;', 'set x = 3;'), 'read-only')
+    error(pick.replace('emit out x;', 'emit src x;'), 'borrowed array')
+    # Eight cells suffice for the final buffers. The second append also
+    # needs the old destination until copying is complete.
+    body = '''array d; array s; push s 1; push s 2; push s 4;
+              call pick(d, s) else {}; drop d; drop s;'''
+    for cells, status, spent, out in [(8, 'full', 28, []), (9, 'ok', 56, [2, 4])]:
+        trace = invoke('trace', pool(pick, body, cells), library=False)
+        event, ledger = trace_event(trace.splitlines(), 'call pick')
+        require(f'-> {status} reserved=67 spent={spent} returned={67 - spent}' in event, event)
+        require(fields(ledger)['work'] == spent + 1, ledger)
+        require(array_words(event) == out, event)
+    for fn, expected in [('pick(d, word)', [2, 4]), ('adjust(d, word, n)', [3, 4, 5, 0])]:
+        for fits in [True, False]:
+            client = pool(pick + adjust, f'''array d; array word; word n = 2;
+                push word 1; push word 2; push word 4; push word 5;
+                call {fn} else {{}}; drop d; drop word; drop n;''', 24 if fits else 9)
+            lines = invoke('trace', client, library=False).splitlines()
+            event, _ = trace_event(lines, 'call ')
+            require(('-> ok' if fits else '-> full') in event, event)
+            require(array_words(event) == (expected if fits else []), event)
+            price = fields(event)
+            require(price['spent'] + price['returned'] == price['reserved'], event)
+    error(pool(pick, 'array a; call pick(a, a); drop a;'), 'both output and input', library=False)
+    error(pool(pick, 'array a; call pick(a); drop a;'), 'read-only arrays, got 0', library=False)
+    msg = error(pick + '\nfn bad(mut array a) steps infer {\n call pick(a, a);\n}\n'
+                'fn other(mut array b) steps infer { set missing = 1; }', 'single-array helper')
+    require('line 5: call pick' in msg and 'in other' in msg, msg)
+
     # The same price and result are insufficient when refusals differ.
     commit = '''fn write(mut array dst, array a, array b) steps infer {
         state t { count = 0; }

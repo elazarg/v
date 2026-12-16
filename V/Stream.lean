@@ -183,6 +183,43 @@ def emit {cost : Nat} (read : Digit k → Timed Word cost) : Step k where
     dsimp only [State.score] at *
     omega
 
+/-- Both passes see the same item and private frame. The test includes
+    control transfer, and only the selected arm pays its actual work. -/
+def branch (test : Condition (Digit k)) (yes no : Step k) : Step k where
+  run x s :=
+    let t := test.run ⟨x, s.vars⟩
+    (if t.val then yes else no).run x (s.tick t.spent)
+  preview x v :=
+    let t := test.run ⟨x, v.vars⟩
+    (if t.val then yes else no).preview x (v.tick t.spent)
+  agrees x s := by
+    let t := test.run ⟨x, s.vars⟩
+    exact (if t.val then yes else no).agrees x (s.tick t.spent)
+  emits := max yes.emits no.emits
+  growth x s := by
+    let t := test.run ⟨x, s.vars⟩
+    have a := yes.growth x (s.tick t.spent)
+    have b := no.growth x (s.tick t.spent)
+    simp only [State.tick, t] at *
+    split <;> omega
+  limit := 2 * test.cost + max yes.limit no.limit
+  safe x s := by
+    let t := test.run ⟨x, s.vars⟩
+    have := t.paid
+    have := s.tick_score t.spent
+    have := yes.safe x (s.tick t.spent)
+    have := no.safe x (s.tick t.spent)
+    simp only [t] at *
+    split <;> omega
+  price := test.cost + max yes.price no.price
+  prepared x s room := by
+    let t := test.run ⟨x, s.vars⟩
+    have := t.paid
+    have := yes.prepared x (s.tick t.spent) (by simp only [State.tick]; omega)
+    have := no.prepared x (s.tick t.spent) (by simp only [State.tick]; omega)
+    simp only [State.tick, t] at *
+    split <;> omega
+
 def whenEq (read : Digit k → Word) (value : Word) (step : Step k) : Step k where
   price := 1 + step.price
   prepared x s room := by
