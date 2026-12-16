@@ -44,8 +44,8 @@ private def inject (k : Nat) (a : Port) (tag : String) : (p : Port) → Except S
   | .choice _ label b rest => do
     if tag == label then
       let ⟨eq⟩ ← expect a b
-      return eq.symm ▸ .proved Responsive.left
-    return (← inject k a tag rest).seq (.proved Responsive.right)
+      return eq.symm ▸ .proved Responsive.left (some .left)
+    return (← inject k a tag rest).seq (.proved Responsive.right (some .right))
   | _ => .error s!"unknown constructor '{tag}'"
 
 private def payload (tag : String) : Port → Except String Port
@@ -68,8 +68,11 @@ private def dispatch (arms : List (Arm k)) (out : Port) :
     let ⟨hout⟩ ← expect arm.output out
     let body : Stages k a out := hin ▸ hout ▸ arm.body
     return Stages.branch body (← dispatch arms out rest)
-  | .void => .ok (.last (.proved Responsive.absurd))
+  | .void => .ok (.last (.proved Responsive.absurd (some .absurd)))
   | _ => .error "expected a sum type"
+
+private def route {k : Nat} {a b : Port} (step : Routing k a b) : Elaborated k a b :=
+  .proved step.val.property (some ⟨.const 0, .const 0, step.property⟩)
 
 /-- A side match distributes the sibling into every arm. The selected
     type still controls visibility, even under several layers of pairs. -/
@@ -78,15 +81,15 @@ private def prepareMatch (ts : TypeEnv) (origin : String) (k : Nat) (a : Port)
   match side, h : a with
   | none, p =>
     ts.checkMatch origin p.name
-    return ⟨p, h.symm ▸ (.proved Responsive.skip : Elaborated k p p)⟩
+    return ⟨p, h.symm ▸ (.proved Responsive.skip (some .skip) : Elaborated k p p)⟩
   | some false, .pair left right =>
     ts.checkMatch origin left.name
-    let step ← Code.distributeFirst (k := k) left right
-    return ⟨left.distribute right false, h.symm ▸ .ofTotal step⟩
+    let step ← Code.routeFirst (k := k) left right
+    return ⟨left.distribute right false, h.symm ▸ route step⟩
   | some true, .pair left right =>
     ts.checkMatch origin right.name
-    let step ← Code.distributeSecond (k := k) right left
-    return ⟨right.distribute left true, h.symm ▸ .ofTotal step⟩
+    let step ← Code.routeSecond (k := k) right left
+    return ⟨right.distribute left true, h.symm ▸ route step⟩
   | some _, _ => throw "a side match requires a pair of owners"
 
 private def checkLocalWord (params : List String) (name : String) : Except String Unit := do
@@ -100,16 +103,22 @@ private def consecutive (x y : Port) (reverse : Bool)
   cases reverse
   · exact ⟨.pair first.1 second.1, Elaborated.together (first.2.charge 0) (second.2.charge 0)⟩
   · let pair := Elaborated.together (first.2.charge 0) (second.2.charge 0)
-    exact ⟨.pair second.1 first.1, (Elaborated.proved (a := .pair x y) (b := .pair y x) Responsive.swap).seq (pair.seq (.proved Responsive.swap))⟩
+    exact ⟨.pair second.1 first.1, (Elaborated.proved (a := .pair x y) (b := .pair y x) Responsive.swap (some .swap)).seq (pair.seq (.proved Responsive.swap (some .swap)))⟩
+
+/-- A linked caller can reuse a proof about this exact body. The estimate
+    is private to this compilation and never part of a replacement contract. -/
+private structure Checked where
+  fn : Function
+  estimate : Option (Potential.Estimate fn.body)
 
 /-- Keep a second checked derivation available to linked callers. A
     contract call always uses the original published interface. -/
 private structure Derivations where
-  primary : Function
-  byCapacity : Thunk Function
+  primary : Checked
+  byCapacity : Thunk Checked
 
 private def Derivations.select (d : Derivations) (mode : CallMode)
-    (bound : Code.ExtentBound) : Function :=
+    (bound : Code.ExtentBound) : Checked :=
   match mode, bound with
   | .linked, .capacity => d.byCapacity.get
   | _, _ => d.primary
@@ -135,12 +144,11 @@ private abbrev TestResult (a : Port) := Port.choice "test" "zero" a a
 
 private def testWord (a : Port) (op : Operand k) :
     Elaborated k a (TestResult a) :=
-  ⟨Code.testZero op, _, Ready.testZero op⟩
+  ⟨Code.testZero op, _, Ready.testZero op, some (.testZero op)⟩
 
 private def bindLocal (value : LocalWord k a) (cost : Nat) (body : Elaborated (k+1) a b) :
     Elaborated k a b :=
-  body.map (Code.bindRange value.read value.cap value.bound cost body.code
-    value.floor value.lower) Ready.bindRange
+  body.bindRange value.read value.cap value.bound cost value.floor value.lower
 
 /-- A helper result has the whole word range. Compile the arguments
     against the same count and ownership rules as other locals. -/
@@ -153,7 +161,7 @@ private def timedLocal (f : Scope) (a : Port) (expr : Expr) :
 
 private def bindTimed (read : Vector Word k → a.El → Timed Word cost)
     (body : Elaborated (k+1) a b) : Elaborated k a b :=
-  body.map (Code.bindTimed cost read body.code) Ready.bindTimed
+  body.bindTimed cost read
 
 /-- Keep the single-tick instruction and its flow facts for operand
     tests. For a computed predicate, bind a temporary only inside the
@@ -191,7 +199,9 @@ private def checkCondition (ts : TypeEnv) (out : Port) (names : List String)
 private def fieldNames (fields : List Bool) :=
   fields.map fun b => if b then "second" else "first"
 
-private def measureGoal (ts : TypeEnv) (input : Option Port) (out : Port) (names : List String)
+/-- Resolve a public claim in this implementation's representation.
+    The same resolver is used at declarations, checkpoints and opaque links. -/
+def TypeEnv.measureGoal (ts : TypeEnv) (input : Option Port) (out : Port) (names : List String)
     (claim : MeasureClaim) : Except String (MeasureGoal names.length) := do
   let (bs, root) ← match claim.exitTag with
     | none => pure ([], out)
@@ -214,7 +224,7 @@ private def measureGoal (ts : TypeEnv) (input : Option Port) (out : Port) (names
 
 private def checkMeasure (ts : TypeEnv) (input out : Port) (names : List String)
     (flow : Flow names.length) (claim : MeasureClaim) : Except String (MeasureProof flow) := do
-  let goal ← measureGoal ts (some input) out names claim
+  let goal ← ts.measureGoal (some input) out names claim
   if (flow.toTag goal.claim.prefixTags).edges.isEmpty then
     throw (if claim.target == "spare" then "spare requires a reachable exit" else "measure requires a reachable exit")
   MeasureProof.check flow claim.exitTag goal.statement goal.claim
@@ -233,7 +243,7 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Deriv
         result.checkHead
         return ⟨c, eq.symm ▸ result⟩
       | _ => throw "first and second require a pair of owners"
-  let stmt :: tail := body | return ⟨a, .last (.proved Responsive.skip)⟩
+  let stmt :: tail := body | return ⟨a, .last (.proved Responsive.skip (some .skip))⟩
   let continueWith (first : Stages.Result f.params.length a) : Except String (Stages.Result f.params.length a) := do
     let ⟨b, step⟩ := first
     let ⟨c, rest⟩ ← compileBlock arrays ts fs f b tail
@@ -251,10 +261,10 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Deriv
       compileBlock arrays ts fs f a tail
     | .checkpoint line claim =>
       let goals ← claim.toList.mapM fun c => do
-        let goal ← (measureGoal ts none a f.params c).mapError fun msg => s!"line {line}: checkpoint: {msg}"
+        let goal ← (ts.measureGoal none a f.params c).mapError fun msg => s!"line {line}: checkpoint: {msg}"
         return { goal with line }
       let ⟨b, rest⟩ ← compileBlock arrays ts fs f a tail
-      return ⟨b, .cut (.proved Responsive.skip) goals rest⟩
+      return ⟨b, .cut (.proved Responsive.skip (some .skip)) goals rest⟩
     | .save value =>
       finish ⟨.pair .cell a, Elaborated.save (← Operand.compile f.params value)⟩
     | .take name =>
@@ -306,25 +316,27 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Deriv
       finish ⟨progress, eq.symm ▸ .proved (Responsive.advance formula)⟩
     | .reserve n => do
       let ⟨eq⟩ ← expect a .array
-      finish ⟨reservation, eq.symm ▸ .proved (Responsive.reserve (← Operand.compile f.params n))⟩
+      let w ← Operand.compile f.params n
+      finish ⟨reservation, eq.symm ▸ .proved (Responsive.reserve w) (some (.reserve w))⟩
     | .trim n side => do
       let ⟨eq⟩ ← expect a .array
       finish ⟨patchResult, eq.symm ▸ .proved (Responsive.trim (← Operand.compile f.params n) side f.extentBound)⟩
     | .fill x => do
       let ⟨eq⟩ ← expect a .pending
-      finish ⟨.array, eq.symm ▸ .proved (Responsive.fill (← Operand.compile f.params x))⟩
+      let value ← Operand.compile f.params x
+      finish ⟨.array, eq.symm ▸ .proved (Responsive.fill value) (some (.fill value))⟩
     | .cancel => do
       if eq : a = .walk then
         finish ⟨.array, eq.symm ▸ .proved Responsive.cancelWalk⟩
       else
         let ⟨eq⟩ ← expect a .pending
-        finish ⟨.array, eq.symm ▸ .proved Responsive.cancel⟩
+        finish ⟨.array, eq.symm ▸ .proved Responsive.cancel (some .cancel)⟩
     | .wrap name tag => do
       let p ← ts.wrapTarget f.origin name
       finish ⟨p, (← inject f.params.length a tag p).charge 0⟩
     | .reorder source target => do
-      let ⟨out, code⟩ ← Code.reorder f.params.length a source target
-      finish ⟨out, (Elaborated.ofTotal code).charge 0⟩
+      let ⟨out, code⟩ ← Code.routeOwners f.params.length a source target
+      finish ⟨out, (route code).charge 0⟩
     | .borrow name args => Elaborated.loan arrays a f.params name args f.extentBound >>= finish
     | .borrowInto path name args dest => do
       checkLocalWord f.params dest
@@ -339,13 +351,14 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Deriv
       let ⟨eq⟩ ← expect c b
       finish ⟨b, bindLoan b (← accepted.finish) (eq ▸ (← refused.finish))⟩
     | .call mode name args => do
-      let some d := fs.find? (·.primary.decl.name == name)
+      let some d := fs.find? (·.primary.fn.decl.name == name)
         | throw s!"unknown ownership function '{name}'"
-      let g := d.select mode f.extentBound
+      let selected := d.select mode f.extentBound
+      let g := selected.fn
       let ⟨eq⟩ ← expect a g.input
       let getters ← arguments name g.decl.params.length (← args.mapM (Operand.compile f.params))
       let code : Elaborated f.params.length g.input g.output ← match mode with
-        | .linked => pure (Elaborated.linked g getters)
+        | .linked => pure (Elaborated.linked g getters selected.estimate)
         | .contract => do
           let ⟨spec, proof⟩ ← g.interface (ts.publicExits g.output)
           pure (Elaborated.contract g spec proof getters)
@@ -356,11 +369,11 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Deriv
         if right then
           let ⟨out, code⟩ ← compileBlock arrays ts fs f y block
           let code ← code.finish
-          finish ⟨.pair x out, eq.symm ▸ (code.map (Code.second (c := x) code.code) Ready.second).charge 0⟩
+          finish ⟨.pair x out, eq.symm ▸ (code.second x).charge 0⟩
         else
           let ⟨out, code⟩ ← compileBlock arrays ts fs f x block
           let code ← code.finish
-          finish ⟨.pair out y, eq.symm ▸ (code.map (Code.first (c := y) code.code) Ready.first).charge 0⟩
+          finish ⟨.pair out y, eq.symm ▸ (code.first y).charge 0⟩
       | _ => throw "first and second require a pair of owners"
     | .cases side arms => do
       let ⟨row, prepare⟩ ← prepareMatch ts f.origin f.params.length a side
@@ -381,7 +394,7 @@ decreasing_by
     omega
 
 private def elaborate (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Derivations)
-    (f : OwnFn) (bound : Code.ExtentBound) : Except String Function := do
+    (f : OwnFn) (bound : Code.ExtentBound) : Except String Checked := do
   unless f.params.Nodup do throw "duplicate word parameter"
   let a ← ts.resolveShape f.input
   let b ← ts.resolveShape f.output
@@ -390,6 +403,7 @@ private def elaborate (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Derivati
   let result : Elaborated f.params.length a b := eq ▸ (← code.finish)
   let body := result.code
   let ⟨progress, progress_ok⟩ ← result.checkProgress f.params f.progress
+  let ⟨amortized, amortized_ok⟩ ← result.checkAmortized f.params f.amortized
   let certificates ← Certificate.checkAll f.params (body.flow.charge 1) f.hints
   let measures ← f.measures.mapM (checkMeasure ts a b f.params (body.flow.charge 1))
   let conditions ← f.conditions.mapM (checkCondition ts b f.params (body.flow.charge 1))
@@ -399,14 +413,15 @@ private def elaborate (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Derivati
     if ((body.flow.charge 1).toTag bs).edges.isEmpty then throw "budget requires a reachable exit"
     (CheckedBudget.check f.params (body.flow.charge 1) tag bs caps).mapError
       fun err => s!"on {tag}: {err}"
-  return ⟨f, a, b, body, result.requiredSpace, result.ready, progress, progress_ok,
-    certificates, measures, conditions, budgets⟩
+  let alt := Potential.alternative (result.charge 1).estimate
+  return ⟨⟨f, a, b, body, result.requiredSpace, result.ready, progress, progress_ok,
+    certificates, measures, conditions, budgets, amortized, amortized_ok, alt.val, alt.property⟩, result.estimate⟩
 
 /-- Prefer the existing width price. If a caller cannot establish its
     time budget, try capacity throughout its linked dependencies. Each
     alternative is checked against the helper's own promises and shared
     across callers. Keep the first diagnostic if neither proof works. -/
-private def choose (f : OwnFn) (build : Code.ExtentBound → Except String Function) :
+private def choose (f : OwnFn) (build : Code.ExtentBound → Except String Checked) :
     Except String Derivations := do
   match build .width with
   | .ok impl =>
@@ -428,6 +443,6 @@ def compile (types : List LinearType) (owners : List OwnFn) (arrays : Borrow.Tab
   let fs ← checkDeclarations ([] : List Derivations) owners OwnFn.name blocked fun fs f => do
     let impl ← (choose f (elaborate arrays ts fs f)).mapError fun msg => f.source.addContext s!"in {f.name}: {msg}"
     return impl :: fs
-  return fs.reverse.map (·.primary)
+  return fs.reverse.map (·.primary.fn)
 
 end V.Linear

@@ -53,10 +53,13 @@ theorem link {spec : Interface j} {p q : Body j a b} {req : Form j}
     bounds and allowance once, then reuse them at the next boundary. -/
 theorem publish {p q : Body k a b} (h : PortableAt p q r) {spec : Interface k}
     (ok : spec.Accepts a b p.flow)
-    (space : ∀ cap ∈ spec.progress, ∀ c xs, r.eval c xs ≤ cap.eval c xs) :
+    (space : ∀ cap ∈ spec.progress, ∀ c xs, r.eval c xs ≤ cap.eval c xs)
+    (amortized : ∀ u ∈ spec.amortized,
+      Potential.Valid (a := a) (b := b) p u.paid u.width ∧
+      Potential.Valid (a := a) (b := b) q u.paid u.width) :
     spec.Conforms p ∧ spec.Conforms q :=
-  ⟨⟨ok, fun cap hc => h.left.weaken (space cap hc)⟩,
-   ⟨h.same ▸ ok, fun cap hc => h.right.weaken (space cap hc)⟩⟩
+  ⟨⟨ok, fun cap hc => h.left.weaken (space cap hc), fun u hu => (amortized u hu).1⟩,
+   ⟨h.same ▸ ok, fun cap hc => h.right.weaken (space cap hc), fun u hu => (amortized u hu).2⟩⟩
 
 /-- Even if the actual retained cells differ, the same public growth
     bound pays for the next stage in both clients. -/

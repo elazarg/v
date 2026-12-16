@@ -8,7 +8,7 @@ namespace V.Linear
 
 -- Compare the data used by contract calls. Never compare summaries or
 -- infer an absent promise from today's implementation.
-deriving instance DecidableEq for Form, Time, Caps, ExitBudget, Interface
+deriving instance DecidableEq for Form, Potential.Budget, Time, Caps, ExitBudget, Interface
 
 namespace Interface
 
@@ -16,8 +16,8 @@ namespace Interface
 private theorem withProgress {p : Body k a b} {d : Interface k} (ok : d.Conforms p)
     (r : Form k) (ready : p.Ready r) :
     (Interface.mk d.grant d.extra d.frames d.debit d.growth d.visible d.measures
-      d.conditions d.budgets (some r)).Conforms p :=
-  ⟨ok.accepts, by intro t ht; cases Option.mem_some_iff.mp ht; exact ready⟩
+      d.conditions d.budgets (some r) d.amortized).Conforms p :=
+  ⟨ok.accepts, by intro t ht; cases Option.mem_some_iff.mp ht; exact ready, ok.amortized_ok⟩
 
 private def difference (d e : Interface k) : String := Id.run do
   if d.grant ≠ e.grant then return "grant"
@@ -25,6 +25,7 @@ private def difference (d e : Interface k) : String := Id.run do
   if d.frames ≠ e.frames then return "frames"
   if d.debit ≠ e.debit then return "net_debit"
   if d.growth ≠ e.growth then return "growth"
+  if d.amortized ≠ e.amortized then return "amortized budget"
   if d.visible ≠ e.visible then return "exit visibility"
   if d.measures ≠ e.measures then return "spare or measure guarantees"
   if d.conditions ≠ e.conditions then return "exit implications"
@@ -108,7 +109,7 @@ def compare (p q : Provider k a b) (names : List String) :
 /-- Independently linked libraries have separate copies of their type
     graphs. Restore sharing before using the usual port equality proof.
     Otherwise doubling a field at every level costs exponential time. -/
-private def samePort (p q : Port) : Decidable (p = q) :=
+def samePort (p q : Port) : Decidable (p = q) :=
   let pair := ShareCommon.shareCommon' (p, q)
   Port.same pair.1 pair.2
 

@@ -1,3 +1,4 @@
+import V.LinearRouting
 import V.OwnerPattern
 
 namespace V.Linear.Code
@@ -98,8 +99,34 @@ private def permute {k : Nat} {l r s t : Port} (src : Pattern (.pair l r))
       (fun {_ _} _ {a} h => ⟨_, rfl, pack.sound x a h, Nat.le_of_eq (kept x a h).symm⟩),
       by simp [Effect.Covers, hc], by simp [Facts.Holds]; rfl⟩⟩
 
-def reorder (k : Nat) (a : Port) (source target : OwnShape) :
-    Except String ((b : Port) × TotalBody k a b) :=
+private def measure : Asset → Potential.Stock
+  | .buffer b => Potential.stock .array b
+  | .linear p x => Potential.stock p x
+  | _ => ⟨0,0⟩
+
+private theorem measured {p : Port} (pat : Pattern p) (x : p.El) (get : Potential.Stock → Nat)
+    (add : ∀ u v : Potential.Stock, get (u.add v) = get u + get v) :
+    ((pat.bindings x).map (fun z => get (measure z.2))).sum = get (Potential.stock p x) := by
+  induction pat with
+  | @leaf p name =>
+    simp only [Pattern.bindings, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+    cases p <;> rfl
+  | pair l r ih jh =>
+    simp only [Pattern.bindings, List.map_append, List.sum_append, ih, jh, Potential.stock, add]
+
+private theorem preserve {a b : Port} (src : Pattern a) (dst : Pattern b) (x : a.El) (y : b.El)
+    (perm : (src.bindings x).Perm (dst.bindings y)) : Potential.stock b y = Potential.stock a x := by
+  have same (get : Potential.Stock → Nat)
+      (add : ∀ u v : Potential.Stock, get (u.add v) = get u + get v) :
+      get (Potential.stock b y) = get (Potential.stock a x) := by
+    rw [← measured dst y get add, ← measured src x get add]
+    exact Store.sum_perm (perm.symm.map _)
+  have len := same Potential.Stock.len (fun _ _ => rfl)
+  have phi := same Potential.Stock.phi (fun _ _ => rfl)
+  exact congr (congrArg Potential.Stock.mk len) phi
+
+def routeOwners (k : Nat) (a : Port) (source target : OwnShape) :
+    Except String ((b : Port) × Routing k a b) :=
   match a with
   | .pair l r => do
     unless source.names.Nodup do throw "duplicate owner in reorder source"
@@ -109,11 +136,25 @@ def reorder (k : Nat) (a : Port) (source target : OwnShape) :
       | throw "reorder target must be a pair"
     if empty : rest.isEmpty then
       have nil : rest = [] := by simpa using empty
-      return ⟨.pair s t, ⟨permute src dst pack
-        (fun x => by simpa [xs.property.1, nil] using split x)
+      have perm (x) : (src.bindings x).Perm (dst.bindings (pack.get x)) := by
+        simpa [xs.property.1, nil] using split x
+      return ⟨.pair s t, ⟨⟨permute src dst pack perm
         (fun x t h => by simpa [xs.property.2 x t h, nil] using kept x t),
-        fun _ _ _ => ⟨_, fun _ _ => rfl⟩⟩⟩
+        fun _ _ _ => ⟨_, fun _ _ => rfl⟩⟩, by
+          intro args x space gate r h
+          cases h
+          have hc : cells (pack.get x) = cells x := by
+            simpa only [(src.totals x).2, (dst.totals (pack.get x)).2] using
+              Store.sum_perm ((perm x).symm.map (·.2.cells))
+          change Potential.Bound _ _ _ (Potential.stock _ (pack.get x)) _ (cells (pack.get x)) 0 0 0
+          rw [preserve src dst x _ (perm x), hc]
+          simp [Potential.Bound]⟩⟩
     else throw "reorder target must use every owner"
   | _ => .error "reorder requires a pair of owners"
+
+def reorder (k : Nat) (a : Port) (source target : OwnShape) :
+    Except String ((b : Port) × TotalBody k a b) := do
+  let ⟨b,r⟩ ← routeOwners k a source target
+  return ⟨b,r.val⟩
 
 end V.Linear.Code

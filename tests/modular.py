@@ -7,6 +7,7 @@ import shutil
 import tempfile
 
 from loan import check_array, fixture, reject
+from selection_baseline import fields, trace_event
 from shortlist import LIBRARY, ROOT, invoke, require
 from variable_spare import DIRECT, EXAMPLE, PROVIDER
 
@@ -302,6 +303,109 @@ def check_shapes(cli, client):
     reject(cli, client, 'extra_cells: cannot prove')
 
 
+def check_amortized(cli, folder):
+    reference = LIBRARY / 'batch.vlib'
+    direct = reference.read_text()
+    ticket = (LIBRARY / 'batch-ticket.vlib').read_text()
+    batches = LIBRARY / 'portable-batches.vlib'
+    proof = invoke(cli, 'check', batches)
+    require('grant at_most capacity + 24*width + 55 extra_cells at_most 2*capacity + 24*width' in proof
+            and 'verified amortized steps <= 24*width + 55, slots <= 8*width' in proof, proof)
+    provider = folder / reference.name
+    wrapper = folder / batches.name
+    shutil.copyfile(batches, wrapper)
+    pool = batches.with_suffix('.v').read_text()
+    client = folder / 'batches.v'
+    # Every success pays an extra wrap and match with the second provider.
+    # The public wrapper, final data and immediate refund stay the same.
+    for source, overhead in [(direct, 0), (ticket, 2)]:
+        provider.write_text(source)
+        invoke(cli, 'check', provider, '--against', reference, 'batch')
+        invoke(cli, 'check', wrapper, '--against', batches, 'eightBatches')
+        require(invoke(cli, 'check', wrapper) == proof, source)
+        for cells, successes, need, spent, capacity in [
+                (2, 0, 41, 39, 1), (5, 1, 46, 42, 3), (15, 2, 53, 47, 6),
+                (19, 5, 70, 58, 12), (37, 8, 75, 75, 24)]:
+            client.write_text(pool.replace('cells 15', f'cells {cells}'))
+            lines = invoke(cli, 'trace', client).splitlines()
+            event, _ = trace_event(lines, 'call eightBatches')
+            extra = successes * overhead
+            require(fields(event) == dict(need=need+extra, spent=spent+extra,
+                                          returned=need-spent, held=0), event)
+            check_array(lines, 'drop a ', [41] + [7]*(2*successes), capacity)
+            require(need + extra <= 1 + 24*2 + 55, event)
+
+    clause = 'amortized steps <= 3*width + 6, slots <= width;'
+    for changed in ['', clause.replace('+ 6', '+ 4'), clause.replace('slots <= width', 'slots <= 2*width')]:
+        provider.write_text(direct.replace(clause, changed))
+        invoke(cli, 'check', provider)
+        message = invoke(cli, 'check', provider, '--against', reference, 'batch', accept=False)
+        require('different amortized budget' in message, message)
+    # Parameter names and the syntactic order of the terms are private.
+    provider.write_text(ticket.replace('3*width + 6', '6 + width*3').replace('width', 'n'))
+    invoke(cli, 'check', provider, '--against', reference, 'batch')
+    require(invoke(cli, 'check', wrapper) == proof, proof)
+
+    # Spare precision in either field must stay private.
+    provider.write_text(direct.replace('slots <= width', 'slots <= 2*width'))
+    err = invoke(cli, 'check', wrapper, accept=False)
+    require('cannot prove amortized' in err and 'slots <= 4*width' in err, err)
+
+    # The direct provider could prove the cheaper price privately. A
+    # modular wrapper cannot rely on it until the contract changes.
+    provider.write_text(direct)
+    wrapper.write_text(batches.read_text().replace('6*width + 13, slots', '6*width + 12, slots'))
+    err = invoke(cli, 'check', wrapper, accept=False)
+    require('cannot prove amortized' in err and '6*width + 13' in err, err)
+    for claim, reason in [
+            (clause.replace('+ 6', '+ 5'), 'cannot prove amortized'),
+            (clause.replace('slots <= width', 'slots <= 0'), 'cannot prove amortized'),
+            (clause.replace('3*width', 'width*width'), 'literal factor'),
+            (clause.replace('3*width', 'capacity'), 'cannot depend on capacity'),
+            (clause.replace('slots <= width', 'slots <= capacity'), 'cannot depend on capacity'),
+            (clause.replace('+ 6', f'+ {2**4096}'), '4096-bit coefficient limit'),
+            (clause * 2, "duplicate 'amortized'"),
+            ('on ready ' + clause, 'exit prefix'),
+            ('when width == 0 ' + clause, 'unconditional'),
+            (clause.replace(', slots <= width', ''), "expected ','")]:
+        provider.write_text(ticket.replace(clause, claim))
+        err = invoke(cli, 'check', provider, accept=False)
+        require(reason in err, err)
+
+
+def check_amortized_arguments(cli, folder):
+    # Pass distinct arguments through sibling owners, then through a local
+    # in just one alternative. Both providers must support the same claims.
+    source = '''use "batch.vlib";
+    own fn both(array, array, word n, word m) returns (array, array)
+    prove { amortized steps <= 3*n + 3*m + 15, slots <= n + m; } {
+      first { call contract batch(m); }
+      second { call contract batch(n); }
+    }
+    own fn alternate(array, word n, word m) returns array
+    prove { amortized steps <= 3*n + 3*m + 10, slots <= n + m; } {
+      word w = m;
+      if n { call contract batch(w); } else { call contract batch(n); }
+    }'''
+    client = folder / 'mixed.vlib'
+    for name in ('batch.vlib', 'batch-ticket.vlib'):
+        shutil.copyfile(LIBRARY / name, folder / 'batch.vlib')
+        client.write_text(source)
+        report = invoke(cli, 'check', client)
+        require(report.count('uses contract batch') == 2, report)
+        # The pair now needs two copies of n.
+        client.write_text(source.replace('batch(m)', 'batch(n)'))
+        err = invoke(cli, 'check', client, accept=False)
+        require('slots <= 2*n' in err, err)
+        # Either arm uses n, so m can be removed from the join.
+        tight = source.replace('3*n + 3*m + 10, slots <= n + m', '3*n + 10, slots <= n')
+        client.write_text(tight)
+        err = invoke(cli, 'check', client, accept=False)
+        require('cannot prove amortized' in err and 'slots <= n + m' in err, err)
+        client.write_text(tight.replace('batch(w)', 'batch(n)'))
+        invoke(cli, 'check', client)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('cli', nargs='?', type=Path, default=ROOT / '.lake/build/bin/v')
@@ -312,6 +416,8 @@ def main():
     providers = {'tickets': (LIBRARY / PROVIDER).read_text(), 'direct': DIRECT}
     with tempfile.TemporaryDirectory() as temporary:
         folder = Path(temporary)
+        check_amortized(cli, folder)
+        check_amortized_arguments(cli, folder)
         for name in ('tickets.vlib', 'portable-retry.vlib'):
             shutil.copyfile(LIBRARY / name, folder / name)
         client = folder / PORTABLE.name

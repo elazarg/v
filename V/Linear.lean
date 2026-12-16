@@ -253,6 +253,57 @@ abbrev Body (k : Nat) (a b : Port) := Code k a.El b.El
 
 abbrev TotalBody (k : Nat) (a b : Port) := {f : Body k a b // f.Responsive}
 
+namespace Potential
+
+/-- Count a promised run as occupied as soon as it is reserved. Neither
+    this logical length nor the potential is a source of liquid credit. -/
+structure Stock where
+  len : Nat
+  phi : Nat
+
+def Stock.ofSize (n c : Nat) : Stock := ⟨n, 2*n - c⟩
+
+def Stock.add (u v : Stock) : Stock := ⟨u.len + v.len, u.phi + v.phi⟩
+
+def stock : (a : Port) → a.El → Stock
+  | .array, b => .ofSize b.data.size b.capacity
+  | .pending, p =>
+    Pending.casesOn (motive := fun _ => Stock) p fun b w _ =>
+      .ofSize (b.data.size + w) b.capacity
+  | .choice _ _ a b, x => Sum.elim (stock a) (stock b) x
+  | .pair a b, x => (stock a x.1).add (stock b x.2)
+  | .void, x => Empty.elim x
+  | _, _ => ⟨0, 0⟩
+
+/-- The first inequality funds the current gate. The second leaves enough
+    potential for the next gate. The last three do the same for storage,
+    including the overlap of the old and new allocations. -/
+def Bound (p w : Nat) (u v : Stock) (before after need give peak : Nat) : Prop :=
+  need ≤ p + u.phi ∧
+  need + v.phi ≤ give + p + u.phi ∧
+  after + v.phi ≤ before + u.phi + 2*w ∧
+  v.len ≤ u.len + w ∧
+  peak ≤ u.phi + u.len + 3*w
+
+def Valid (f : Body k a b) (paid width : Form k) : Prop :=
+  ∀ xs x s gate r, f.run xs x s gate = .ok r →
+    Bound (paid.eval 0 xs) (width.eval 0 xs) (stock a x) (stock b r.val.out)
+      (cells x) (cells r.val.out) r.val.need r.val.give r.val.peak
+
+/-- A public amortized budget applies to the dispatch-inclusive call.
+    Both quantities are functions of the word arguments alone. -/
+structure Budget (k : Nat) where
+  paid : Form k
+  width : Form k
+
+def Budget.pass (u : Budget k) (args : Vector (Operand j) k) : Budget j :=
+  ⟨u.paid.pass args, u.width.pass args⟩
+
+def Budget.pretty (u : Budget k) (names : List String) : String :=
+  s!"amortized steps <= {u.paid.pretty names}, slots <= {u.width.pretty names}"
+
+end Potential
+
 structure Function where
   decl : OwnFn
   input : Port
@@ -268,6 +319,16 @@ structure Function where
   measures : List (MeasureProof (body.flow.charge 1))
   conditions : List (ExitFact (body.flow.charge 1))
   budgets : List (CheckedBudget (body.flow.charge 1))
+  amortized : Option (Potential.Budget decl.params.length)
+  amortized_ok : ∀ u ∈ amortized, Potential.Valid (a := input) (b := output)
+    (body.charge 1) u.paid u.width
+
+  /-- A second bound on this implementation. Importing a contract
+      never imports this private estimate. -/
+  alternativeGrant : Option (Form decl.params.length)
+  alternative_ok : ∀ u ∈ alternativeGrant, ∀ xs owner s gate r,
+    (body.charge 1).run xs owner s gate = .ok r →
+      r.val.need ≤ u.eval (cells owner - 1) xs
 
 def Function.mayRequireSpace (f : Function) : Bool :=
   !f.requiredSpace.dominated (.const 0)
@@ -350,12 +411,16 @@ def Function.summary (f : Function) (types : List LinearType := [])
   let params := f.input.name :: names.map ("word " ++ ·)
   let flow := f.flow
   let head := s!"own {f.decl.name}({String.intercalate ", " params}) returns {f.output.name} {flow.summary.pretty names}"
+  let alternatives := f.alternativeGrant.toList.map fun cap =>
+    s!"  also grant at_most {cap.pretty names}"
   let published := f.progress.toList.map fun r => s!"  verified progress with {r.pretty names} free_cells"
+  let amortized := f.amortized.toList.map fun u => s!"  verified {u.pretty names}"
   let storage := if f.mayRequireSpace then [s!"  progress sufficient free cells {f.requiredSpace.pretty names}"] else []
-  String.intercalate "\n" (head :: publicRows types f.input "from" flow.fromTag names ++
+  String.intercalate "\n" (head :: alternatives ++ publicRows types f.input "from" flow.fromTag names ++
     publicRows types f.output "on" flow.toTag names ++ f.certificates.map (proofRow names) ++
     f.measures.map (·.pretty f.output.name) ++
     f.conditions.map (conditionRow names f.output.name) ++
-    f.budgets.map (budgetRow names f.output.name) ++ published ++ dependencies f.decl linkedProgress aliases ++ storage)
+    f.budgets.map (budgetRow names f.output.name) ++ published ++ amortized ++
+    dependencies f.decl linkedProgress aliases ++ storage)
 
 end V.Linear

@@ -1,0 +1,5 @@
+draw 32 | work=0 host=0 free=32 held=0 cells=0 slots=0 burned=0
+array a length=0 capacity=0 words=[] | work=1 host=0 free=31 held=0 cells=1 slots=0 burned=0
+call appendTail(a, 2) -> a array need=18 spent=18 returned=0 held=0 | work=18 host=0 free=13 held=0 cells=5 during=7 slots=0 burned=0
+drop a length=3 capacity=4 words=[7, 7, 7] | work=1 host=0 free=12 held=0 cells=0 slots=0 burned=0
+total host=0 free=12 work=20 burned=0

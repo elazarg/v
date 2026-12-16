@@ -1,0 +1,6 @@
+draw 56 | work=0 host=0 free=56 held=0 cells=0 slots=0 burned=0
+array a length=0 capacity=0 words=[] | work=1 host=0 free=55 held=0 cells=1 slots=0 burned=0
+push a 41 length=1 capacity=1 words=[41] | work=2 host=0 free=53 held=0 cells=2 slots=0 burned=0
+call eight(a, 2) -> a array need=53 spent=47 returned=6 held=0 | work=47 host=0 free=6 held=0 cells=7 during=10 slots=0 burned=0
+drop a length=5 capacity=6 words=[41, 7, 7, 7, 7] | work=1 host=0 free=5 held=0 cells=0 slots=0 burned=0
+total host=0 free=5 work=51 burned=0

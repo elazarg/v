@@ -101,7 +101,7 @@ variable {t : Borrow.Table} {name : String}
 
 def compiled (owner : OwnerAt t name k a b) : Elaborated k a b :=
   match owner with
-  | .found f _ => ⟨f.body, f.requiredSpace, f.ready⟩
+  | .found f _ => ⟨f.body, f.requiredSpace, f.ready, none⟩
 
 def allowance (owner : OwnerAt t name k a b) : Vector Word k → a.El → CallAllowance :=
   match owner with

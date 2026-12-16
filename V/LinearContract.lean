@@ -16,6 +16,7 @@ structure Interface (k : Nat) where
   conditions : List (PublicFact k)
   budgets : List (ExitBudget k)
   progress : Option (Form k) := none
+  amortized : Option (Potential.Budget k) := none
 
 namespace Interface
 
@@ -80,6 +81,9 @@ def Accepts (d : Interface k) (a out : Port) (f : Flow k) : Prop :=
 structure Conforms (d : Interface k) {a out : Port} (p : Body k a out) : Prop where
   accepts : d.Accepts a out p.flow
   ready : ∀ r ∈ d.progress, p.Ready r
+  /-- Ordinary flow coverage cannot establish a relation on the concrete
+      entry and exit owners. Check it separately on the selected code. -/
+  amortized_ok : ∀ u ∈ d.amortized, Potential.Valid (a := a) (b := out) p u.paid u.width
 
 variable {a out : Port} {f : Flow k}
 
@@ -89,9 +93,9 @@ theorem accepts_of_checks (cert : Certificate f)
     (hg : cert.grant = some grant) (he : cert.extra = some extra)
     (hd : cert.frames = some frames) (visible : Bool)
     (measures : List (MeasureProof f)) (conditions : List (ExitFact f)) (budgets : List (CheckedBudget f))
-    (progress : Option (Form k)) :
+    (progress : Option (Form k)) (amortized : Option (Potential.Budget k)) :
     (Interface.mk grant extra frames cert.debit cert.growth visible (measures.map MeasureProof.toPublicMeasure)
-      (conditions.map ExitFact.publicData) (budgets.map CheckedBudget.toExitBudget) progress).Accepts a out f := by
+      (conditions.map ExitFact.publicData) (budgets.map CheckedBudget.toExitBudget) progress amortized).Accepts a out f := by
   intro xs x s r h
   obtain ⟨row, mem, rel, payload, eq⟩ := publicPaths_cover (a := a) (out := out) visible measures h
   have general := cert.sound h (by simp [all, Guard.active])
@@ -151,7 +155,8 @@ def Function.interface (g : Function) (visible : Bool) :
       | some grant, some extra, some frames =>
         return ⟨_, ⟨Interface.accepts_of_checks (a := g.input) (out := g.output)
           cert all (grant := grant) (extra := extra) (frames := frames)
-          hg he hd visible g.measures g.conditions g.budgets g.progress, g.progress_ok⟩⟩
+          hg he hd visible g.measures g.conditions g.budgets g.progress g.amortized,
+          g.progress_ok, g.amortized_ok⟩⟩
       | _, _, _ => throw missing
   throw missing
 

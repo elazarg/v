@@ -74,13 +74,40 @@ replay trials/06-telemetry/private/results-progress.json trials/06-telemetry/pri
 printf 'Private telemetry state, access traces and prefix results reproduced.\n'
 replay trials/07-intake/results.json trials/07-intake/score.py
 printf 'Frozen intake attempt reproduced with both providers.\n'
-replay trials/07-intake/development/results.json trials/07-intake/development/replay.py
+# Reordering and matching a sibling now retain reservation potential.
+# Check the archived bounds before projecting the tighter constants into
+# temporary expectations. Every other field, including receipts, must match.
+python3 -B - "$scratch" <<'PYTHON'
+import json, sys
+from pathlib import Path
+archive = Path('trials/07-intake/development')
+report = json.loads((archive / 'results.json').read_text())
+limited = json.loads((archive / 'limited.json').read_text())
+
+def finish(grant, peak, mode='original'):
+    rates = '31*capacity + 17*actual' if mode == 'original' else '15*capacity + 15*actual'
+    return ('own finishBatch((array, array), word actual) returns (array, array) '
+            f'grant at_most {rates} + {grant} extra_cells at_most 23*capacity + actual + {peak} frames 5')
+
+for provider, old, new in [('direct', 103, 91), ('tickets', 112, 100)]:
+    contracts = report[provider]['frozen']['contracts']
+    bounds = limited['providers'][provider]['finish_bounds']
+    for rows, key, mode in [(contracts, 1, 'original'), (bounds, 'original', 'original'),
+                            (bounds, 'limited', 'limited')]:
+        if rows[key] != finish(old, 42, mode):
+            raise ValueError(f'archived {provider} intake bound changed')
+        rows[key] = finish(new, 18, mode)
+
+for name, data in [('intake', report), ('limited', limited)]:
+    (Path(sys.argv[1]) / (name + '.json')).write_text(json.dumps(data, sort_keys=True, indent=2) + '\n')
+PYTHON
+replay "$scratch/intake.json" trials/07-intake/development/replay.py
 printf 'Intake development replay matched both providers, including suffix work probes.\n'
 replay trials/07-intake/development/modular.json trials/07-intake/development/modular.py
 printf 'Intake contract proofs and provider-specific receipts matched.\n'
 replay trials/07-intake/development/residuals.json trials/07-intake/development/residuals.py
 printf 'Intake net debit and growth comparisons reproduced.\n'
-replay trials/07-intake/development/limited.json trials/07-intake/development/limited.py
+replay "$scratch/limited.json" trials/07-intake/development/limited.py
 printf 'Limited intake scans and admission boundaries reproduced.\n'
 replay trials/08-reports/results.json trials/08-reports/score.py
 printf 'Audited device reports matched both providers and all shared-space outcomes.\n'

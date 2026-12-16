@@ -364,6 +364,8 @@ private partial def parseOwnCaps (tokens : List Token) (hint : OwnHint) :
     | ⟨.word "growth", line⟩ :: rest => do
       let (v, rest) ← parseExpr (← cap "growth" line hint.growth.isSome rest)
       pure ({ hint with growth := some v }, rest)
+    | ⟨.word "amortized", line⟩ :: _ =>
+      throw s!"line {line}: 'amortized' must be a standalone, unconditional proof clause"
     | ⟨.word "progress", line⟩ :: _ =>
       if hint.guard.isSome then
         throw s!"line {line}: 'progress' cannot have a 'when' guard"
@@ -394,6 +396,7 @@ private structure OwnProof where
   conditions : List ExitClaim := []
   exitBudgets : List (String × OwnHint) := []
   progress : Option Expr := none
+  amortized : Option (Expr × Expr) := none
 
 /-- Read the optional exit prefix once. Measures and budgets allow both
     forms, implications require an exit, and progress and guarded hints stand alone. -/
@@ -405,6 +408,16 @@ private def parseClause (tokens : List Token) (proof : OwnProof) :
       pure (some tag, rest)
     | _ => pure (none, tokens)
   match exitTag, rest with
+  | _, ⟨.word "amortized", line⟩ :: rest =>
+    if exitTag.isSome then
+      throw s!"line {line}: 'amortized' cannot have an 'on' exit prefix"
+    if proof.amortized.isSome then
+      throw s!"line {line}: duplicate 'amortized' proof clause"
+    let rest ← expect (.word "steps") rest
+    let (paid, rest) ← parseExpr (← expect (.paired '<' '=') rest)
+    let rest ← expect (.word "slots") (← expect (.symbol ',') rest)
+    let (width, rest) ← parseExpr (← expect (.paired '<' '=') rest)
+    return ({ proof with amortized := some (paid, width) }, rest)
   | _, ⟨.word "progress", line⟩ :: rest =>
     if exitTag.isSome then
       throw s!"line {line}: 'progress' cannot have an 'on' exit prefix"
@@ -467,6 +480,6 @@ def parseOwnFn (tokens : List Token) : Except String (OwnFn × List Token) := do
             measures := proof.measures.reverse,
             conditions := proof.conditions.reverse,
             exitBudgets := proof.exitBudgets.reverse,
-            progress := proof.progress }, rest)
+            progress := proof.progress, amortized := proof.amortized }, rest)
 
 end V.Parser

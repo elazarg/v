@@ -26,6 +26,7 @@ private def forward (spec : Interface 0) (p : Body 0 .array .array)
 example {inner outer : Interface 0} {p q : Body 0 .array .array}
     (hp : inner.Conforms p) (hq : inner.Conforms q)
     (one : Form.const 1 ∈ inner.progress) (published : outer.progress = some (.const 1))
+    (ordinary : outer.amortized = none)
     (prices : outer.Accepts .array .array (forward inner p hp).flow) :
     ∃ a : outer.Conforms (forward inner p hp), ∃ b : outer.Conforms (forward inner q hq),
       PortableAt (k := 0) (outer.link _ a.accepts #v[]) (outer.link _ b.accepts #v[]) (.const 1) := by
@@ -34,7 +35,7 @@ example {inner outer : Interface 0} {p q : Body 0 .array .array}
     have both := (call.seq (.refl (.ofResponsive Responsive.skip))).charge 1
     rw [Form.thenSpace_zero] at both
     exact both
-  obtain ⟨a, b⟩ := adapter.publish prices (by simp [published])
+  obtain ⟨a, b⟩ := adapter.publish prices (by simp [published]) (by simp [ordinary])
   exact ⟨a, b, PortableAt.link a b (show Form.const 1 ∈ outer.progress from published) #v[]⟩
 
 end PublicProgress

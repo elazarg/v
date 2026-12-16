@@ -1,0 +1,36 @@
+use "batch.vlib";
+export eightBatches;
+
+// Every boundary below uses the provider's published prices.
+own fn twoBatches(array, word width) returns array
+prove {
+  progress with 0 free_cells;
+  grant <= 4*capacity + 3*width + 13, extra_cells <= 8*capacity + 4*width, frames <= 2,
+    growth <= capacity + 4*width;
+  amortized steps <= 6*width + 13, slots <= 2*width;
+} {
+  call contract batch(width);
+  call contract batch(width);
+}
+
+own fn fourBatches(array, word width) returns array
+prove {
+  progress with 0 free_cells;
+  grant <= capacity + 12*width + 27, extra_cells <= 2*capacity + 12*width, frames <= 3,
+    growth <= capacity + 8*width;
+  amortized steps <= 12*width + 27, slots <= 4*width;
+} {
+  call contract twoBatches(width);
+  call contract twoBatches(width);
+}
+
+own fn eightBatches(array, word width) returns array
+prove {
+  progress with 0 free_cells;
+  grant <= capacity + 24*width + 55, extra_cells <= 2*capacity + 24*width, frames <= 4,
+    growth <= capacity + 16*width;
+  amortized steps <= 24*width + 55, slots <= 8*width;
+} {
+  call contract fourBatches(width);
+  call contract fourBatches(width);
+}

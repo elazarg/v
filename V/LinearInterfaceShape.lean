@@ -13,7 +13,7 @@ def lower (ctx : Context) (input : Tags) (bs : List Bool) (path : MeasurePath)
     let w := c.floor.lower ctx input
     if c.prefixTags == bs && c.path == path && n.le w then w else n) initial
 
-private theorem concrete (p : Port) (y : p.El) (path : MeasurePath) (u v : Valuation) :
+theorem concrete (p : Port) (y : p.El) (path : MeasurePath) (u v : Valuation) :
     (path.read (tags y)).eval u = (path.read (tags y)).eval v := by
   induction p generalizing path with
   | pair a b l r =>

@@ -44,12 +44,12 @@ theorem Plan.checked_binding (plan : Plan p) (env : List Entry) (other : Borrow.
       let left := Elaborated.contract f ref.val ref.property args
       let right : Elaborated k f.input f.output :=
         input ▸ output ▸ Elaborated.contract g alt.val alt.property (arity.symm ▸ args)
-      plan.BothAdmitted env other c xs (before.seq (left.seq after))
-        (before.seq (right.seq after)) := by
+      plan.BothAdmitted env other c xs (before.pricedSeq (left.pricedSeq after))
+        (before.pricedSeq (right.pricedSeq after)) := by
   obtain ⟨arity, input, output, ref, alt, left, right, calls⟩ :=
     Replacement.check_contract checked
   refine ⟨arity, input, output, ref, alt, left, right, ?_⟩
-  have client := (Elaborated.Refines.refl before).seq ((calls args).seq (.refl after))
+  have client := (Elaborated.Refines.refl before).pricedSeq ((calls args).pricedSeq (.refl after))
   exact plan.both_of_refines env other c xs client
 
 end V.Pool

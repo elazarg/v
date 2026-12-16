@@ -98,52 +98,131 @@ end Form
 
 namespace Elaborated
 
+open Potential
+
+private def addBudget (x y : Budget k) : Budget k :=
+  ⟨x.paid.add y.paid, x.width.add y.width⟩
+
+private def joinBudget (x y : Budget k) : Budget k :=
+  ⟨x.paid.join y.paid, x.width.join y.width⟩
+
+private theorem seq_budget (u : Elaborated k a b) (v : Elaborated k b c) :
+    (u.seq v).budget = (do return addBudget (← u.budget) (← v.budget)) := by
+  simp only [seq, combine, budget]
+  cases u.estimate <;> cases v.estimate <;> rfl
+
+private theorem together_budget (u : Elaborated k a b) (v : Elaborated k c d) :
+    (u.together v).budget = (do return addBudget (← u.budget) (← v.budget)) := by
+  simp only [together, combine, budget]
+  cases u.estimate <;> cases v.estimate <;> rfl
+
+private theorem branch_budget (u : Elaborated k a b) (v : Elaborated k c b) (name label : String) :
+    (u.branch (name := name) (label := label) v).budget =
+      (do return joinBudget (← u.budget) (← v.budget)) := by
+  simp only [branch, combine, budget]
+  cases u.estimate <;> cases v.estimate <;> rfl
+
+private theorem charge_budget (u : Elaborated k a b) (frames : Nat) :
+    (u.charge frames).budget = u.budget.map fun x => ⟨(Form.const 1).add x.paid, x.width⟩ := by
+  simp only [charge, map, budget]
+  cases u.estimate <;> rfl
+
+private theorem first_budget (u : Elaborated k a b) (c : Port) :
+    (u.first c).budget = u.budget := by
+  simp only [first, map, budget]
+  cases u.estimate <;> rfl
+
+private theorem second_budget (u : Elaborated k a b) (c : Port) :
+    (u.second c).budget = u.budget := by
+  simp only [second, map, budget]
+  cases u.estimate <;> rfl
+
+private def closeBudget (cost : Nat) (cap : Operand k) (x : Budget (k+1)) : Budget k :=
+  ⟨(Form.const cost).add (x.paid.pass (prices cap)), x.width.pass (prices cap)⟩
+
+private theorem range_budget (u : Elaborated (k+1) a b)
+    (read : Vector Word k → a.El → Word) (cap : Operand k)
+    (bound : ∀ xs x, (read xs x).val ≤ (cap.read xs).val) (cost : Nat) (lo : Operand k)
+    (low : ∀ xs x, (lo.read xs).val ≤ (read xs x).val) :
+    (u.bindRange read cap bound cost lo low).budget = u.budget.map (closeBudget cost cap) := by
+  simp only [bindRange, map, budget]
+  cases u.estimate <;> rfl
+
+private theorem timed_budget (u : Elaborated (k+1) a b) (cost : Nat)
+    (read : Vector Word k → a.El → Timed Word cost) :
+    (u.bindTimed cost read).budget = u.budget.map (closeBudget cost Code.wordLimit) := by
+  simp only [bindTimed, map, budget]
+  cases u.estimate <;> rfl
+
+private theorem reprice_data (u : Elaborated k a b) :
+    u.reprice.code.flow = (u.budget.map (fun x => x.price.refineFlow u.code.flow)).getD u.code.flow ∧
+    u.reprice.requiredSpace = u.requiredSpace ∧ u.reprice.budget = u.budget := by
+  unfold reprice
+  split <;> rename_i h <;> simp only [budget, h] <;> (repeat' first | rfl | constructor)
+
 /-- Recompiling against the candidate preserves the flow and can reduce
     the inferred allowance. The reference client is the first argument. -/
 structure Refines (u v : Elaborated k a b) : Prop where
   same : u.code.flow = v.code.flow
   space : v.requiredSpace.dominated u.requiredSpace = true
+  costs : u.budget = v.budget
 
 namespace Refines
 
 variable {u v : Elaborated k a b}
 
-theorem refl (u : Elaborated k a b) : u.Refines u := ⟨rfl, Form.dominated_refl _⟩
+theorem refl (u : Elaborated k a b) : u.Refines u := ⟨rfl, Form.dominated_refl _, rfl⟩
 
 theorem trans {w : Elaborated k a b} (h : u.Refines v) (g : v.Refines w) : u.Refines w :=
-  ⟨h.same.trans g.same, Form.dominated_trans g.space h.space⟩
+  ⟨h.same.trans g.same, Form.dominated_trans g.space h.space, h.costs.trans g.costs⟩
 
 theorem portable (h : u.Refines v) : Code.PortableAt u.code v.code u.requiredSpace :=
   ⟨h.same, u.ready, v.ready.weaken (Form.eval_le_of_dominated h.space)⟩
 
 theorem seq {p q : Elaborated k b c} (h : u.Refines v) (g : p.Refines q) :
     (u.seq p).Refines (v.seq q) := by
-  refine ⟨(h.portable.seq g.portable).same, ?_⟩
+  refine ⟨(h.portable.seq g.portable).same, ?_, by
+    rw [seq_budget, seq_budget, h.costs, g.costs]⟩
   simp only [Elaborated.seq, combine, h.same]
   exact Form.thenSpace_mono h.space g.space _
+
+theorem reprice (h : u.Refines v) : u.reprice.Refines v.reprice := by
+  obtain ⟨fu, su, bu⟩ := reprice_data u
+  obtain ⟨fv, sv, bv⟩ := reprice_data v
+  exact ⟨by rw [fu, fv, h.costs, h.same], by rw [su, sv]; exact h.space,
+    bu.trans (h.costs.trans bv.symm)⟩
+
+/-- Substitution commutes with the actual choice between ordinary and
+    amortized bounds, including when only one component improves. -/
+theorem pricedSeq {p q : Elaborated k b c} (h : u.Refines v) (g : p.Refines q) :
+    (u.pricedSeq p).Refines (v.pricedSeq q) := by
+  simp only [Elaborated.pricedSeq, h.costs, g.costs]
+  split
+  · exact (h.seq g).reprice
+  · exact h.seq g
 
 theorem branch {p q : Elaborated k c b} (h : u.Refines v) (g : p.Refines q)
     (name label : String) :
     (u.branch (name := name) (label := label) p).Refines (v.branch q) :=
-  ⟨(h.portable.branch g.portable).same, Form.join_mono h.space g.space⟩
+  ⟨(h.portable.branch g.portable).same, Form.join_mono h.space g.space,
+    by rw [branch_budget, branch_budget, h.costs, g.costs]⟩
 
 theorem charge (h : u.Refines v) (frames : Nat) :
     (u.charge frames).Refines (v.charge frames) :=
-  ⟨(h.portable.charge frames).same, h.space⟩
+  ⟨(h.portable.charge frames).same, h.space, by rw [charge_budget, charge_budget, h.costs]⟩
 
 theorem first (h : u.Refines v) (c : Port) :
-    (u.map (Code.first (c := c) u.code) Code.Ready.first).Refines
-      (v.map (Code.first v.code) Code.Ready.first) :=
-  ⟨h.portable.first.same, h.space⟩
+    (u.first c).Refines (v.first c) :=
+  ⟨h.portable.first.same, h.space, by rw [first_budget, first_budget, h.costs]⟩
 
 theorem second (h : u.Refines v) (c : Port) :
-    (u.map (Code.second (c := c) u.code) Code.Ready.second).Refines
-      (v.map (Code.second v.code) Code.Ready.second) :=
-  ⟨h.portable.second.same, h.space⟩
+    (u.second c).Refines (v.second c) :=
+  ⟨h.portable.second.same, h.space, by rw [second_budget, second_budget, h.costs]⟩
 
 theorem together {p q : Elaborated k c d} (h : u.Refines v) (g : p.Refines q) :
     (u.together p).Refines (v.together q) := by
-  refine ⟨(h.portable.together g.portable).same, ?_⟩
+  refine ⟨(h.portable.together g.portable).same, ?_, by
+    rw [together_budget, together_budget, h.costs, g.costs]⟩
   have first := (h.portable.first (c := c)).same
   simp only [Elaborated.together, combine, first]
   exact Form.thenSpace_mono h.space g.space _
@@ -152,23 +231,23 @@ theorem takeWord {u v : Elaborated (k+1) a b} (h : u.Refines v) :
     (u.map (Code.takeWord u.code) Code.Ready.takeWord).Refines
       (v.map (Code.takeWord v.code) Code.Ready.takeWord) :=
   ⟨by simp only [map, Code.takeWord, Code.bindWord, Code.bindRange, Code.charge,
-      Code.releaseOne, h.same], Form.pass_mono (Form.reuse_mono h.space) _⟩
+      Code.releaseOne, h.same], Form.pass_mono (Form.reuse_mono h.space) _, rfl⟩
 
 theorem bindRange {u v : Elaborated (k+1) a b} (h : u.Refines v)
     (read : Vector Word k → a.El → Word) (cap : Operand k)
     (bound : ∀ xs x, (read xs x).val ≤ (cap.read xs).val) (cost : Nat) (lo : Operand k)
     (low : ∀ xs x, (lo.read xs).val ≤ (read xs x).val) :
-    (u.map (Code.bindRange read cap bound cost u.code lo low) Code.Ready.bindRange).Refines
-      (v.map (Code.bindRange read cap bound cost v.code lo low) Code.Ready.bindRange) :=
-  ⟨by simp only [map, Code.bindRange, Code.charge, h.same], Form.pass_mono h.space _⟩
+    (u.bindRange read cap bound cost lo low).Refines (v.bindRange read cap bound cost lo low) :=
+  ⟨by simp only [Elaborated.bindRange, map, Code.bindRange, Code.charge, h.same],
+    Form.pass_mono h.space _, by rw [range_budget, range_budget, h.costs]⟩
 
 /-- Either helper may choose its own path and result. At a common
     price the continuation receives the same full-range word assumption. -/
 theorem bindTimed {u v : Elaborated (k+1) a b} (h : u.Refines v) (cost : Nat)
     (left right : Vector Word k → a.El → Timed Word cost) :
-    (u.map (Code.bindTimed cost left u.code) Code.Ready.bindTimed).Refines
-      (v.map (Code.bindTimed cost right v.code) Code.Ready.bindTimed) :=
-  ⟨by simp only [map, Code.bindTimed, h.same], Form.pass_mono h.space _⟩
+    (u.bindTimed cost left).Refines (v.bindTimed cost right) :=
+  ⟨by simp only [Elaborated.bindTimed, map, Code.bindTimed, h.same],
+    Form.pass_mono h.space _, by rw [timed_budget, timed_budget, h.costs]⟩
 
 theorem scratch {p q : Elaborated k (.pair .array a) (.pair .array b)}
     (h : p.Refines q) (fallback : u.Refines v) :
@@ -177,7 +256,29 @@ theorem scratch {p q : Elaborated k (.pair .array a) (.pair .array b)}
     (q.combine v (Code.reclaim (Code.scratch q.code v.code))
       (fun r t => (r.scratch t).reclaim)) :=
   ⟨by simp only [combine, Code.reclaim, Code.scratch, Code.seq, Code.charge, h.same,
-      fallback.same], Form.scratch_mono h.space fallback.space⟩
+      fallback.same], Form.scratch_mono h.space fallback.space, rfl⟩
+
+/-- A wrapper can republish its original amortized clause after relinking. -/
+theorem checkAmortized {names : List String} {u v : Elaborated names.length a b}
+    (h : u.Refines v) {claim : Option (Expr × Expr)} {old}
+    (ok : u.checkAmortized names claim = .ok old) :
+    ∃ new, v.checkAmortized names claim = .ok new ∧ new.val = old.val := by
+  unfold Elaborated.checkAmortized at ok ⊢
+  cases left : Budget.check names (u.charge 1).budget claim with
+  | error => simp [left, bind, Except.bind] at ok
+  | ok cap =>
+    simp only [left, bind, Except.bind, pure, Except.pure] at ok
+    cases ok
+    have same := (h.charge 1).costs
+    obtain ⟨other, checked, eq⟩ := transfer same left
+    simp only [checked, bind, Except.bind, pure, Except.pure]
+    exact ⟨_, rfl, eq⟩
+where
+  transfer {x y : Option (Budget names.length)} {value}
+      (eq : x = y) (checked : Budget.check names x claim = .ok value) :
+      ∃ other, Budget.check names y claim = .ok other ∧ other.val = value.val := by
+    subst y
+    exact ⟨value, checked, rfl⟩
 
 /-- Preserve success of the actual progress check, with the same
     published cap. A previously rejected declaration can become valid. -/
@@ -215,12 +316,13 @@ private theorem contract_data (f : Function)
     {r : Form f.decl.params.length} (pub : d.progress = some r)
     (args : Vector (Operand k) f.decl.params.length) :
     let call := Elaborated.contract f d ok args
-    call.code.flow = (d.flow f.output).pass args ∧ call.requiredSpace = r.pass args := by
+    call.code.flow = (d.flow f.output).pass args ∧ call.requiredSpace = r.pass args ∧
+      call.budget = d.amortized.map (·.pass args) := by
   simp only [Elaborated.contract]
   split
   · rename_i t ht
     cases Option.some.inj (ht.symm.trans pub)
-    exact ⟨rfl, rfl⟩
+    exact ⟨rfl, rfl, d.linkEstimate_budget ok args⟩
   · simp_all
 
 private theorem admitted {d e : Interface j} {q : Body j a b}
@@ -247,14 +349,14 @@ private theorem bind_ok {e : Except String α} {f : α → Except String β} {y 
 private theorem compare_ok {p q : Provider j a b} {names : List String} {result}
     (checked : compare p q names = .ok result) :
     ∃ r t, p.spec.progress = some r ∧ q.spec.progress = some t ∧ t.dominated r = true ∧
-      p.spec.flow b = q.spec.flow b := by
+      p.spec.flow b = q.spec.flow b ∧ p.spec.amortized = q.spec.amortized := by
   unfold compare at checked
   split at checked
   · contradiction
   · rename_i r pub
     obtain ⟨_, h, _⟩ := bind_ok checked
     obtain ⟨t, pub', fits, same⟩ := admitted h
-    exact ⟨r, t, pub, pub', fits, by rw [same]; rfl⟩
+    exact ⟨r, t, pub, pub', fits, by rw [same]; exact ⟨rfl, rfl⟩⟩
 
 private theorem align {p : Provider j a b} {q : Provider i c d}
     (arity : i = j) (input : c = a) (output : d = b)
@@ -263,18 +365,19 @@ private theorem align {p : Provider j a b} {q : Provider i c d}
     (args : Vector (Operand k) j) :
     ∃ r t, p.spec.progress = some r ∧ q.spec.progress = some t ∧
       (t.pass (arity.symm ▸ args)).dominated (r.pass args) = true ∧
-      (p.spec.flow b).pass args = (q.spec.flow d).pass (arity.symm ▸ args) := by
+      (p.spec.flow b).pass args = (q.spec.flow d).pass (arity.symm ▸ args) ∧
+      p.spec.amortized.map (·.pass args) = q.spec.amortized.map (·.pass (arity.symm ▸ args)) := by
   subst i c d
-  obtain ⟨r, t, pub, pub', fits, same⟩ := compare_ok checked
-  exact ⟨r, t, pub, pub', Form.pass_mono fits args, by rw [same]⟩
+  obtain ⟨r, t, pub, pub', fits, same, costs⟩ := compare_ok checked
+  exact ⟨r, t, pub, pub', Form.pass_mono fits args, by rw [same], by rw [costs]⟩
 
 private theorem cast_refines {u : Elaborated k a b} {v : Elaborated k c d}
     (input : c = a) (output : d = b)
     (same : u.code.flow = v.code.flow)
-    (space : v.requiredSpace.dominated u.requiredSpace = true) :
+    (space : v.requiredSpace.dominated u.requiredSpace = true) (costs : u.budget = v.budget) :
     u.Refines (input ▸ output ▸ v) := by
   subst c d
-  exact ⟨same, space⟩
+  exact ⟨same, space, costs⟩
 
 /-- A successful owning replacement relates the two contract calls made
     by the elaborator, each using its own provider's published interface.
@@ -304,13 +407,14 @@ theorem check_contract {f g : Function} {types other : List LinearType} {result}
     cases Except.ok.inj eq
     refine ⟨arity, input, output, _, _, hd, he, ?_⟩
     intro k args
-    obtain ⟨r, t, pub, pub', fits, same⟩ := align arity input output checked args
-    obtain ⟨left, lreq⟩ := contract_data f d ok pub args
-    obtain ⟨right, rreq⟩ := contract_data g e ok' pub' (arity.symm ▸ args)
+    obtain ⟨r, t, pub, pub', fits, same, costs⟩ := align arity input output checked args
+    obtain ⟨left, lreq, lb⟩ := contract_data f d ok pub args
+    obtain ⟨right, rreq, rb⟩ := contract_data g e ok' pub' (arity.symm ▸ args)
     apply cast_refines
     · exact left.trans (same.trans right.symm)
     · rw [lreq, rreq]
       exact fits
+    · exact lb.trans (costs.trans rb.symm)
   · contradiction
 
 /-- In a resolved client, replace one contract call between any two
@@ -322,19 +426,19 @@ theorem check_client {f g : Function} {types other : List LinearType} {result}
     {names : List String} (args : Vector (Operand names.length) f.decl.params.length)
     (before : Elaborated names.length a f.input) (after : Elaborated names.length f.output b)
     {claim : Option Expr} {old}
-    (ok : (before.seq ((Elaborated.contract f p.val p.property args).seq after)).checkProgress
+    (ok : (before.pricedSeq ((Elaborated.contract f p.val p.property args).pricedSeq after)).checkProgress
       names claim = .ok old) :
     ∃ (arity : g.decl.params.length = f.decl.params.length)
       (input : g.input = f.input) (output : g.output = f.output), ∃ q,
       g.interface (g.output.publicExits other) = .ok q ∧
       let call : Elaborated names.length f.input f.output :=
         input ▸ output ▸ Elaborated.contract g q.val q.property (arity.symm ▸ args)
-      ∃ new, (before.seq (call.seq after)).checkProgress names claim = .ok new ∧
+      ∃ new, (before.pricedSeq (call.pricedSeq after)).checkProgress names claim = .ok new ∧
         new.val = old.val := by
   obtain ⟨arity, input, output, _, q, left, right, calls⟩ := check_contract checked
   cases Except.ok.inj (left.symm.trans reference)
   refine ⟨arity, input, output, q, right, ?_⟩
-  have client := (Elaborated.Refines.refl before).seq ((calls args).seq (.refl after))
+  have client := (Elaborated.Refines.refl before).pricedSeq ((calls args).pricedSeq (.refl after))
   exact client.checkProgress ok
 
 end Replacement

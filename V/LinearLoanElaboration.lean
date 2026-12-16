@@ -112,7 +112,7 @@ private def bindDelivery {k : Nat} (a input : Port) (path : List Bool) (name : S
     let ⟨_, ready⟩ ← Code.focusDelivery input step total path a
     return fun b yes fallback =>
       let no : Elaborated k a b := by simpa only [enabled, ↓reduceIte] using fallback
-      ⟨_, _, (Ready.ofResponsive ready).seq (yes.ready.handleWord no.ready)⟩
+      ⟨_, _, (Ready.ofResponsive ready).seq (yes.ready.handleWord no.ready), none⟩
   else throw s!"'{name}' may grow, use 'then word' with an 'else' block to handle refusal"
 
 def wordLoan (arrays : Borrow.Table) (a : Port) (params : List String)
@@ -126,7 +126,7 @@ def wordLoan (arrays : Borrow.Table) (a : Port) (params : List String)
         let step ← fixedStream c params name args
         let ⟨_, ready⟩ ← Code.deliverFixedAt path a (Code.FixedStream.input c.tail)
           returns step.val step.property
-        return fun _ yes _ => ⟨_, _, (Ready.ofResponsive ready).seq yes.ready.receive⟩
+        return fun _ yes _ => ⟨_, _, (Ready.ofResponsive ready).seq yes.ready.receive, none⟩
       let step ← admittedStream stream params name args (.keepWord returns)
       return ← bindDelivery a Code.streamInput path name hasElse step.val step.property
     throw s!"'{name}' is a stream helper that does not return a word"
@@ -138,7 +138,7 @@ def wordLoan (arrays : Borrow.Table) (a : Port) (params : List String)
   | .fixed p =>
     let ⟨price, sound⟩ ← priceFixed bound name p words
     let ⟨_, ready⟩ ← Code.deliverFixed path a p words price sound
-    return fun _ yes _ => ⟨_, _, (Ready.ofResponsive ready).seq yes.ready.receive⟩
+    return fun _ yes _ => ⟨_, _, (Ready.ofResponsive ready).seq yes.ready.receive, none⟩
   | .growing p =>
     let ⟨price, sound⟩ ← priceLoan params.length name p.bound
     bindDelivery a .array path name hasElse (Code.deliverWord p words price sound)

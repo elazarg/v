@@ -373,6 +373,7 @@ structure OwnFn where
   conditions : List ExitClaim := []
   exitBudgets : List (String × OwnHint) := []
   progress : Option Expr := none
+  amortized : Option (Expr × Expr) := none
   /-- Diagnostic flag set after loading, never by source syntax. -/
   traceIndex : Bool := false
   source : SourceLocation := {}

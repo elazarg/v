@@ -87,7 +87,90 @@ def checks(cli, folder):
       reserve n; match { ready { fill 0; } refused {} }
     }''' + ''.join(f'\nown fn f{i}(array, word n) returns array {{ call f{i-1}(n); call f{i-1}(n); }}'
                   for i in range(1, 31))
-    error(chain, 'coefficient limit')
+    summary = invoke('check', chain)
+    require('own f30(array, word n) returns array grant at_most capacity + 3221225472*n + 5368709119 '
+            'extra_cells at_most 2*capacity + 3221225472*n frames 31' in summary, summary[-550:])
+    require('own f2(array, word n) returns array grant at_most 15*capacity + 11*n + 19 '
+            'extra_cells at_most 2*capacity + 12*n frames 3\n'
+            '  also grant at_most capacity + 12*n + 19' in summary, summary[:900])
+    # The same potential survives moving the sibling into either side of
+    # the sum, filling the pending buffer and permuting the outputs.
+    for side in ['first', 'second']:
+        routed = f"""own fn f0(array, array, word n) returns (array, array) {{
+          {side} {{ reserve n; }}
+          match {side} {{ ready {{ {side} {{ fill 7; }} }} refused {{}} }}
+          reorder (x,y) to (y,x);
+        }}""" + ''.join(f'own fn f{i}(array, array, word n) returns (array, array) '
+                        f'{{ call f{i-1}(n); call f{i-1}(n); }}' for i in range(1, 16))
+        proof = invoke('check', routed)
+        require('grant at_most capacity + 98304*n + 262143' in proof, proof[-400:])
+    # A linked proof can follow an immutable local or a conditional.
+    invoke('check', chain.replace('reserve n;', 'word w = n; reserve w;'))
+    invoke('check', chain.replace('reserve n;', 'if n { reserve n;')
+           .replace('refused {} }', 'refused {} } } else {}'))
+    # A contract call can only use the published clauses. The unsupported
+    # composition must stop before passing an oversized coefficient on.
+    contract = chain.replace('returns array {', '''returns array prove {
+        grant <= capacity + n + 4, extra_cells <= 2*capacity + n, frames <= 1;
+    } {''', 1).replace('call f0(', 'call contract f0(')
+    msg = error(contract, 'coefficient limit')
+    require('unknown ownership function' not in msg, msg)
+
+    # Require a public proof at every level, including the dispatch tick.
+    # No call can see a private estimate from an earlier declaration.
+    def public_level(level):
+        attempts = 2**level
+        price = f'{3*attempts}*n + {5*attempts-1}'
+        body = ('reserve n; match { ready { fill 7; } refused {} }' if not level else
+                f'call contract f{level-1}(n); ' * 2)
+        return f'''own fn f{level}(array, word n) returns array
+        prove {{
+          progress with 0 free_cells;
+          grant <= capacity + {price}, extra_cells <= 2*capacity + {3*attempts}*n, frames <= {level+1};
+          amortized steps <= {price}, slots <= {attempts}*n;
+        }} {{ {body} }}
+        '''
+
+    modular = ''.join(public_level(i) for i in range(31))
+    report = invoke('check', modular)
+    require(report.count('verified amortized') == 31 and report.count('uses contract f') == 30,
+            report[-550:])
+    require('own f30(array, word n) returns array grant at_most capacity + 3221225472*n + 5368709119 '
+            'extra_cells at_most 2*capacity + 3221225472*n frames 31' in report, report[-550:])
+    # The private estimate is enough for a linked call. Removing just
+    # the published clause must break the first modular wrapper.
+    hidden = public_level(0).replace('amortized steps <= 3*n + 4, slots <= 1*n;', '')
+    error(hidden + public_level(1), 'missing estimate')
+    linked = public_level(1).replace('call contract', 'call')
+    # Linked single-call estimates have a smaller word coefficient.
+    # Allow their incomparable early capacity terms in the ordinary caps.
+    linked = linked.replace('grant <= capacity', 'grant <= 3*capacity')
+    invoke('check', hidden + linked.replace('extra_cells <= 2*capacity', 'extra_cells <= 5*capacity'))
+
+    examples = Path(__file__).resolve().parents[1] / 'examples' / 'library'
+    (folder / 'batch.vlib').write_text((examples / 'batch.vlib').read_text())
+    proved = (examples / 'reservation-chain.vlib').read_text()
+    require('verified progress' in invoke('check', proved), 'progress missing')
+    for clause, smaller in [('grant <= capacity + 24*width + 39', 'grant <= capacity + 24*width + 38'),
+                            ('growth <= capacity + 16*width', 'growth <= capacity + 15*width'),
+                            ('extra_cells <= 2*capacity + 24*width', 'extra_cells <= 2*capacity + 23*width')]:
+        error(proved.replace(clause, smaller), 'cannot prove')
+
+    (folder / 'reservation-chain.vlib').write_text(proved)
+    client = (examples / 'reservation-chain.v').read_text()
+    for cells, need, spent, length, draw in [(2, 41, 39, 1, 44), (5, 46, 42, 3, 49),
+                                            (15, 53, 47, 5, 56), (19, 70, 58, 11, 73),
+                                            (37, 75, 75, 17, 79)]:
+        src = (client.replace('cells 15', f'cells {cells}')
+               .replace('steps 56', f'steps {draw}').replace('draw 56;', f'draw {draw};'))
+        lines = invoke('trace', src, library=False).splitlines()
+        event, _ = trace_event(lines, 'call eight')
+        drop, _ = trace_event(lines, 'drop a')
+        require(fields(event) == dict(need=need, spent=spent, returned=need - spent, held=0), event)
+        require(array_words(drop) == [41] + [7] * (length - 1), drop)
+        require(f'minimum-initial={draw} ' in invoke('funding', src, library=False), src)
+        invoke('check', src.replace(f'draw {draw};', f'draw {draw - 1};'), reject=True, library=False)
+    error(client.replace('cells 15', 'cells 19'), 'need 61 free steps, only 53 guaranteed', library=False)
 
     def exact(post, body):
         return f'fn f(word x, word y) returns word steps infer ensures result == ({post}) {{ {body} }}'

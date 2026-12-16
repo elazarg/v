@@ -105,10 +105,10 @@ def checked (b : Bool) : Provider :=
 private def step (f : Provider) (count : Word) : Elaborated 0 .array row :=
   let args : Vector (Operand 0) 2 := #v[.lit count, .lit ⟨52, by decide⟩]
   ⟨common.link f.val f.property.accepts args, (Form.const 1).pass args,
-    (f.property.ready (.const 1) rfl).link f.property.accepts args⟩
+    (f.property.ready (.const 1) rfl).link f.property.accepts args, none⟩
 
 private theorem step_refines (f g : Provider) (count : Word) : (step f count).Refines (step g count) :=
-  ⟨rfl, Form.dominated_refl _⟩
+  ⟨rfl, Form.dominated_refl _, rfl⟩
 
 open Code (Responsive)
 noncomputable section
@@ -117,7 +117,7 @@ private def done {p : Port} : Elaborated 0 p p := .proved Responsive.skip
 
 private def focusLog {p : Port} (f : Elaborated 0 .array p) :
     Elaborated 0 pair (.pair p .array) :=
-  (f.map (Code.first (c := .array) f.code) Code.Ready.first).charge 0
+  (f.first .array).charge 0
 
 private def discardTag {name first second : String} :
     Elaborated 0 (.choice name first .array (.choice name second .array .void)) .array :=
@@ -129,7 +129,7 @@ private def success : Elaborated 0 pair pair :=
   let trim : Elaborated 0 .array patchResult :=
     .proved (Responsive.trim (.lit ⟨1, by decide⟩) .back .width)
   let f := trim.seq (discardTag (name := "patch") (first := "ok") (second := "short"))
-  ((f.map (Code.second (c := .array) f.code) Code.Ready.second).charge 0).seq done
+  ((f.second .array).charge 0).seq done
 
 private def distribute : Elaborated 0 (.pair row .array) (row.distribute .array false) :=
   .ofTotal ((Code.distributeFirst row .array).toOption.get (by decide +kernel))
@@ -161,9 +161,17 @@ def requests (p : Provider) :=
 theorem transfer (p q : Provider) : (requests p).Refines (requests q) :=
   wrapper_refines (step_refines p q _) (step_refines p q _)
 
+private theorem direct_compiled :
+    (submit false).compiled = requests (checked false) := by with_unfolding_all rfl
+
+private theorem buffered_compiled :
+    (submit true).compiled = requests (checked true) := by with_unfolding_all rfl
+
 /-- Connect the two abstract call sites to each concrete source link. -/
 theorem compiled (b : Bool) : (submit b).compiled = requests (checked b) := by
-  cases b <;> with_unfolding_all rfl
+  cases b
+  · exact direct_compiled
+  · exact buffered_compiled
 
 theorem refines : (submit false).compiled.Refines (submit true).compiled := by
   rw [compiled, compiled]

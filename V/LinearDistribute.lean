@@ -1,3 +1,4 @@
+import V.LinearRouting
 import V.LinearPair
 
 namespace V.Linear
@@ -56,6 +57,7 @@ private def regroup (side sibling : Port) (right : Bool) :
     Except String ((x : side.El) → (y : sibling.El) →
       {v : (side.distribute sibling right).El //
         cells v = cells x + cells y ∧ held v = held x + held y ∧
+        Potential.stock _ v = (Potential.stock side x).add (Potential.stock sibling y) ∧
         ∃ i < width side, ∃ t : Tags, tags x = t.prepend (injection i) ∧
           tags v = (beside right t (tags y)).prepend (injection i)}) :=
   match side with
@@ -65,12 +67,12 @@ private def regroup (side sibling : Port) (right : Bool) :
     return fun x y => match x with
       | .inl a => by
         cases right
-        · exact ⟨.inl (a, y), rfl, rfl, 0, Nat.zero_lt_succ _, tags a, rfl, rfl⟩
-        · exact ⟨.inl (y, a), Nat.add_comm _ _, Nat.add_comm _ _, 0,
-            Nat.zero_lt_succ _, tags a, rfl, rfl⟩
+        · exact ⟨.inl (a, y), rfl, rfl, rfl, 0, Nat.zero_lt_succ _, tags a, rfl, rfl⟩
+        · exact ⟨.inl (y, a), Nat.add_comm _ _, Nat.add_comm _ _,
+            Potential.Stock.add_comm _ _, 0, Nat.zero_lt_succ _, tags a, rfl, rfl⟩
       | .inr b => by
-        let ⟨v, hc, hh, seen⟩ := tail b y
-        refine ⟨.inr v, hc, hh, ?_⟩
+        let ⟨v, hc, hh, hs, seen⟩ := tail b y
+        refine ⟨.inr v, hc, hh, hs, ?_⟩
         obtain ⟨i, hi, t, hx, hv⟩ := seen
         exact ⟨i+1, Nat.succ_lt_succ hi, t, congrArg (Tags.tag true) hx,
           congrArg (Tags.tag true) hv⟩
@@ -93,29 +95,50 @@ def rearrange {k : Nat} {A B : Type} [Footprint A] [Tagged A] [Footprint B] [Tag
           by simp [Effect.Covers, hc], by simp [Facts.Holds]⟩⟩⟩,
     fun _ _ _ => ⟨_, fun _ _ => rfl⟩⟩
 
-def distributeFirst {k : Nat} (side sibling : Port) :
-    Except String (TotalBody k (.pair side sibling) (side.distribute sibling false)) := do
+private def route {k : Nat} {a b : Port} (count : Nat) (right : Bool)
+    (pack : (x : a.El) → {y : b.El //
+      cells y = cells x ∧ held y = held x ∧ Potential.stock b y = Potential.stock a x ∧
+      ∃ i < count, ∀ xs : Vector Word k, (distributePath right i).Rel xs (tags x) (tags y)}) :
+    Routing k a b :=
+  ⟨rearrange count right (fun x => ⟨(pack x).val, (pack x).property.1,
+    (pack x).property.2.1, (pack x).property.2.2.2⟩), by
+      intro xs owner s gate r h
+      cases h
+      change Potential.Bound _ _ _ (Potential.stock b (pack owner).val) _ (cells (pack owner).val) 0 0 0
+      rw [(pack owner).property.2.2.1, (pack owner).property.1]
+      simp [Potential.Bound]⟩
+
+def routeFirst {k : Nat} (side sibling : Port) :
+    Except String (Routing k (.pair side sibling) (side.distribute sibling false)) := do
   let pack ← regroup side sibling false
-  return rearrange (width side) false fun pair => by
-    let ⟨v, hc, hh, seen⟩ := pack pair.1 pair.2
-    refine ⟨v, hc, hh, ?_⟩
+  return route (width side) false fun pair => by
+    let ⟨v, hc, hh, hs, seen⟩ := pack pair.1 pair.2
+    refine ⟨v, hc, hh, hs, ?_⟩
     obtain ⟨i, hi, t, hx, hv⟩ := seen
     refine ⟨i, hi, fun xs => ?_⟩
     change Path.Rel _ xs (.pair (tags pair.1) (tags pair.2)) _
     rw [hx, hv]
     exact distribute_rel false i t (tags pair.2)
 
-def distributeSecond {k : Nat} (side sibling : Port) :
-    Except String (TotalBody k (.pair sibling side) (side.distribute sibling true)) := do
+def routeSecond {k : Nat} (side sibling : Port) :
+    Except String (Routing k (.pair sibling side) (side.distribute sibling true)) := do
   let pack ← regroup side sibling true
-  return rearrange (width side) true fun pair => by
-    let ⟨v, hc, hh, seen⟩ := pack pair.2 pair.1
-    refine ⟨v, hc.trans (Nat.add_comm _ _), hh.trans (Nat.add_comm _ _), ?_⟩
+  return route (width side) true fun pair => by
+    let ⟨v, hc, hh, hs, seen⟩ := pack pair.2 pair.1
+    refine ⟨v, hc.trans (Nat.add_comm _ _), hh.trans (Nat.add_comm _ _), hs.trans (Potential.Stock.add_comm _ _), ?_⟩
     obtain ⟨i, hi, t, hx, hv⟩ := seen
     refine ⟨i, hi, fun xs => ?_⟩
     change Path.Rel _ xs (.pair (tags pair.1) (tags pair.2)) _
     rw [hx, hv]
     exact distribute_rel true i t (tags pair.1)
+
+def distributeFirst {k : Nat} (side sibling : Port) :
+    Except String (TotalBody k (.pair side sibling) (side.distribute sibling false)) :=
+  (routeFirst side sibling).map Subtype.val
+
+def distributeSecond {k : Nat} (side sibling : Port) :
+    Except String (TotalBody k (.pair sibling side) (side.distribute sibling true)) :=
+  (routeSecond side sibling).map Subtype.val
 
 end Code
 end V.Linear
