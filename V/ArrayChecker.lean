@@ -198,8 +198,22 @@ termination_by structural stmt => stmt
 
 end
 
-private def compileTail (rule : LoopRule) (fs : Table) (f : ArrayFn) (room r : Bool) :=
+def compileTail (rule : LoopRule) (fs : Table) (f : ArrayFn) (room r : Bool) :=
   compileBlockTail rule fs f room r (fun _ => fallthrough r)
+
+/-- Decompose the production tail compiler at a counted scan. The
+    continuation keeps its slot permission and its full register frame. -/
+theorem compileTail_indexed (rule : LoopRule) (fs : Table) (f : ArrayFn) (room r : Bool)
+    (cursor array : String) {d : Nat} (pos : 0 < d) (ops : List IndexStmt) (rest : List ArrayStmt)
+    {b : Indexed.Block f.params.length d} {t : Tail f.params.length room r}
+    (arrayOK : checkArray f array = .ok ()) (body : compileIndexed f cursor d pos ops = .ok b)
+    (tail : compileTail rule fs f room r rest = .ok t) :
+    compileTail rule fs f room r (.indexed cursor array d ops :: rest) =
+      .ok (.indexed b pos t) := by
+  unfold compileTail at *
+  rw [compileBlockTail, compileStatement]
+  simp only [arrayOK, bind, Except.bind, dite_eq_left pos, body, tail]
+  rfl
 
 /-- Only a read-only guard chain may precede a fallible operation.
     Once a reservation succeeds the tail has a proof of a spare slot. -/

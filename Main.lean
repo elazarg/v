@@ -295,6 +295,8 @@ private def usage := String.intercalate "\n" [
   "  v check FILE                     Check a program or .vlib library and show resource bounds",
   "  v check CANDIDATE.vlib --against REFERENCE.vlib NAME [NAME ...]",
   "                                   Compare owning, word, fixed edit or capped stream contracts",
+  "  v check WORDS.vlib --against CLIENT.vlib --scan NAME",
+  "                                   Relink word calls in the leading counted scans of NAME",
   "  v trace CLIENT.v                 Run a pool client with the full resource ledger",
   "  v trace-index FILE               Also log indexed array accesses to stderr",
   "  v funding FILE                   Show the minimum opening draw for an admitted pool",
@@ -323,6 +325,12 @@ private def usage := String.intercalate "\n" [
 
 private def dispatch : List String → IO Unit
   | ["--help"] | ["-h"] | ["help"] => IO.println usage
+  | "check" :: path :: "--against" :: reference :: "--scan" :: rest => do
+    let [name] := rest
+      | throw (IO.userError "--scan expects one array function name")
+    let client ← checkedLibrary reference
+    let words ← checkedLibrary path
+    IO.println (← sourceResult s!"{path} against {reference}" (Relink.compareClient client words name))
   | "check" :: path :: "--against" :: args => do
     let reference :: names := args
       | throw (IO.userError s!"{path}: --against expects REFERENCE.vlib followed by at least one function name")

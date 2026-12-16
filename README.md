@@ -41,12 +41,14 @@ The project studies what AI authors can implement and predict from public contra
 2. [Replace a library](examples/sample-log/README.md). Budget for retry and cleanup, then try a provider that passes the resource check but writes the wrong data.
 3. [Extract a writing helper](docs/Interactions.md#can-a-helper-perform-the-store). Check which positions survive a call and how much it adds to the cost. Then [collect meter counts twice](docs/Interactions.md#extract-a-helper-from-an-amortized-loop) to expose an incorrect store.
 4. [Follow two sink keys](docs/Verification.md#follow-two-sink-keys). See how a body can satisfy its budget while returning the same handle twice.
-5. [Inspect the Lean claims](docs/Verification.md). Check which inputs each theorem covers and which assumptions it uses.
+5. [Relink the helpers in two array scans](docs/Verification.md#relink-a-sequence-of-scans). Check that the new helpers preserve every output word and the final cursor while lowering the ceiling from `51*n + 10` to `34*n + 10`.
+6. [Inspect the Lean claims](docs/Verification.md). Check which inputs each theorem covers and which assumptions it uses.
 
 ```sh
 .lake/build/bin/v explore examples/library/guarded-work.v --cells 5,6,7
 python3 -B tests/guarded_work.py
 python3 -B tests/sample_log_demo.py
+.lake/build/bin/v check examples/exact-words/compact.vlib --against examples/exact-words/scan.vlib --scan accumulate
 .lake/build/bin/v trace-index examples/library/shipping.v
 python3 -B tests/sample_extract.py
 python3 -B tests/stride_edit.py

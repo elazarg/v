@@ -27,3 +27,4 @@ import V.StrideEdit
 import V.CountedSemantics
 import V.WordPostcondition
 import V.ExactMap
+import V.ScanClient

@@ -105,7 +105,7 @@ def after (before : Change j k) (v : Value k) : Value j :=
     let r ← before.pull t.val
     return ⟨r.val, fun xs => (r.property xs).trans (t.property _)⟩⟩
 
-private def arguments (args : List (Value k)) :
+def arguments (args : List (Value k)) :
     Code (Vector Word k) { xs : List Word // xs.length = args.length } :=
   match args with
   | [] => .pure (fun _ => ⟨[], rfl⟩) 0
@@ -145,8 +145,7 @@ end Value
 
 abbrev Frame (names : List String) := Vector Word names.length
 
-def expression (names : List String) (e : Expr) : Except String (Value names.length) :=
-  e.scalar (W := Value names.length) {
+def context (names : List String) : ScalarContext (Value names.length) (Value names.length) := {
     literal := Value.literal
     variableRef name := (wordSlot names name).map Value.slot
     length _ := throw "length requires a count expression"
@@ -157,6 +156,9 @@ def expression (names : List String) (e : Expr) : Except String (Value names.len
     compare := Value.compare
     select := Value.select
     invoke := Value.invoke }
+
+def expression (names : List String) (e : Expr) : Except String (Value names.length) :=
+  e.scalar (context names)
 
 private def condition (names : List String) (e : Expr) : Except String (Test names.length) := do
   let v ← expression names e

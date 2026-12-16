@@ -4,12 +4,12 @@ import V.IndexCall
 
 namespace V.Borrow
 
-private def checkCursor (f : ArrayFn) (cursor : String) : Except String Unit := do
+def checkCursor (f : ArrayFn) (cursor : String) : Except String Unit := do
   checkBinder f "index cursor" cursor
 
 /-- All indexed blocks use identical word operations. Only the evidence
     required to bind an address depends on the kind of traversal. -/
-private def instruction {scope : Nat → Type} (f : ArrayFn)
+def instruction {scope : Nat → Type} (f : ArrayFn)
     (resolve : IndexExpr → Except String (Indexed.Location scope))
     (op : IndexStmt) : Except String (Indexed.Single f.params.length scope) := do
   let address := fun (operation : String) array expr => do
@@ -43,10 +43,8 @@ def compileCounted (f : ArrayFn) (cursor : String) (d : Nat) (pos : 0 < d)
     Except String (Indexed.ModeledAction f.params.length (fun n => Fin (n / d))) := do
   checkCursor f cursor
   let resolve := Indexed.compileAddress cursor f.array d pos
-  let mut block := Indexed.ModeledAction.skip
-  for stmt in body do
-    block := block.seq (← instruction f resolve stmt).toModeledAction
-  return block
+  body.foldlM (fun block stmt => do
+    return block.seq (← instruction f resolve stmt).toModeledAction) Indexed.ModeledAction.skip
 
 def compileIndexed (f : ArrayFn) (cursor : String) (d : Nat) (pos : 0 < d)
     (body : List IndexStmt) : Except String (Indexed.Block f.params.length d) :=

@@ -167,6 +167,16 @@ The [scan experiment](../experimental/generic/README.md) deliberately reverses t
 lake exe v check experimental/generic/descending.vlib --against experimental/generic/order.vlib precedes
 ```
 
+**Checking word replacements inside array code**
+
+```sh
+lake exe v check examples/exact-words/compact.vlib --against examples/exact-words/scan.vlib --scan accumulate
+```
+
+Here `accumulate` names a public array function in the **reference client**. The candidate supplies word helpers. The command rebinds all word calls in the consecutive counted index loops at the start of the function body. This includes calls inside arguments and unselected arms of `select`. Each reference helper must have an exact result formula. V checks its candidate against the original call’s bound code, so a shadowing definition cannot stand in for a private helper. The candidate need only export the names used by those scans.
+
+The example checks two scans and lowers the inferred body ceiling from `51*n + 10` to `34*n + 10`. The result and array contents agree at all lengths. The prices include initialization and the unchanged continuation. They exclude caller dispatch and any padding in a declared budget. The command makes no file changes. It leaves initializers and everything from the first non-scan statement onward bound as before. [See the proof and its scope](Verification.md#relink-a-sequence-of-scans).
+
 **Fixed edits**
 
 The reference and candidate must agree on the number of readers and word arguments and whether they return a word. Both must preserve destination length and capacity and finish without refusal or scratch. The [comparison](../V/FixedReplacement.lean) checks that neither the frame bound nor the work bound increases at any size. A reference that also exposes a word-dependent price needs a uniform `steps at_most` declaration for this check. Ordinary growing helpers still need an owning contract or capped alias for comparison.

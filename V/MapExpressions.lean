@@ -2,7 +2,7 @@ import V.PoolSyntax
 
 namespace V
 
-private def IndexStmt.mapExpressions (f : Expr → Except String Expr) :
+def IndexStmt.mapExpressions (f : Expr → Except String Expr) :
     IndexStmt → Except String IndexStmt
   | .store array index value => return .store array index (← f value)
   | .set name value => return .set name (← f value)

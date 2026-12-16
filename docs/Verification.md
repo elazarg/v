@@ -35,6 +35,14 @@ Each load costs two steps, each assignment four and each store three. A successf
 
 For **variable-price bodies**, `Counted.compiled_scan` relates every successful [counted block compilation](../V/IndexChecker.lean) to a fold over the cursor list. Each [instruction model](../V/IndexModel.lean) uses the resolved address and price and evaluates word programs through the core interpreter. The theorem covers state, actual work and the public rate bound. The [scoring test](../TestSuite/Core.lean) runs both interpreters on an array whose elements take different numbers of visits. This comparison assumes address resolution and begins at the indexed block. It excludes surrounding calls, other traversal forms and machine instructions.
 
+### Compare the compiler with linked source
+
+[WordSource.eval](../V/WordSource.lean) reads the expression tree directly. It looks up slots in a named frame, evaluates every argument and both alternatives of `select`, and asks each resolved callee’s reference interpreter for its result and actual steps. It builds no core program or timed receipt. `WordSource.adequate` proves two equalities for every successful `WordCore.expression` compilation. The core ceiling equals the syntactic price. The value and actual charge agree with source evaluation on every argument vector. The proof also covers the special elaboration of division by a positive literal.
+
+[ScanSource.eval](../V/ScanSource.lean) runs the linked instructions in order. It checks natural addresses against the concrete vector, reads the current contents after each mutation and counts setup, loop control and the final failed test. A missing word, invalid address or unsupported instruction can produce no result. **Successful compilation rules this out for every input length.** `ScanSource.adequate` proves that `compileIndexed` gives the source instruction price and that the scan agrees with source evaluation on the complete buffer, all registers and actual work. This includes empty inputs, incomplete groups at the end, overlapping accesses and variable-price calls. No per-instruction agreement hypothesis remains.
+
+The two paths share primitive word operations, the address expression arithmetic and its price, and the slot resolver for assignment and load targets. The source evaluator starts with a linked syntax tree. Parsing, library visibility, the choice of machine charges and other traversal forms remain outside this comparison.
+
 ## Check a word result as well as its price
 
 A timer should count down to zero and stay there. Removing its guard makes the worst case cheaper and breaks that promise.
@@ -68,6 +76,16 @@ Run `.lake/build/bin/v trace examples/exact-words/countdown.v`. The [caller](../
 [ExactMap.map_scan](../V/ExactMap.lean) starts with this resolved instruction pattern and **any unary word helper**. It runs the indexed compiler and proves that the final data vector equals a pointwise map over the original vector. The induction tracks the unvisited suffix. A write at the cursor leaves every later input intact. `ExactMap.replace` uses an exact reference promise and a checked replacement to prove equal output vectors and a bound on the candidate's work at the reference rate, for every length and initial register.
 
 For a helper priced at `p`, the reserved scan cost is `3 + n*(7 + p)`. The seven steps cover load, argument read, store, successful test and advance. The eager reference uses 45 steps for three elements. The guarded replacement reserves 39 and spends 37 because zero returns early. Dispatch adds one step outside the theorem. This proof fixes the loop shape and begins after linking. It does not cover an arbitrary array program or the pool ledger.
+
+### Relink a sequence of scans
+
+[The running cursor example](../examples/exact-words/scan.vlib) reverses complete pairs of positions, then updates a register using nested word calls. After the second scan, the function returns the final register. A proof about a single store would miss this dependency.
+
+1. [Relink.verify](../V/Relink.lean) visits calls throughout each affected expression. It checks the closed helper already bound at that site against the proposed word with the same name. Both must publish matching exact contracts. The proof uses the ordinary `WordEnv.resolve` to identify the replacement expression. When the original expression compiles, so does the replacement, with equal data and a ceiling no higher.
+2. [Relink.checkScan](../V/RelinkScan.lean) composes the argument across instructions and visits. `Actions.scan` proves equality of the entire resulting state, even with different accumulated work. `Actions.paid` bounds the replacement using the original per-word rate. `Scan.source` gives a single output state for both linked source evaluations, with a distinct step count for each.
+3. [Relink.checkClient](../V/ScanClient.lean) carries the two successful production tail compiler equations. Each leading scan resumes with equal data and register values. An unchanged continuation can therefore compute a return value or perform more edits. `Tails.init` reinstates the same local initialization on both sides. The resulting tails agree on the exit, buffer including capacity, and peak call depth. `Tails.paid` uses the original static ceiling. It permits a path that was cheap on one input to become more expensive.
+
+For the five words in [scan.v](../examples/exact-words/scan.v), both links return 17 and leave `[14, 8, 8, 0, 17]`. The [differential tests](../tests/scan_relink.py) rebuild the example against each provider and independently calculate both prices, actual charges, refunds and data. These claims concern the checked transformation of the scan prefix. Changing imports globally may also change initializers or later code. Whole-pool equivalence and the behavior of unrelated functions are outside the guarantee.
 
 ## Audit one replacement
 

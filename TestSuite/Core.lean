@@ -36,4 +36,29 @@ def run : IO Unit := do
     (actual.data == #v[0, 5, 15] && expected.data == actual.data &&
      expected.vars == actual.vars && ticks == spent && ticks < 3 + 3 * (body.action.cost + 2))
 
+  let some (source, work) := ScanSource.eval linked 1 ops s
+    | throw (IO.userError "linked source rejected a checked scan")
+  requireCheck "source evaluation agrees without using the compiled instructions"
+    (source.data == actual.data && source.vars == actual.vars && work == spent)
+
+  let bundle ← Library.loadBundle "examples/exact-words/scan.vlib"
+  let fs ← fromExcept (Borrow.link bundle.pool)
+  let some client := fs.functions.find? (·.decl.name == "accumulate")
+    | throw (IO.userError "expected scan client")
+  let compact ← IO.FS.readFile "examples/exact-words/compact.vlib"
+  let (_, _, _, _, helpers) ← fromExcept (parseModule compact)
+  let words ← fromExcept (WordEnv.extend {} 0 helpers)
+  let init ← fromExcept (prepareLocals client.decl)
+  let scope := { client.decl with params := init.names }
+  let proof ← fromExcept (Relink.checkClient words fs scope client.decl.body)
+  let buf : Buffer := ⟨#[4, 0, 1, 4294967295, 3], 8, by decide⟩
+  let vs := Vector.replicate client.decl.params.length (8 : Word)
+  let before := (proof.before.init init.frame).run buf vs (by intro h; contradiction)
+  let after := (proof.after.init init.frame).run buf vs (by intro h; contradiction)
+  requireCheck "the relinked executable carries state through both scans and the return"
+    (proof.count == 2 && before.after.data == #[14, 8, 8, 0, 17] &&
+      before.after.data == after.after.data && before.after.capacity == after.after.capacity &&
+      before.result.word? == some 17 && after.result.word? == some 17 &&
+      before.peak.val == after.peak.val && after.work < before.work)
+
 end TestSuite.Core

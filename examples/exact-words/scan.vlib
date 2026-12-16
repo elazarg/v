@@ -1,0 +1,16 @@
+use "reference.vlib";
+
+// Reverse in place. Then advance a running cursor by three times each
+// countdown, keeping the cursor unchanged when the input word is zero.
+fn accumulate(mut array data, word cursor) returns word steps infer {
+  let sample = 0;
+  for pair in 0 .. len(data) / 2 {
+    swap data[pair] data[len(data) - 1 - pair];
+  }
+  for i in 0 .. len(data) {
+    load data[i] into sample;
+    set cursor = advance(cursor, remaining(sample));
+    store data[i] select(active(sample), cursor, 0);
+  }
+  return cursor;
+}
