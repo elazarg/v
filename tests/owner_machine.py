@@ -17,8 +17,10 @@ from shortlist import invoke, require
 def block(code):
     def statement(op):
         match op:
-            case ('linked', fn):
-                return f'call {fn}();'
+            case ('linked', fn, *args):
+                return f'call {fn}({", ".join(map(str, args))});'
+            case ('test', expr, _, yes, no):
+                return f'if {expr} {block(yes)} else {block(no)}'
             case ('match', arms):
                 return 'match { ' + ' '.join(tag + ' ' + block(b) for tag, b in arms.items()) + ' }'
             case ('focus', slot, body):
@@ -109,26 +111,31 @@ class Machine:
         b.pending = count
         b.tag = 'ready'
 
-    def dispatch(self, name, owners, functions):
+    def dispatch(self, name, owners, functions, args=()):
         self.depth += 1
         self.frames = max(self.frames, self.depth)
         self.work += 1
         self.gate()
-        self.run(functions[name][2], owners, functions)
+        self.run(functions[name][2], owners, functions, args)
         self.depth -= 1
 
-    def run(self, code, owners, functions):
+    def run(self, code, owners, functions, args=()):
         for op in code:
             b = owners[0]
             match op:
-                case ('linked', name):
-                    self.dispatch(name, owners, functions)
+                case ('linked', name, *values):
+                    self.dispatch(name, owners, functions, values)
+                case ('test', _, on_zero, yes, no):
+                    self.work += 1
+                    self.gate()
+                    take = (args[0] == 0) == on_zero
+                    self.run(yes if take else no, owners, functions, args)
                 case ('owners', *names):
                     slots = dict(zip(names, owners, strict=True))
                 case ('focus', name, body):
                     self.work += 1
                     self.gate()
-                    self.run(body, [slots[name]], functions)
+                    self.run(body, [slots[name]], functions, args)
                 case ('swap',):
                     self.work += 1
                     owners.reverse()
@@ -136,7 +143,7 @@ class Machine:
                     tag, b.tag = b.tag, None
                     self.work += 1
                     self.gate()
-                    self.run(arms[tag], owners, functions)
+                    self.run(arms[tag], owners, functions, args)
                 case ('wrap', tag):
                     self.work += 1
                     b.tag = tag
@@ -212,8 +219,10 @@ def frame_bound(functions, ops):
 
     def visit(op):
         match op:
-            case ('linked', name):
+            case ('linked', name, *_):
                 return depth[name]
+            case ('test', _, _, yes, no):
+                return max(block_depth(yes), block_depth(no))
             case ('match', arms):
                 return max(block_depth(body) for body in arms.values())
             case ('focus', _, body):
@@ -298,6 +307,20 @@ def retry(width, cancel):
                        ('call', 'twice', 'a', 'a'), ('drop', 'a')]
 
 
+def guarded(test, on_zero, flag):
+    # The pending obligation leaves the helper through exactly one arm.
+    # A second reservation observes the first arm's refund and spare slots.
+    functions = {
+        'finish': ('pending, word flag', 'array',
+                   [('test', test, on_zero, [('fill', 23)], [('cancel',)])]),
+        'write': ('array', 'array', [
+            ('reserve', 3), ('match', {'ready': [('linked', 'finish', flag)], 'refused': []}),
+            ('reserve', 2), ('match', {'refused': [], 'ready': [('fill', 29)]})]),
+    }
+    return functions, [('array', 'a'), ('push', 'a', 41),
+                       ('call', 'write', 'a', 'a'), ('drop', 'a')]
+
+
 def program(rng, width, cancel):
     def settle():
         return ('cancel',) if rng.randrange(2) else ('fill', rng.getrandbits(32))
@@ -342,6 +365,10 @@ if __name__ == '__main__':
             for cancel in (False, True):
                 for cells in (2, 4, 7, 12, 20):
                     check(cli, client, *retry(width, cancel), cells)
+        for expr in ('flag', 'flag == 0', '0 == flag', 'flag != 0', '0 != flag'):
+            for flag in (0, 2**32 - 1):
+                for cells in (6, 14):
+                    check(cli, client, *guarded(expr, '==' in expr, flag), cells)
         for width in (0, 1, 5, 20):
             for cancel in (False, True):
                 functions, ops = program(rng, width, cancel)

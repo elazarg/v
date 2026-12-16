@@ -20,6 +20,25 @@ def arms (reversed : Bool) (ready refused : List OwnStmt) : List (String × List
   if reversed then [("refused", refused), ("ready", ready)]
   else [("ready", ready), ("refused", refused)]
 
+/-- Single-tick tests. The source may put zero on either side of an
+    equality or disequality. A bare operand takes its true arm on nonzero. -/
+inductive Atom : Expr → OwnArg → Prop where
+  | var : Atom (.var name) (.var name)
+  | lit : Atom (.lit n) (.lit n)
+
+inductive Test : Expr → OwnArg → Bool → Prop where
+  | plain : Atom e arg → Test e arg false
+  | zero : Atom e arg → Test (.compare .eq e (.lit 0)) arg true
+  | zeroLeft : Atom e arg → Test (.compare .eq (.lit 0) e) arg true
+  | nonzero : Atom e arg → Test (.compare .ne e (.lit 0)) arg false
+  | nonzeroLeft : Atom e arg → Test (.compare .ne (.lit 0) e) arg false
+
+def pick (test : Operand k) (zero nonzero : Model k) : Model k := fun xs =>
+  if (test.read xs).val = 0 then zero xs else nonzero xs
+
+def decideArm (test : Operand k) (onZero : Bool) (yes no : Model k) : Model k :=
+  if onZero then pick test yes no else pick test no yes
+
 /-- Syntax only. No assumption about ownership, names, arity, funding,
     or success of the two arms. The ordinary compiler checks all of these. -/
 inductive Fragment : List OwnStmt → Prop where
@@ -29,6 +48,8 @@ inductive Fragment : List OwnStmt → Prop where
   | cancel : Fragment rest → Fragment (.cancel :: rest)
   | select : Fragment yes → Fragment no → Fragment rest →
       Fragment (.cases none (arms order yes no) :: rest)
+  | branch : Test expr arg zero → Fragment yes → Fragment no → Fragment rest →
+      Fragment (.branch expr yes no :: rest)
   | call : Fragment rest → Fragment (.call mode name args :: rest)
 
 /-- The source judgment uses the shared operand resolver. It describes
@@ -46,6 +67,10 @@ inductive Meaning (decls : List OwnFn) : (names : List String) → List OwnStmt 
   | select {names : List String} {m p n : Model names.length} :
       Meaning decls names yes m → Meaning decls names no p → Meaning decls names rest n →
       Meaning decls names (.cases none (arms order yes no) :: rest) (((m.select p).charge 0).seq n)
+  | branch {names : List String} {op : Operand names.length} {m p n : Model names.length} :
+      Test expr arg zero → Operand.compile names arg = .ok op →
+      Meaning decls names yes m → Meaning decls names no p → Meaning decls names rest n →
+      Meaning decls names (.branch expr yes no :: rest) (((decideArm op zero m p).charge 0).seq n)
   | call {names : List String} {f : OwnFn} {args : List OwnArg} {actual : List (Operand names.length)}
       {pass : Vector (Operand names.length) f.params.length} {m : Model f.params.length} {n : Model names.length} :
       f ∈ decls → f.name = name → args.mapM (Operand.compile names) = .ok actual →
@@ -106,13 +131,16 @@ theorem reprice {u : Elaborated k a b} (h : Models u.code m) : Models u.reprice.
   · exact h.transfer (Potential.Estimate.same_run _)
   · exact h
 
-theorem pricedSeq {u : Elaborated k a b} {v : Elaborated k b c}
-    (h : Models u.code m) (l : Models v.code n) : Models (u.pricedSeq v).code (m.seq n) := by
-  have joined : Models (u.seq v).code (m.seq n) := h.seq l
+theorem of_seq {u : Elaborated k a b} {v : Elaborated k b c}
+    (joined : Models (u.seq v).code m) : Models (u.pricedSeq v).code m := by
   unfold Elaborated.pricedSeq
   split
   · exact reprice (u := u.seq v) joined
   · exact joined
+
+theorem pricedSeq {u : Elaborated k a b} {v : Elaborated k b c}
+    (h : Models u.code m) (l : Models v.code n) : Models (u.pricedSeq v).code (m.seq n) :=
+  of_seq (u := u) (v := v) (h.seq l)
 
 theorem charge {f : Body k a b} (h : Models f m) (frames : Nat) :
     Models (a := a) (b := b) (f.charge frames) (m.charge frames) := by
@@ -127,6 +155,40 @@ theorem select {f : Body k .pending b} {g : Body k .array b} (h : Models f m) (l
   obtain ⟨_,_,l⟩ := l
   letI := o.view
   exact ⟨.result, o, Implements.select (B := b.El) h l⟩
+
+theorem test {f g : Body k a b} (op : Operand k) (h : Models f m) (l : Models g n) :
+    Models (a := a) (b := b) ((Code.testZero op).seq (Code.branch f g)) (pick op m n) := by
+  obtain ⟨i,o,h⟩ := h
+  obtain ⟨_,_,l⟩ := l
+  refine ⟨i,o,?_⟩
+  intro xs x s gate
+  specialize h xs x s gate
+  specialize l xs x s gate
+  have left : Owned.cells (Sum.inl x : a.El ⊕ a.El) = Owned.cells x := rfl
+  have right : Owned.cells (Sum.inr x : a.El ⊕ a.El) = Owned.cells x := rfl
+  have space (p : Body k a b) {t : Nat} (same : t = s) :
+      observe p o.view.image xs x s gate = observe p o.view.image xs x t gate :=
+    congrArg (fun q => observe p o.view.image xs x q gate) same.symm
+  unfold pick
+  split
+  · have free : (Owned.cells x + s - Owned.cells (Sum.inl x : a.El ⊕ a.El)) = s := by simp [left]
+    rw [← h, space f free]
+    rename_i zero
+    simp only [observe, Code.seq, Code.testZero, zero, ↓reduceDIte, Code.runNext, Code.branch,
+      Bind.bind, Except.bind, Owned.Credit.request, Owned.Receipt.credit,
+      Nat.sub_zero, Nat.zero_add]
+    cases f.run xs x (Owned.cells x + s - Owned.cells (Sum.inl x : a.El ⊕ a.El)) gate <;>
+      simp [Except.map, Owned.Receipt.seq, Owned.Receipt.credit, Owned.Credit.seq,
+        Owned.Credit.request, Pure.pure, Except.pure, left]
+  · have free : (Owned.cells x + s - Owned.cells (Sum.inr x : a.El ⊕ a.El)) = s := by simp [right]
+    rw [← l, space g free]
+    rename_i positive
+    simp only [observe, Code.seq, Code.testZero, positive, ↓reduceDIte, Code.runNext, Code.branch,
+      Bind.bind, Except.bind, Owned.Credit.request, Owned.Receipt.credit,
+      Nat.sub_zero, Nat.zero_add]
+    cases g.run xs x (Owned.cells x + s - Owned.cells (Sum.inr x : a.El ⊕ a.El)) gate <;>
+      simp [Except.map, Owned.Receipt.seq, Owned.Receipt.credit, Owned.Credit.seq,
+        Owned.Credit.request, Pure.pure, Except.pure, right]
 
 theorem linked {g : Function} {model : Model g.decl.params.length} (h : Models g.body model)
     (args : Vector (Operand k) g.decl.params.length) (est : Option (Potential.Estimate g.body)) :

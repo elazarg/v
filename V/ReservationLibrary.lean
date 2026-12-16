@@ -115,6 +115,11 @@ private theorem arms_inj {i j : Bool} {u v w z : List OwnStmt}
     (h : arms i u v = arms j w z) : u = w ∧ v = z := by
   cases i <;> cases j <;> simp [arms] at h <;> simp_all
 
+theorem Test.unique {expr : Expr} {a b : OwnArg} {z w : Bool}
+    (p : Test expr a z) (q : Test expr b w) : a = b ∧ z = w := by
+  cases p <;> rename_i left <;> cases left <;> cases q <;>
+    rename_i right <;> cases right <;> exact ⟨rfl, rfl⟩
+
 /-- A declaration name identifies just one source body. Even a different
     derivation of the same program must predict the same gate outcome. -/
 theorem Meaning.unique {names : List String} {body : List OwnStmt} {m n : Model names.length}
@@ -145,6 +150,13 @@ theorem Meaning.unique {names : List String} {body : List OwnStmt} {m n : Model 
       cases hy
       cases hn
       cases (List.cons.inj h).2
+      rw [iy l,ino r,ir t]
+  | branch test read _ _ _ iy ino ir =>
+    cases hn with
+    | branch test' read' l r t =>
+      obtain ⟨rfl,rfl⟩ := test.unique test'
+      rw [read] at read'
+      cases read'
       rw [iy l,ino r,ir t]
   | call mem name args pass _ _ ip ir =>
     cases hn with

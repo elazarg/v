@@ -200,6 +200,42 @@ private theorem call_ok {mode : CallMode} {name : String} {args : List OwnArg}
       exact cons ih (step := Elaborated.contract g.fn spec valid pass)
         (Models.contract h pass spec valid) (fun rest => .call mem target read arity fn rest) ok
 
+private theorem direct {expr : Expr} {arg : OwnArg} {zero : Bool} (t : Test expr arg zero)
+    (scope : Scope) (a : Port) :
+    condition scope a expr = (do
+      let op ← Operand.compile scope.params arg
+      return (testWord a op, zero)) := by
+  cases t <;> rename_i atom <;> cases atom <;> first | rfl | (rename_i n; cases n <;> rfl)
+
+private theorem test_ok {expr : Expr} {arg : OwnArg} {zero : Bool} {yes no : List OwnStmt}
+    (test : Test expr arg zero)
+    (iy : ValidBlock decls arrays ts fs scope yes) (ino : ValidBlock decls arrays ts fs scope no)
+    (ih : ValidBlock decls arrays ts fs scope rest) :
+    ValidBlock decls arrays ts fs scope (.branch expr yes no :: rest) := by
+  intro a single out ok
+  rw [compileBlock] at ok
+  simp only [direct test, bind_assoc, pure_bind] at ok
+  obtain ⟨op, read, ok⟩ := fromBind ok
+  obtain ⟨⟨p,l⟩, left, ok⟩ := fromBind ok
+  obtain ⟨⟨q,r⟩, right, ok⟩ := fromBind ok
+  obtain ⟨⟨eq⟩,_,ok⟩ := fromBind ok
+  dsimp only at eq
+  subst q
+  obtain ⟨u,m,el,sy,hy⟩ := iy single left
+  obtain ⟨v,n,er,sn,hn⟩ := ino single right
+  dsimp only at u v el er ok
+  rw [el,er] at ok
+  let choose (x y : Elaborated scope.params.length a p) :
+      Elaborated scope.params.length (TestResult a) p := x.branch y
+  let predicate := testWord a op
+  cases zero <;> simp only [Bool.false_eq_true, ↓reduceIte, Stages.branch] at ok
+  · have run := Models.of_seq (u := predicate) (v := choose v u) (Models.test op hn hy)
+    exact cons ih (step := (predicate.pricedSeq (choose v u)).charge 0) (run.charge 0)
+      (fun h => .branch test read sy sn h) ok
+  · have run := Models.of_seq (u := predicate) (v := choose u v) (Models.test op hy hn)
+    exact cons ih (step := (predicate.pricedSeq (choose u v)).charge 0) (run.charge 0)
+      (fun h => .branch test read sy sn h) ok
+
 theorem block_adequate {body : List OwnStmt} (source : Fragment body) (linked : Linked decls fs) :
     ValidBlock decls arrays ts fs scope body := by
   induction source with
@@ -213,6 +249,7 @@ theorem block_adequate {body : List OwnStmt} (source : Fragment body) (linked : 
   | fill _ ih => exact fill_ok ih
   | cancel _ ih => exact cancel_ok ih
   | select _ _ _ iy ino ih => exact select_ok iy ino ih
+  | branch t _ _ _ iy ino ih => exact test_ok t iy ino ih
   | call _ ih => exact call_ok linked ih
 
 end V.Linear.ReservationSemantics.Source
