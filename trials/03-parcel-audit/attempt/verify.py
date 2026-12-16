@@ -6,7 +6,7 @@ from pathlib import Path
 from client import render
 from derived_count import render_derived_count
 
-V = "/home/ubuntu/workspace/v/.lake/build/bin/v"
+V = Path(__file__).resolve().parents[3] / ".lake/build/bin/v"
 MAX = (1 << 32) - 1
 POOL = Path("verification.v")
 

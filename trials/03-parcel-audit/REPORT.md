@@ -43,3 +43,15 @@ After `lake build`, run the following from the repository root. The first score 
 python3 -B trials/03-parcel-audit/score.py .lake/build/bin/v > /tmp/parcel-score.json
 diff -u trials/03-parcel-audit/results.json /tmp/parcel-score.json
 ```
+
+## Redaction after scoring
+
+On 2026-12-16 the public archive was resealed. Line 9 of [the implementer’s local verification script](attempt/verify.py) contained an absolute home directory. The script now locates the checker relative to the checkout. This is the only change inside the submitted directory. It changes how that optional script locates its executable. The official scorer takes an explicit executable argument and never imports this script.
+
+The submission seal changed only at the row for that script. The outer seal changed only at the row for the submission seal. The task, scorer, client, fixtures, result bytes and original timestamps are unchanged. The earlier digests below identify the original archive. The new seals describe the redacted copy.
+
+| File | Original SHA-256 | Redacted SHA-256 |
+| --- | --- | --- |
+| `attempt/verify.py` | `9a56465358c25cf684ddf9a1c39365e44f5c13c8b092a06f0412de0e3f997a59` | `6c76d07cfa6dc51185093e37cf9b67e0975fa815f825d34fee8fc8ff267ed711` |
+| `sealed.sha256` | `352f3f752e33454e9f7e70ac3b6da970d0ddda23b700bf93c537f241091297b0` | `9a413e49413bd14c84116c2232c2d2112e0d44f74ef3edd030a006c025e9cba3` |
+| `first-result.sha256` | `42a61d22945496814d51795d11084588e67a63e97d2b49380d785c2a4d867a75` | `ea6994cd99219dbe42c5fdbc948eacf71661f17358116559995c5f1eb1081884` |
