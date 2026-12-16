@@ -115,4 +115,4 @@ Lean proofs connect the checker to V's abstract machine. Steps measure work on t
 - [Resume an encoder in a full pool](examples/library/delta-block.v) · [Search a sorted array](examples/library/search.vlib) · [Play a terminal game](docs/Guide.md#play-a-game-or-try-an-algorithm)
 - [How contracts compose](docs/Modularity.md) · [Independent library trials](docs/Evaluation.md) · [Roadmap](docs/Roadmap.md)
 
-Run `lake test` for the test suite and `bash tests/replay.sh` to reproduce the library trials.
+Run `lake test` for the test suite and `bash tests/replay.sh` to reproduce the library trials. To replay the randomized word, array and [owner and pool](docs/Verification.md#meter-owner-and-pool-operations-independently) tests, use `V_TEST_SEED=123 lake test` with the seed printed by that run.

@@ -116,6 +116,16 @@ The comparison uses the ordinary program compiler’s first-visit estimate for b
 
 `Comparison.sound` ties the observations to both executions and proves the work bound and ledger balance separately for each one. This is evidence for the supplied runs only. It uses the existing plan and settlement semantics. It cannot establish source-level equivalence, compare arbitrary hidden code or prove that different pool inputs produce equal behavior. The [worked comparison](Modularity.md#compare-two-closed-executions) shows a resource-compatible error.
 
+### Meter owner and pool operations independently
+
+The [reference interpreter](../tests/owner_machine.py) takes generated statement trees. It executes a tree on mutable lists before printing the same tree as V and invoking the CLI. Its owner subset includes named focus, reservations, wrapping, matching, fill, cancellation and pair permutations. A pending owner can cross pool operations while another pair competes for storage. The pool subset includes array creation, push, owner calls, release, draw, burn and drop.
+
+The interpreter counts the work already done, credits held in live buffers, host balance and burned credits. Just before a gate it adds the full request and records the maximum. That maximum predicts the minimum first draw for these schedules. A failed reservation still requests copying credits. A cancellation spends the private closing credit and returns unused writes only after dispatch and matching. Resizing counts the old and new allocations at the same time.
+
+- [Receipt.demand_seq](../V/OwnerObservations.lean) proves that the maximum step and cell demands of successive actions equal the composite demand for every pair of owner receipts. `reserve_demand` proves the primitive formula for all lengths, counts and free space.
+- [State.admit_iff](../V/Pool.lean) characterizes admission of any quoted transfer using absolute usage, including checks on the host, cells, slots and frames. Billed work includes savings unavailable until settlement. In the generated subset no such savings are deferred.
+- The test compares every ledger row, each owner call's grant and settlement, observable arrays, the cell peak and the first limiting gate. It reruns with one credit less and checks which operation rejects. The Lean theorems do not prove agreement with the Python interpreter or validate the parser. The interpreter covers a subset and provides differential evidence on generated programs.
+
 ## Audit one replacement
 
 Read the [short V client](Modularity.md#when-the-replacement-takes-a-different-exit) alongside its [Lean declarations](../V/LinkedExit.lean). `submit` saves a sample and calls `prepare` through a contract. The provider consumes the saved cell and requests room for one or two words. The client fills the reservation on success and keeps the array on refusal.

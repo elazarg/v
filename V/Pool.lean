@@ -148,6 +148,28 @@ def State.admit (s : State p) (t : Transfer s.store) :
     frameCapacity := Nat.max_le.mpr ⟨s.frameCapacity, hf⟩
   }, rfl, rfl, hn, refund, rfl⟩
 
+/-- Test a transfer against absolute usage, without consulting the
+    current free balance. Billed work includes savings unavailable until
+    settlement. A release cannot pay for its own admission. -/
+theorem State.admit_iff (s : State p) (t : Transfer s.store) :
+    (∃ next, s.admit t = .ok next) ↔
+      t.draw ≤ s.host ∧ s.host + s.burned + s.work + s.store.held + t.need ≤ p.steps ∧
+      t.after.cells + t.scratch ≤ p.cells ∧ t.after.slots ≤ p.slots ∧ t.frames ≤ p.frames := by
+  have enough : t.credit.need ≤ s.free ↔
+      s.host + s.burned + s.work + s.store.held + t.need ≤ p.steps := by
+    have := s.conserved
+    change t.need ≤ s.free ↔ _
+    omega
+  rw [← enough]
+  unfold State.admit State.requireSteps State.requireFrames requireLimit
+  clear enough
+  by_cases draw : t.draw ≤ s.host <;> simp [draw, Bind.bind, Except.bind]
+  by_cases step : t.credit.need ≤ s.free <;> simp [step]
+  by_cases cell : t.after.cells + t.scratch ≤ p.cells <;> simp [cell]
+  by_cases slot : t.after.slots ≤ p.slots <;> simp [slot]
+  by_cases frame : t.frames ≤ p.frames <;> simp [frame, Pure.pure, Except.pure]
+  exact ⟨step, t.credit.remaining_balance step⟩
+
 /-- Admission checks the complete reservation against the caller's liquid
     balance. The continuation sees unused loan credits immediately.
     Argument savings arrive only in the audit. -/

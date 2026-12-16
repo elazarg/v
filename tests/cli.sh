@@ -20,6 +20,9 @@ from harness import verify
 verify('protocol.sha256')
 PYTHON
 
+# One seed reproduces the complete randomized run.
+export V_TEST_SEED="${V_TEST_SEED:-$(python3 -B -c 'import secrets; print(secrets.randbits(63))')}"
+
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 
@@ -646,6 +649,7 @@ python3 -B tests/parcel_audit.py "$v"
 python3 -B tests/preview.py "$v"
 python3 -B tests/saved_words.py "$v"
 python3 -B tests/funding.py "$v"
+python3 -B tests/owner_machine.py "$v"
 python3 -B tests/spare.py "$v"
 python3 -B tests/variable_spare.py "$v"
 python3 -B tests/measures.py "$v"
