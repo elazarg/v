@@ -136,6 +136,26 @@ def check_rejections(cli, path):
         reject(cli, path, error)
 
 
+def check_deep_price(cli, path):
+    # At each level, setup costs two. Every visit runs the inner loop
+    # and pays one more step to continue. Build the coefficients directly.
+    depth = 512
+    path = path.with_suffix('.vlib')
+    path.write_text('fn nested(mut array data) steps infer {\n' +
+                    'repeat bits(len(data)) {\n' * depth + 'next; }\n' * depth + '}\n')
+    coefficients = [0]
+    for _ in range(depth):
+        coefficients[0] += 1
+        coefficients.insert(0, 2)
+    report = invoke(cli, 'check', path)
+    price = report.split('steps at_most ')[1].split(' frames ')[0]
+    terms = price.split(' + ')
+    require(len(terms) == len(coefficients), f'wrong term count at depth {depth}')
+    for degree, (coefficient, term) in enumerate(zip(coefficients, reversed(terms))):
+        factors = ([] if coefficient == 1 else [str(coefficient)]) + ['bits(n)'] * degree
+        require(term == '*'.join(factors), f'wrong coefficient or factors at degree {degree}')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('cli', nargs='?', type=Path, default=ROOT / '.lake/build/bin/v')
@@ -145,6 +165,7 @@ def main():
         check_sort(cli, path)
         check_exhaustion(cli, path)
         check_rejections(cli, path)
+        check_deep_price(cli, path)
     print('Nested visits, selection sort, and checked scope tests passed.')
 
 

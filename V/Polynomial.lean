@@ -180,54 +180,72 @@ private def Coeffs.terms : Coeffs → Nat → List String → List String
 /- A sparse outer polynomial indexes the ordinary size polynomials by
    products of bit lengths. Each key is a sorted list of size offsets.
    Thus n*bits(n) and bits(n)*n accumulate in the same coefficient. -/
-private abbrev Terms := List (List Nat × Coeffs)
+private structure Key where
+  -- Compare degrees before traversing potentially long common prefixes.
+  degree : Nat
+  offsets : List Nat
+  size : offsets.length = degree
+  sorted : offsets.Pairwise (· ≤ ·)
+  deriving DecidableEq
+
+private def Key.unit : Key := ⟨0, [], rfl, .nil⟩
+private def Key.bit (k : Nat) : Key := ⟨1, [k], rfl, by simp⟩
+
+private abbrev Terms := List (Key × Coeffs)
 
 namespace Terms
 
 private def factor (n : Nat) (key : List Nat) : Nat :=
   (key.map (fun k => Nat.log2 (n+k) + 1)).prod
 
-private def factors (a b : List Nat) : List Nat :=
+/-- Both arguments are already sorted. A merge keeps equal offsets
+    with their multiplicity and can reuse the unconsumed suffix. -/
+private def merge (a b : List Nat) : List Nat :=
   match a, b with
   | [], _ => b
   | _, [] => a
-  | _, _ => (a ++ b).mergeSort
+  | _, _ => a.merge b
 
-private theorem factor_mul (n : Nat) (a b : List Nat) :
-    factor n (factors a b) = factor n a * factor n b := by
-  cases a with
-  | nil => simp [factors, factor]
-  | cons x xs =>
-    cases b with
-    | nil => simp [factors, factor]
-    | cons y ys =>
-      simp only [factors]
-      exact sorted (x :: xs) (y :: ys)
-where
-  sorted (a b : List Nat) : factor n ((a ++ b).mergeSort) = factor n a * factor n b := by
-    have perm := (List.mergeSort_perm (a ++ b) (· ≤ ·)).map (fun k => Nat.log2 (n+k) + 1)
-    have prod : ∀ {xs ys : List Nat}, xs.Perm ys → xs.prod = ys.prod := by
-      intro xs ys hp
-      induction hp with
-      | nil => rfl
-      | cons _ _ ih => simp [ih]
-      | swap => simp only [List.prod_cons]; ac_rfl
-      | trans _ _ h g => exact h.trans g
-    unfold factor
-    rw [prod perm, List.map_append, List.prod_append]
+private theorem merge_eq (a b : List Nat) : merge a b = a.merge b := by
+  cases a <;> cases b <;> simp [merge]
+
+private def factors (a b : Key) : Key where
+  degree := a.degree + b.degree
+  offsets := merge a.offsets b.offsets
+  size := by simp [merge_eq, a.size, b.size]
+  sorted := by
+    rw [merge_eq]
+    have h := List.pairwise_merge (le := fun x y : Nat => decide (x ≤ y))
+      (by simp; omega) (by simp; omega) a.offsets b.offsets
+      (by simpa using a.sorted) (by simpa using b.sorted)
+    simpa using h
+
+private theorem factor_mul (n : Nat) (a b : Key) :
+    factor n (factors a b).offsets = factor n a.offsets * factor n b.offsets := by
+  have perm := (List.merge_perm_append (fun x y : Nat => decide (x ≤ y))
+    (xs := a.offsets) (ys := b.offsets)).map (fun k => Nat.log2 (n+k) + 1)
+  have prod : ∀ {xs ys : List Nat}, xs.Perm ys → xs.prod = ys.prod := by
+    intro xs ys hp
+    induction hp with
+    | nil => rfl
+    | cons _ _ ih => simp [ih]
+    | swap => simp only [List.prod_cons]; ac_rfl
+    | trans _ _ h g => exact h.trans g
+  unfold factor factors
+  simp only [merge_eq, prod perm, List.map_append, List.prod_append]
 
 private def value (n : Nat) : Terms → Nat
   | [] => 0
-  | (key, xs) :: rest => factor n key * xs.eval n + value n rest
+  | (key, xs) :: rest => factor n key.offsets * xs.eval n + value n rest
 
-private def take (key : List Nat) : Terms → Coeffs × Terms
+private def take (key : Key) : Terms → Coeffs × Terms
   | [] => ([], [])
   | (k, xs) :: rest =>
     if key = k then (xs, rest)
     else let (ys, tail) := take key rest; (ys, (k, xs) :: tail)
 
-private theorem take_value (n : Nat) (key : List Nat) (ts : Terms) :
-    value n ts = factor n key * (take key ts).1.eval n + value n (take key ts).2 := by
+private theorem take_value (n : Nat) (key : Key) (ts : Terms) :
+    value n ts = factor n key.offsets * (take key ts).1.eval n + value n (take key ts).2 := by
   induction ts with
   | nil => simp [value, take, Coeffs.eval]
   | cons pair ts ih =>
@@ -253,11 +271,11 @@ private theorem value_add (n : Nat) (xs ys : Terms) :
     have := take_value n k ys
     omega
 
-private def scale (k : List Nat) (x : Coeffs) (ys : Terms) : Terms :=
+private def scale (k : Key) (x : Coeffs) (ys : Terms) : Terms :=
   ys.map fun (l, y) => (factors k l, x.product y)
 
-private theorem value_scale (n : Nat) (k : List Nat) (x : Coeffs) (ys : Terms) :
-    value n (scale k x ys) = factor n k * x.eval n * value n ys := by
+private theorem value_scale (n : Nat) (k : Key) (x : Coeffs) (ys : Terms) :
+    value n (scale k x ys) = factor n k.offsets * x.eval n * value n ys := by
   induction ys with
   | nil => simp [value, scale]
   | cons pair ys ih =>
@@ -277,6 +295,20 @@ private theorem value_mul (n : Nat) (xs ys : Terms) :
   | cons pair xs ih =>
     obtain ⟨k,x⟩ := pair
     simp [mul, value_add, value_scale, ih, value, Nat.add_mul]
+
+/-- Multiplication by one monomial shifts every factor key by the
+    same multiset. Distinct keys stay distinct, so no collection pass
+    is needed. This is the usual case for a loop limit on either side. -/
+private def multiply (xs ys : Terms) : Terms :=
+  match xs, ys with
+  | [(k,x)], _ => scale k x ys
+  | _, [(k,y)] => scale k y xs
+  | _, _ => mul xs ys
+
+private theorem value_multiply (n : Nat) (xs ys : Terms) :
+    value n (multiply xs ys) = value n xs * value n ys := by
+  unfold multiply
+  split <;> simp only [value_scale, value_mul, value, Nat.add_zero] <;> ac_rfl
 
 private def le : Terms → Terms → Bool
   | [], _ => true
@@ -301,22 +333,22 @@ private theorem join_sound (n : Nat) (xs ys : Terms) :
   | cons pair xs ih =>
     obtain ⟨k,x⟩ := pair
     let y := (take k ys).1
-    have a := Nat.mul_le_mul_left (factor n k) (Coeffs.eval_le (Coeffs.le_join_left x y) n)
-    have b := Nat.mul_le_mul_left (factor n k) (Coeffs.eval_le (Coeffs.le_join_left y x) n)
+    have a := Nat.mul_le_mul_left (factor n k.offsets) (Coeffs.eval_le (Coeffs.le_join_left x y) n)
+    have b := Nat.mul_le_mul_left (factor n k.offsets) (Coeffs.eval_le (Coeffs.le_join_left y x) n)
     rw [Coeffs.join_comm y] at b
     simp only [combine, value]
     rw [take_value n k ys]
     exact ⟨Nat.add_le_add a (ih _).1, Nat.add_le_add b (ih _).2⟩
 
 private def expand : Cost → Terms
-  | .lit k => [([], [k])]
-  | .param => [([], [0,1])]
-  | .bits k => [([k], [1])]
+  | .lit k => [(Key.unit, [k])]
+  | .param => [(Key.unit, [0,1])]
+  | .bits k => [(Key.bit k, [1])]
   | .add a b => combine Coeffs.add (expand a) (expand b)
-  | .mul a b => mul (expand a) (expand b)
+  | .mul a b => multiply (expand a) (expand b)
 
 private theorem value_expand (c : Cost) (n : Nat) : value n (expand c) = c.eval n := by
-  induction c <;> simp [expand, value, factor, Coeffs.eval, Cost.eval, value_add, value_mul, *]
+  induction c <;> simp [expand, value, factor, Key.unit, Key.bit, Coeffs.eval, Cost.eval, value_add, value_multiply, *]
 
 private def product (x : Cost) : List Nat → Cost
   | [] => x
@@ -325,7 +357,7 @@ private def product (x : Cost) : List Nat → Cost
 private def contract : Terms → Cost
   | [] => .lit 0
   | (k,x) :: rest =>
-    let first := product x.horner k
+    let first := product x.horner k.offsets
     match contract rest with
     | .lit 0 => first
     | tail => .add first tail
@@ -375,7 +407,7 @@ theorem Cost.group_paid (c : Cost) {d : Nat} (pos : 0 < d) (n : Nat) :
     | nil => simp [Terms.value]
     | cons pair rest ih =>
       obtain ⟨k, xs⟩ := pair
-      simp only [List.map_cons, Terms.value, Nat.mul_add, Nat.mul_left_comm d (Terms.factor n k)]
+      simp only [List.map_cons, Terms.value, Nat.mul_add, Nat.mul_left_comm d (Terms.factor n k.offsets)]
       exact Nat.add_le_add (Nat.mul_le_mul_left _ (coeff xs)) ih
   exact Nat.le_trans (Nat.mul_le_mul_left (n / d) large)
     (by rw [← Nat.mul_assoc]; exact Nat.mul_le_mul_right _ (Nat.div_mul_le_self ..))
@@ -404,8 +436,8 @@ theorem Cost.le_join_right (a b : Cost) (n : Nat) : b.eval n ≤ (a.join b).eval
   exact (Terms.join_sound n _ _).2
 
 def Cost.pretty (c : Cost) : String :=
-  let terms := ((Terms.expand c).mergeSort fun a b => a.1.length ≥ b.1.length).flatMap fun (key, xs) =>
-    let suffix := key.map fun k => if k == 0 then "bits(n)" else s!"bits(n + {k})"
+  let terms := ((Terms.expand c).mergeSort fun a b => a.1.degree ≥ b.1.degree).flatMap fun (key, xs) =>
+    let suffix := key.offsets.map fun k => if k == 0 then "bits(n)" else s!"bits(n + {k})"
     (xs.terms 0 []).map fun term =>
       String.intercalate "*" ((if term == "1" && !suffix.isEmpty then [] else [term]) ++ suffix)
   match terms with

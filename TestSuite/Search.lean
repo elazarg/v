@@ -106,6 +106,21 @@ private def testLogCostBounds : IO Unit := do
   requireCheck "mixed logarithmic products commute and collect their like factors"
     (product.le reordered && reordered.le product &&
       product.normalize.pretty == reordered.normalize.pretty)
+  -- The two fast paths multiply a sparse sum by one factor product.
+  -- Include equal shifts, interleaved offsets and repeated factors.
+  let factors := [base, shifted, Cost.bits 2, Cost.bits 7]
+  for x in factors do
+    for y in factors do
+      for z in factors do
+        let pair := Cost.mul x y
+        let sum := Cost.add z y
+        let left := Cost.mul pair sum
+        let right := Cost.mul sum (.mul y x)
+        let expanded := Cost.add (.mul x (.mul z y)) (.mul y pair)
+        let grouped := (Cost.add left right).groupRate 2
+        for price in [left, right, grouped] do
+          requireCheck s!"collect equal factors in {price.pretty}"
+            (price.le expanded && expanded.le price && price.normalize.pretty == expanded.normalize.pretty)
   let lower ← fromExcept (parseCostExpr "n*bits(n) + bits(n + 1)")
   let upper ← fromExcept (parseCostExpr "n*n*bits(n) + bits(n + 1)")
   requireCheck "a shift proves a mixed logarithmic inequality beyond coefficient comparison"
