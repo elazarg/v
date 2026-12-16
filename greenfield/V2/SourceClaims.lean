@@ -94,5 +94,43 @@ theorem compare_sound {other : Modules.Project} (q : Parsed other) (s : Nat)
     ∀ n ≥ s, (drops p.block.code n).map Buffer.data = (drops q.block.code n).map Buffer.data :=
   Profile.same_outputs a.property b.property ok
 
+/-- A headerless pool has no delivery obligation. Otherwise the checked
+claim covers every allowed storage size. -/
+def Honors : Prop :=
+  ∀ c, p.claim = some c → ∀ n ≥ c.budget.cells, Verify.Holds p.block.code c.goal n
+
+/-- Re-elaboration may change any imported body or price. The same pool
+tokens still declare the same claim, so both sweeps buy the original goal. -/
+theorem relink_sound {other : Modules.Project} (q : Parsed other)
+    (same : root.tail = other.tail) (old : p.Honors) (new : q.Honors) :
+    p.claim = q.claim ∧ ∀ c, p.claim = some c → ∀ n ≥ c.budget.cells,
+      Verify.Holds p.block.code c.goal n ∧ Verify.Holds q.block.code c.goal n := by
+  obtain ⟨ts, _, src, h, _⟩ := p.source
+  obtain ⟨us, _, dst, k, _⟩ := q.source
+  rw [same, dst] at src
+  have eq : us = ts := (List.cons.inj src).2
+  subst us
+  have claim := (Prod.mk.inj (Except.ok.inj (h.symm.trans k))).1
+  exact ⟨claim, fun c decl n room => ⟨old c decl n room, new c (claim.symm.trans decl) n room⟩⟩
+
 end Parsed
+
+/-- Evidence carried by a successful library comparison. -/
+def Compatible (new old : Modules.Project) : Prop :=
+  new.types.covers old.types = true ∧ conforms new.procs old.procs = true ∧
+    ∃ msg, Modules.against new.lib old.lib = .ok msg
+
+/-- The original and rebuilt dependency graphs, the selected library,
+and both checks of the original header. File loading precedes this claim. -/
+def Relinked (files provider : List Modules.SourceFile) (key : System.FilePath) : Prop :=
+  ∃ entry client imports impl spec candidate rest,
+    Modules.registry files = .ok ((entry,client) :: imports) ∧
+    Modules.elaborate provider = .ok impl ∧
+    imports.lookup key = some spec ∧ Compatible impl spec ∧
+    Modules.registry files (some (key,impl)) = .ok ((entry,candidate) :: rest) ∧
+    client.tail = candidate.tail ∧
+    ∃ (p : Parsed client) (q : Parsed candidate),
+      p.claim = q.claim ∧ ∀ c, p.claim = some c → ∀ n ≥ c.budget.cells,
+        Verify.Holds p.block.code c.goal n ∧ Verify.Holds q.block.code c.goal n
+
 end V2.Named

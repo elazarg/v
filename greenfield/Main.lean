@@ -44,20 +44,17 @@ private def describeGoal (observation : Verify.Observation) :=
   | .exact arrays => s!" drops={showDrops (arrays.map Buffer.ofList)}"
   | .first words => s!" first_prefix={Demo.words (.ofList words)}"
 
-private def resultOf (b : Budget) (observation : Verify.Observation)
-    (result : Except Verify.Failure Nat) : Except String String := do
+private def explainFailure (b : Budget) (observation : Verify.Observation) (why : Verify.Failure) : String :=
   let claim := describeGoal observation
-  match result with
-  | .ok last =>
-    return s!"verified steps={b.steps} cells>={b.cells} frames={b.frames} stable_from={last}{claim}"
-  | .error (.denied cells why) => throw s!"at {cells} cells, {Demo.explain why}"
-  | .error (.mismatch cells bs) =>
+  match why with
+  | .denied cells why => s!"at {cells} cells, {Demo.explain why}"
+  | .mismatch cells bs =>
     let got := match observation with
       | .exact _ => "drops=" ++ showDrops bs
       | _ => bs.head?.elim "no drop" (fun buf => s!"first drop {Demo.words buf}")
-    throw s!"at {cells} cells, expected{claim}, observed {got}"
-  | .error (.unknown last) =>
-    throw s!"inconclusive after checking {b.cells}..{last} cells, each run had a refusal"
+    s!"at {cells} cells, expected{claim}, observed {got}"
+  | .unknown last =>
+    s!"inconclusive after checking {b.cells}..{last} cells, each run had a refusal"
 
 private def observe : List String → Except String Verify.Observation
   | [] => pure .any
@@ -65,12 +62,19 @@ private def observe : List String → Except String Verify.Observation
   | [csv] => do return .first (← Demo.parseArray csv).data
   | _ => throw usage
 
+private def certifyGoal (p : Verify.Program) (b : Budget) (obs : Verify.Observation) :
+    Except String { _msg : String // ∀ n ≥ b.cells, Verify.Holds p ⟨b.steps,b.frames,obs⟩ n } :=
+  match Evaluate.verify p ⟨b.steps,b.frames,obs⟩ b.cells with
+  | .ok endpoint =>
+    let msg := s!"verified steps={b.steps} cells>={b.cells} frames={b.frames} " ++
+      s!"stable_from={endpoint.val}{describeGoal obs}"
+    .ok ⟨msg, Verify.sweep_sound endpoint.property⟩
+  | .error (.inl msg) => .error msg
+  | .error (.inr why) => .error (explainFailure b obs why)
+
 private def checkGoal (p : Verify.Program) (b : Budget) (obs : Verify.Observation) :
     Except String String :=
-  match Evaluate.verify p ⟨b.steps,b.frames,obs⟩ b.cells with
-  | .ok endpoint => resultOf b obs (.ok endpoint.val)
-  | .error (.inl msg) => .error msg
-  | .error (.inr why) => resultOf b obs (.error why)
+  (certifyGoal p b obs).map Subtype.val
 
 private def verify (p : Verify.Program) (args : List String) : Except String String := do
   let b ← readBudget (args.take 3)
@@ -139,6 +143,22 @@ private def withPool {α : Type} (root : Modules.Project)
   | .error e => throw e
   | .ok p => f p.block p.claim
 
+private def checkPool {root : Modules.Project} (p : Named.Parsed root) (args : List String) :
+    Except String { _msg : String // p.Honors } := do
+  match declared : p.claim with
+  | none =>
+    return ⟨← evalBlock "check" p.block args, by
+      intro c h
+      rw [declared] at h
+      contradiction⟩
+  | some c =>
+    let proof ← certifyGoal p.block.code c.budget c.goal.observation
+    let cost ← evalBlock "check" p.block args
+    return ⟨cost ++ "\n" ++ proof.val, by
+      intro other h
+      cases Option.some.inj (declared.symm.trans h)
+      exact proof.property⟩
+
 private def describeNext (root : Modules.Project) (tag : String) (n : Nat) : Except String String := do
   let some k := root.types.entries.lookup tag | throw s!"unknown owner type '{tag}'"
   let mut lines := [s!"{tag} size={n}"]
@@ -177,15 +197,16 @@ private def namedCommand (mode : String) (root : Modules.Project) (args : List S
     let procs := ps.reverse.map describeProc
     let types := root.types.entries.reverse.map (fun t => root.types.describe t.1)
     return String.intercalate "\n" (([Modules.describe lib] ++ types ++ procs).filter (!·.isEmpty))
+  if mode == "check" then
+    match Named.parsePool root with
+    | .error e => throw e
+    | .ok p => return (← checkPool p args).val
   withPool root fun block checked => do
     let some c := checked | return ← evalBlock mode block args
     let b := c.budget
     if mode == "portable" then
       let limits := if args.isEmpty then [toString b.steps, toString b.cells, toString b.frames] else args
       return ← evalBlock mode block limits
-    if mode == "check" then
-      let proof ← checkGoal block.code b c.goal.observation
-      return (← evalBlock mode block args) ++ "\n" ++ proof
     if !args.isEmpty then return ← evalBlock mode block args
     if mode == "require" then throw "require needs STEPS FRAMES"
     if mode == "funding" then return ← evalBlock mode block [toString b.cells]
@@ -193,12 +214,32 @@ private def namedCommand (mode : String) (root : Modules.Project) (args : List S
     if mode == "verify" then return proof
     evalBlock mode block [toString b.steps, toString b.cells, toString b.frames]
 
-private def compareLibraries (new old : Modules.Project) : Except String String := do
+private def compareLibraries (new old : Modules.Project) :
+    Except String { _msg : String // Named.Compatible new old } := do
   unless new.tail.isEmpty && old.tail.isEmpty do throw "replacement requires libraries without a pool"
   if old.linked.origins.isEmpty then throw "empty reference library"
   for (tag,k) in old.types.entries do
     unless new.types.entries.lookup tag == some k do throw s!"incompatible owner type '{tag}'"
-  unless new.types.covers old.types do
+  if types : new.types.covers old.types then
+    match words : Modules.against new.lib old.lib with
+    | .error e => throw e
+    | .ok msg =>
+      if procs : Named.conforms new.procs old.procs then
+        let parts := [if old.lib.names.isEmpty then "" else msg,
+          if old.types.entries.isEmpty then "" else s!"checked {old.types.entries.length} linear types",
+          if old.procs.isEmpty then "" else
+            s!"checked {old.procs.length} procedure contract{if old.procs.length == 1 then "" else "s"} including dispatch and declared facts " ++
+            "(portable admission preserved, concrete budgets and data checked by relink)"]
+        return ⟨String.intercalate "\n" (parts.filter (!·.isEmpty)), types, procs, msg, words⟩
+      else
+        let some missing := old.procs.find? (fun b => !(new.procs.any (·.replaces b))) |
+          throw "procedure mismatch"
+        if let some candidate := new.procs.find? (·.key == missing.key) then
+          for required in missing.clauses do
+            unless candidate.clauses.any (·.covers required) do
+              throw s!"procedure '{missing.key}' does not preserve ensures {required.describe}"
+        throw s!"cannot prove procedure signature and bounds for '{missing.key}'\n{describeProc missing}"
+  else
     for (tag,methods) in old.types.resumptions do
       if new.types.resumption tag != some methods then
         throw s!"missing or changed resumption contract for '{tag}'"
@@ -207,21 +248,6 @@ private def compareLibraries (new old : Modules.Project) : Except String String 
         unless (new.types.measures tag).lookup label == some path do
           throw s!"missing or changed public measure '{tag}.{label}'"
     throw "incompatible owner measures"
-  let msg ← Modules.against new.lib old.lib
-  unless Named.conforms new.procs old.procs do
-    let some missing := old.procs.find? (fun b => !(new.procs.any (·.replaces b))) |
-      throw "procedure mismatch"
-    if let some candidate := new.procs.find? (·.key == missing.key) then
-      for required in missing.clauses do
-        unless candidate.clauses.any (·.covers required) do
-          throw s!"procedure '{missing.key}' does not preserve ensures {required.describe}"
-    throw s!"cannot prove procedure signature and bounds for '{missing.key}'\n{describeProc missing}"
-  let parts := [if old.lib.names.isEmpty then "" else msg,
-    if old.types.entries.isEmpty then "" else s!"checked {old.types.entries.length} linear types",
-    if old.procs.isEmpty then "" else
-      s!"checked {old.procs.length} procedure contract{if old.procs.length == 1 then "" else "s"} including dispatch and declared facts " ++
-      "(portable admission preserved, concrete budgets and data checked by relink)"]
-  return String.intercalate "\n" (parts.filter (!·.isEmpty))
 
 private def against (path ref : String) : IO (Except String String) := do
   let provider ← Modules.graph path
@@ -230,32 +256,45 @@ private def against (path ref : String) : IO (Except String String) := do
   | .error e, _ | _, .error e => return .error e
   | .ok new, .ok old =>
     match Modules.elaborate new, Modules.elaborate old with
-    | .ok impl, .ok spec => return compareLibraries impl spec
+    | .ok impl, .ok spec => return (compareLibraries impl spec).map Subtype.val
     | .error e, _ | _, .error e => return .error e
 
 private def relinkGraphs (files provider : List Modules.SourceFile) (key : System.FilePath) :
-    Except String String := do
-  match Modules.registry files, Modules.elaborate provider with
+    Except String { _msg : String // Named.Relinked files provider key } := do
+  match orig : Modules.registry files, supplied : Modules.elaborate provider with
   | .error e, _ | _, .error e => throw e
-  | .ok cache, .ok impl =>
-    let (entry,client) :: imports := cache | throw "empty dependency graph"
+  | .ok [], _ => throw "empty dependency graph"
+  | .ok ((entry,client) :: imports), .ok impl =>
     if entry == key then throw "cannot replace the client itself"
-    let some spec := imports.lookup key | throw "reference library is not an import of the client"
-    unless client.tail.head? == some "pool" do throw "expected a pool client"
-    let ok ← compareLibraries impl spec
-    let _ ← namedCommand "check" client []
-    match Modules.registry files (some (key, impl)) with
-    | .ok ((_,candidate) :: _) =>
-      let checked ← (namedCommand "check" candidate []).mapError (s!"relinked client: {·}")
-      return ok ++ "\nrelinked client\n" ++ checked
-    | .ok [] => throw "empty dependency graph"
-    | .error e => throw e
+    match found : imports.lookup key with
+    | none => throw "reference library is not an import of the client"
+    | some spec =>
+      unless client.tail.head? == some "pool" do throw "expected a pool client"
+      let ok ← compareLibraries impl spec
+      match Named.parsePool client with
+      | .error e => throw e
+      | .ok p =>
+        let before ← checkPool p []
+        match rebuilt : Modules.registry files (some (key, impl)) with
+        | .ok ((path,candidate) :: rest) =>
+          if same : entry = path ∧ client.tail = candidate.tail then
+            match Named.parsePool candidate with
+            | .error e => throw s!"relinked client: {e}"
+            | .ok q =>
+              let after ← (checkPool q []).mapError (s!"relinked client: {·}")
+              return ⟨ok.val ++ "\nrelinked client\n" ++ after.val, entry, client, imports,
+                impl, spec, candidate, rest, orig, supplied, found, ok.property,
+                by rw [same.1]; exact rebuilt, same.2, p, q,
+                p.relink_sound q same.2 before.property after.property⟩
+          else throw "relink changed the client pool source"
+        | .ok [] => throw "empty dependency graph"
+        | .error e => throw e
 
 private def relink (client old new : String) : IO (Except String String) := do
   let key ← try IO.FS.realPath old catch _ => return .error "cannot resolve reference library"
   match ← Modules.graph client, ← Modules.graph new with
   | .error e, _ | _, .error e => return .error e
-  | .ok files, .ok provider => return relinkGraphs files provider key
+  | .ok files, .ok provider => return (relinkGraphs files provider key).map Subtype.val
 
 private def withSource {α : Type} (path : String)
     (structural : Named.Program → Except String α) (named : Modules.Project → Except String α) :
