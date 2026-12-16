@@ -33,6 +33,35 @@ private def priceFixed (bound : Code.ExtentBound) (name : String) (p : Borrow.Ta
   | _, _ => pure ()
   return ⟨general, fun n xs => Nat.le_trans (p.quote_le n _) (paid n xs)⟩
 
+/-- A fixed edit can change every word while preserving the stock of
+    the buffer. Its gate must be payable from the arguments alone. -/
+private def fixedEstimate (p : Borrow.Tail j false r) (args : Vector (Operand k) j)
+    (price : Time k) (sound : ∀ n xs, p.quote n (args.map (Operand.read xs)) ≤ price.eval n xs) :
+    Option (Potential.Estimate (a := .array) (b := .array) (Code.borrowFixed p args price sound)) :=
+  if h : price.linear.cap = 0 ∧ price.terms = [] then
+    some ⟨(Form.const (1+j)).add price.linear, .const 0, by
+      intro xs b space gate receipt run
+      change Buffer at b
+      cases allowed : gate (1 + j + p.quote b.data.size (args.map (Operand.read xs))) with
+      | error msg =>
+        rw [Code.borrowFixed_denied p args price sound xs b space gate allowed] at run
+        contradiction
+      | ok u =>
+        cases u
+        obtain ⟨other, ok, _, need, _, _, _, peak, len, cap, _⟩ :=
+          Code.borrowFixed_receipt p args price sound xs b space gate allowed
+        rw [run] at ok
+        cases ok
+        have paid := sound b.data.size xs
+        have cost : price.eval b.data.size xs = price.linear.eval 0 xs := by
+          simp [Time.eval, Form.eval, h.1, h.2, Terms.eval]
+        rw [cost] at paid
+        change Potential.Bound _ _ _ _ (1+b.capacity) (1+receipt.val.out.capacity) _ _ _
+        simp only [Potential.Bound, Potential.stock, Form.eval_add, Form.eval_const,
+          need, peak, len, cap]
+        omega⟩
+  else none
+
 /-- Binding and discarding share the stream eligibility checks, the entry
     price, and the proof of a bounded refusal. -/
 private def admittedStream {A : Type} [Owned.Footprint A] [Tagged A]
@@ -73,7 +102,8 @@ def loan (arrays : Borrow.Table) (a : Port) (params : List String) (name : Strin
     match g.impl with
     | .fixed p =>
       let ⟨price, sound⟩ ← priceFixed bound name p words
-      return ⟨.array, eq.symm ▸ .proved (Responsive.borrowFixed p words price sound)⟩
+      return ⟨.array, eq.symm ▸ .proved (Responsive.borrowFixed p words price sound)
+        (fixedEstimate p words price sound)⟩
     | .growing p =>
       let ⟨price, sound⟩ ← priceFor p.bound
       return ⟨arrayLoanResult, eq.symm ▸ .proved (Responsive.borrowGrowing p words price sound)⟩

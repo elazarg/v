@@ -104,6 +104,22 @@ def checks(cli, folder):
                         f'{{ call f{i-1}(n); call f{i-1}(n); }}' for i in range(1, 16))
         proof = invoke('check', routed)
         require('grant at_most capacity + 98304*n + 262143' in proof, proof[-400:])
+    # A fixed edit consumes the gate but preserves logical length and
+    # capacity. Its word limit must cover the visit independently of size.
+    edit = """fn mark(mut array dst, word n) steps infer {
+      for x in dst limit n { set x = 1; }
+    }
+    """
+    loaned = chain.replace('reserve n;', 'borrow mark(n); reserve n;')
+    proof = invoke('check', edit + loaned)
+    require('own f15(array, word n) returns array grant at_most capacity + 196608*n + 294911'
+            in proof, proof[-500:])
+    first_edit = loaned.split('own fn f1(', 1)[0].replace('returns array {', '''returns array
+      prove { amortized steps <= 6*n + 8, slots <= n; } {''')
+    invoke('check', edit + first_edit)
+    error(edit + first_edit.replace('6*n + 8', '6*n + 7'), 'cannot prove amortized')
+    error(edit.replace(' limit n', '') + first_edit, 'missing estimate')
+
     # A linked proof can follow an immutable local or a conditional.
     invoke('check', chain.replace('reserve n;', 'word w = n; reserve w;'))
     invoke('check', chain.replace('reserve n;', 'if n { reserve n;')
