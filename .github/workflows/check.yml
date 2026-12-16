@@ -13,7 +13,12 @@ jobs:
           persist-credentials: false
       - name: Install the toolchain from lean-toolchain
         run: |
-          sudo apt-get update
+          # All build and replay dependencies come from Ubuntu. Ignore
+          # unrelated vendor feeds preconfigured on hosted runners.
+          sources=/etc/apt/sources.list.d/ubuntu.sources
+          if [[ ! -s "$sources" ]]; then sources=/etc/apt/sources.list; fi
+          sudo apt-get -o Dir::Etc::sourcelist="$sources" \
+            -o Dir::Etc::sourceparts=- -o Acquire::Retries=3 update
           sudo apt-get install -y elan
           elan toolchain install "$(cat lean-toolchain)"
           lake --version
