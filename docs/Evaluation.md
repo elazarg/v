@@ -124,7 +124,7 @@ python3 tests/freeze_trial.py verify "$baseline/before.json"
 
 Retain this directory in the trial archive outside the checkout. After development resumes, use `verify-cli` with the trusted manifest and saved executable to check the binary alone. The full `verify` command also checks the current source tree and build. Archive the source revision and runtime dependencies separately.
 
-To repeat a **whole archive replay at the recorded revision**, restore its source tree and run `bash tests/replay.sh --baseline "$baseline"`. The script copies the retained checker to a temporary directory and verifies that copy and every recorded input before invoking any scorer. It needs no current build. A changed source, scorer, fixture or checker stops the run. Only run archived binaries from a trusted source. The hashes verify byte identity. Provenance requires independent evidence.
+To repeat a **whole archive replay at the recorded revision**, restore its source tree and run `bash tests/replay.sh --baseline "$baseline"`. The script copies the retained checker to a temporary directory and verifies that copy and every recorded input before invoking any scorer. It checks again after the last score to detect files that changed during replay. It needs no current build. A changed source, scorer, fixture or checker stops the run. Only run archived binaries from a trusted source. The hashes verify byte identity. Provenance requires independent evidence.
 
 With no option, `bash tests/replay.sh` tests compatibility with the current build. CI records a snapshot of the revision under test and runs the verified mode against it. Neither mode recreates a trial’s historical first run in the absence of its original checker and inputs.
 
