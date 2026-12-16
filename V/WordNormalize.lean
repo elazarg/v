@@ -196,11 +196,33 @@ theorem eval_meet (xs : Vector Word k) (a b : WordTerm k) :
   · simp only [eval]; apply Fin.ext; exact Nat.min_comm _ _
   · rfl
 
+/-- The word denoting a negative comparison must also agree with
+    an implementation returning literal zero and one from its arms. -/
+private def asFlag : WordTerm k → WordTerm k
+  | .cmp .ne x y => .choose (.cmp .eq x y) (.lit 0) (.lit 1)
+  | .cmp .ge x y => .choose (.cmp .lt x y) (.lit 0) (.lit 1)
+  | .cmp .gt x y => .choose (.cmp .le x y) (.lit 0) (.lit 1)
+  | t => t
+
+private theorem eval_asFlag (xs : Vector Word k) (t : WordTerm k) :
+    t.asFlag.eval xs = t.eval xs := by
+  have flag01 (op : Cmp) (x y : WordTerm k) :
+      (mux (.cmp op x y) (.lit 1) (.lit 0)).eval xs = (cmp op x y).eval xs := by
+    rw [eval_mux]
+    simp only [eval, Cmp.evalWord, Word.select]
+    split <;> rfl
+  unfold asFlag
+  split
+  · exact flag01 .ne _ _
+  · exact flag01 .ge _ _
+  · exact flag01 .gt _ _
+  · rfl
+
 /-- Normalize only the result formula. Eager and guarded implementations
     retain their own prices even when they have the same answer. -/
 def normalize : WordTerm k → WordTerm k
   | .bin op a b => arith op a.normalize b.normalize
-  | .cmp op a b => flag op a.normalize b.normalize
+  | .cmp op a b => asFlag (flag op a.normalize b.normalize)
   | .minimum a b => meet a.normalize b.normalize
   | .choose c a b => mux c.normalize a.normalize b.normalize
   | .arg i => .arg i
@@ -208,7 +230,7 @@ def normalize : WordTerm k → WordTerm k
 
 theorem eval_normalize (xs : Vector Word k) (t : WordTerm k) :
     t.normalize.eval xs = t.eval xs := by
-  induction t <;> simp [normalize, eval, eval_arith, eval_flag, eval_mux, eval_meet, *]
+  induction t <;> simp [normalize, eval, eval_arith, eval_asFlag, eval_flag, eval_mux, eval_meet, *]
 
 theorem equivalent {a b : WordTerm k} (h : a.normalize = b.normalize) (xs : Vector Word k) :
     a.eval xs = b.eval xs := by rw [← a.eval_normalize xs, h, eval_normalize]

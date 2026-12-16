@@ -96,6 +96,36 @@ def checks(cli, folder):
                  ('x != 0', '0 < x')]:
         invoke('check', exact(a, f'return {b};'))
     error(exact('x < y', 'return y < x;'), 'cannot prove')
+    edits = 'let a = x; ' + 'set a = a + 1; '*4000 + 'return a;'
+    invoke('check', exact('x + 4000', edits))
+    error(exact('x + 3999', edits), 'cannot prove')
+    choices = 'let a = x; ' + 'if x == 0 { set a = a; } else { set a = a; } '*32
+    invoke('check', exact('x', choices + 'return a;'))
+    error(exact('x', choices + 'if y == 0 { set a = 1; } return a;'), 'cannot prove')
+
+    for post, body in [
+        ('select(x != 7, 10, x)', 'if x == 7 { return x; } else { return 10; }'),
+        ('select(x >= 7, 10, x)', 'if x < 7 { return x; } return 10;'),
+        ('x != 7', 'if x != 7 { return 1; } else { return 0; }'),
+        ('x >= 7', 'if x >= 7 { return 1; } else { return 0; }'),
+        ('(x*(x+1))/2', 'let a=x*(x+1); return a/2;'),
+        ('select(y,x+2,x+1)', 'let r=x; if y { set r=r+1; } return r+1;'),
+        ('x+1', 'let r=x; if y { set r=r+2; } if y {set r=r-1;} else {set r=r+1;} return r;'),
+        ('0', 'return x / 0;'), ('x', 'return x % 0;'),
+        ('1', 'return x == x;'), ('0', 'return x < x;'),
+        ('x + 251*y', 'let r=x; repeat 251 { set r=r+y; } return r;'),
+        ('8192*x', 'let r=x; repeat 13 { set r=r+r; } return r;'),
+        ('0', 'let r=x; repeat 4000 { set r=r+r; } return r;'),
+        ('x + 4000*y', 'let r=x; ' + 'set r=r+y; '*4000 + 'return r;'),
+        ('select(y,x+1000,x)', 'let r=x; ' + 'if y { set r=r+1; } '*1000 + 'return r;'),
+        ('select(y,x+400,x)', 'let r=x; repeat 400 { if y { set r=r+1; } } return r;'),
+    ]:
+        invoke('check', exact(post, body))
+        error(exact(f'({post})+1', body), 'cannot prove result')
+    # Changing a guard slot invalidates the earlier path information.
+    error(exact('select(y,x+2,x)', 'let g=y; let r=x; if g { set r=r+1; set g=0; } '
+                'if g { set r=r+1; } return r;'), 'cannot prove result')
+
     def pool(decls, body, cells=20):
         return f'pool steps 1000 cells {cells} slots 0 frames 2 {{ {decls} draw 1000; {body} }}'
 

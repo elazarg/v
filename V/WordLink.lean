@@ -43,11 +43,14 @@ def compile (env : WordEnv) (fn : WordFn) : Except String (Certified fn) := do
   unless fn.params.Nodup do throw "word parameter names must be distinct"
   let locals ← fn.locals.mapM fun (name, e) => return (name, ← env.resolve e)
   let stmts ← fn.body.mapM (ArrayStmt.mapExpressions env.resolve)
-  (WordCore.lower fn.params locals stmts).bind fun body => do
+  match lowered : WordCore.lower fn.params locals stmts with
+  | .error msg => throw msg
+  | .ok body => do
     match declared : WordContract.declared fn with
     | .error msg => throw msg
     | .ok post =>
-      let ⟨correct⟩ ← WordContract.check fn.params body post
+      let ⟨correct⟩ ← WordContract.check fn.params body
+        (WordSource.Forward.explain fn.params locals stmts body lowered) post
       if h : body.upper ≤ fn.resultCap.getD (radix - 1) then
         let steps := body.code.cost
         let code : WordCode := {

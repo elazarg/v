@@ -110,7 +110,8 @@ def control(cli, tmp):
     check('x', 'let a = x; repeat 0 { set a = 0; } return a;')
     check('x', 'let a = x; repeat 512 { next; } return a;')
     check('x', 'let a = x; repeat 1000000000 { next; } return a;', 'symbolic work limit')
-    check('x', 'let a = x; repeat 25 { set a = a + a; } return a;', 'symbolic work limit')
+    check('x', 'let a = x; repeat 25 { set a = a + a; } return a;', 'x=1) expected 1, got 33554432')
+    check('0', 'let a = x; repeat 30 { set a = a * a; } return a;', 'symbolic work limit')
     check('select(x, 3*x, x-1)', '''
       let a = x;
       if x { set a = a + a + a; } else { set a = a + 4294967295; }

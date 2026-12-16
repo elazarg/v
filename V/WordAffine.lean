@@ -124,6 +124,53 @@ private def expand : (t : WordTerm k) → Option (Expansion t)
       rfl⟩
   | t => some ⟨[([t], 1)], by intro xs; simp only [read, product]; grind⟩
 
+private def multiply : Factors k → WordTerm k
+  | [] => .lit 1
+  | [t] => t
+  | t :: u :: ts => .bin .mul t (multiply (u :: ts))
+
+private theorem eval_multiply (xs : Vector Word k) (m : Factors k) :
+    (multiply m).eval xs = product xs m := by
+  induction m with
+  | nil => rfl
+  | cons t ts ih =>
+    rw [product, ← ih]
+    cases ts
+    · change _ = _ * (1 : Word)
+      rw [Fin.mul_one]; rfl
+    · rfl
+
+private def reify : Row k → WordTerm k
+  | [] => .lit 0
+  | (m,c) :: rest =>
+    let head := arith .mul (multiply m) (.lit c)
+    arith .add head (reify rest)
+
+private theorem eval_reify (xs : Vector Word k) (p : Row k) :
+    (reify p).eval xs = read xs p := by
+  induction p with
+  | nil => rfl
+  | cons t ts ih =>
+    obtain ⟨m,c⟩ := t
+    simp only [reify, eval_arith, eval, eval_multiply, ih, read]
+    change product xs m * c + _ = _
+    grind
+
+/-- Reuse the checked sparse ring operations to shorten a symbolic
+    register. Non-polynomial factors retain their original subterms. -/
+def collect (t : WordTerm k) : WordTerm k :=
+  match expand t with
+  | some p => reify p.val
+  | none => t
+
+theorem eval_collect (xs : Vector Word k) (t : WordTerm k) :
+    t.collect.eval xs = t.eval xs := by
+  unfold collect
+  split
+  · rename_i p _
+    exact (eval_reify xs p.val).trans (p.property xs)
+  · rfl
+
 private def compareRows (a b : WordTerm k) : Option (PLift (∀ xs, a.eval xs = b.eval xs)) := do
   let p ← expand a
   let q ← expand b
@@ -152,6 +199,58 @@ private def align (a b : WordTerm k) : Option (PLift (∀ xs, a.eval xs = b.eval
     let r ← align y w
     return ⟨fun xs => by rw [eval, eval, l.down xs, r.down xs]⟩
   | a, b => compareRows a b
+
+/-- When a suffix uses a merged slot, the selection can occur underneath
+    an operator. Read the expression on each edge of the declared guard.
+    The guard expression itself must match before we take a shortcut. -/
+private def restrict (test : WordTerm k) (take : Bool) : WordTerm k → WordTerm k
+  | .bin op x y => .bin op (restrict test take x) (restrict test take y)
+  | .cmp op x y => .cmp op (restrict test take x) (restrict test take y)
+  | .minimum x y => .minimum (restrict test take x) (restrict test take y)
+  | .choose t a b =>
+    if test = t then
+      if take then restrict test take a else restrict test take b
+    else .choose (restrict test take t) (restrict test take a) (restrict test take b)
+  | t => t
+
+private theorem eval_restrict (xs : Vector Word k) (test : WordTerm k) (take : Bool)
+    (h : ((test.eval xs).val != 0) = take) (t : WordTerm k) :
+    (restrict test take t).eval xs = t.eval xs := by
+  induction t with
+  | choose c a b ih l r =>
+    rw [restrict]
+    split
+    · subst c
+      cases take <;> simp only [eval, Word.select, h, Bool.false_eq_true, ↓reduceIte, l, r]
+    · simp only [eval, ih, l, r]
+  | _ => simp [restrict, eval, *]
+
+/-- Split on one side's selections at a time. Each pass makes at
+    most one leaf comparison per leaf of that expression, including when
+    the two sides use different syntactic arrangements of the same guard. -/
+private def byGuard (actual : WordTerm k) (asked : WordTerm k) :
+    Option (PLift (∀ xs, actual.eval xs = asked.eval xs)) :=
+  match asked with
+  | .choose t y n => do
+    let yes ← byGuard (restrict t true actual) y
+    let no ← byGuard (restrict t false actual) n
+    return ⟨fun xs => by
+      rw [eval, Word.select]
+      cases h : ((t.eval xs).val != 0)
+      · exact (eval_restrict xs t false h actual).symm.trans (no.down xs)
+      · exact (eval_restrict xs t true h actual).symm.trans (yes.down xs)⟩
+  | t => align actual t
+
+def agrees (actual asked : WordTerm k) : Option (PLift (∀ xs, actual.eval xs = asked.eval xs)) :=
+  match align actual.normalize asked.normalize with
+  | some p => some ⟨by simpa only [eval_normalize] using p.down⟩
+  | none =>
+    match byGuard actual.normalize asked.normalize with
+    | some p => some ⟨by simpa only [eval_normalize] using p.down⟩
+    | none =>
+      match byGuard asked.normalize actual.normalize with
+      | some p => some ⟨fun xs => by simpa only [eval_normalize] using (p.down xs).symm⟩
+      | none => none
 
 def same (a b : WordTerm k) : Bool := (align a.normalize b.normalize).isSome
 

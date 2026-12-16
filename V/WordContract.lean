@@ -1,5 +1,4 @@
-import V.WordCore
-import V.WordAffine
+import V.WordForward
 
 namespace V.WordContract
 
@@ -34,19 +33,20 @@ private def mismatch (names : List String) (asked actual : WordTerm names.length
       return s!"at ({String.intercalate ", " inputs}) expected {expected}, got {got}"
   return s!"derived {actual.render names}"
 
-def check (names : List String) (body : WordCore.Value names.length)
+def check (names : List String) (body : WordCore.Result names.length)
+    (explain : Symbolic.Explain (fun xs => (body.code.run xs).val))
     (post : Option (WordTerm names.length)) :
     Except String (PLift (∀ t, post = some t → ∀ xs, (body.code.run xs).val = t.eval xs)) := do
   match hp : post with
   | none => return ⟨by simp [hp]⟩
   | some asked =>
-    let proof ← body.explain.run' 65536
-    if same : proof.val.same asked then
+    let proof ← explain.run' Symbolic.workLimit
+    if let some same := proof.val.agrees asked then
       return ⟨by
         intro t eq xs
         rw [hp] at eq
         cases eq
-        exact (proof.property xs).symm.trans (WordTerm.same_sound same xs)⟩
+        exact (proof.property xs).symm.trans (same.down xs)⟩
     else throw s!"cannot prove result == {asked.render names} ({mismatch names asked proof.val})"
 
 end V.WordContract

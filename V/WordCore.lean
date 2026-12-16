@@ -86,25 +86,6 @@ def select (test a b : Value k) : Value k :=
       prove (.choose t.val x.val y.val) fun xs => by
         simp only [WordTerm.eval, t.property, x.property, y.property]; rfl⟩
 
-def branch (test : Test k) (a b : Value k) : Value k :=
-  ⟨.branch test.code a.code b.code, max a.upper b.upper, fun x => by
-    simp only [Code.branch, Timed.bind]
-    split
-    · exact Nat.le_trans (a.valid x) (Nat.le_max_left ..)
-    · exact Nat.le_trans (b.valid x) (Nat.le_max_right ..), do
-      let t ← test.derive
-      let y ← a.explain
-      let n ← b.explain
-      prove (.choose t.val y.val n.val) fun xs => by
-        simp only [WordTerm.eval, Word.select, t.property, y.property, n.property,
-          Symbolic.branch_val]⟩
-
-def after (before : Change j k) (v : Value k) : Value j :=
-  ⟨before.code.seq v.code, v.upper, fun x => v.valid (before.code.run x).val, do
-    let t ← v.explain
-    let r ← before.pull t.val
-    return ⟨r.val, fun xs => (r.property xs).trans (t.property _)⟩⟩
-
 def arguments (args : List (Value k)) :
     Code (Vector Word k) { xs : List Word // xs.length = args.length } :=
   match args with
@@ -143,6 +124,25 @@ def invoke (f : WordCode) (args : Vector (Value k) f.params.length) : Value k :=
 
 end Value
 
+structure Result (k : Nat) where
+  code : Code (Vector Word k) Word
+  upper : Nat
+  valid : ∀ x, (code.run x).val.val ≤ upper
+
+namespace Result
+
+def branch (test : Test k) (a b : Result k) : Result k :=
+  ⟨.branch test.code a.code b.code, max a.upper b.upper, fun x => by
+    simp only [Code.branch, Timed.bind]
+    split
+    · exact Nat.le_trans (a.valid x) (Nat.le_max_left ..)
+    · exact Nat.le_trans (b.valid x) (Nat.le_max_right ..)⟩
+
+def after (before : Change j k) (v : Result k) : Result j :=
+  ⟨before.code.seq v.code, v.upper, fun x => v.valid (before.code.run x).val⟩
+
+end Result
+
 abbrev Frame (names : List String) := Vector Word names.length
 
 def context (names : List String) : ScalarContext (Value names.length) (Value names.length) := {
@@ -169,11 +169,8 @@ def direct : Expr → Bool
 def condition (names : List String) (e : Expr) : Except String (Test names.length) := do
   let v ← expression names e
   let test := fun xs => (v.code.run xs).val.val != 0
-  let explanation : Symbolic.Check { t : WordTerm names.length // ∀ xs, ((t.eval xs).val != 0) = test xs } := do
-    let t ← v.explain
-    return ⟨t.val, fun xs => by rw [t.property]⟩
-  if direct e then return ⟨.pure test 1, explanation⟩
-  return ⟨v.code.seq (.pure (fun w => w.val != 0) 1), explanation⟩
+  if direct e then return ⟨.pure test 1⟩
+  return ⟨v.code.seq (.pure (fun w => w.val != 0) 1)⟩
 
 structure Context (params : List String) where
   names : List String
@@ -185,22 +182,14 @@ def push (ctx : Context params) (name : String) (e : Expr) : Except String (Cont
   let v ← expression ctx.names e
   let add := (Code.pure id 0).fork v.code
   return ⟨ctx.names ++ [name],
-    ctx.init.seq ⟨add.seq (.pure (fun (xs, w) => (xs.push w).cast (by simp)) 1), fun t => do
-      let w ← v.explain
-      prove (t.subst (((Symbolic.vars _).push w.val).cast (by simp))) fun xs => by
-        simp only [WordTerm.eval_subst, Symbolic.map_cast, Vector.map_push,
-          Symbolic.eval_vars, w.property]; rfl⟩⟩
+    ctx.init.seq ⟨add.seq (.pure (fun (xs, w) => (xs.push w).cast (by simp)) 1)⟩⟩
 
 def assign (ctx : Context params) (name : String) (e : Expr) :
     Except String (Change ctx.names.length ctx.names.length) := do
   (wordSlot ctx.names name).bind fun i => do
     if params.contains name then throw s!"cannot assign read-only word parameter '{name}'"
     let v ← expression ctx.names e
-    return ⟨((Code.pure id 0).fork v.code).seq (.pure (fun (xs, w) => xs.set i.val w i.isLt) 1),
-      fun t => do
-        let w ← v.explain
-        prove (t.subst ((Symbolic.vars _).set i.val w.val i.isLt)) fun xs => by
-          simp only [WordTerm.eval_subst, Vector.map_set, Symbolic.eval_vars, w.property]; rfl⟩
+    return ⟨((Code.pure id 0).fork v.code).seq (.pure (fun (xs, w) => xs.set i.val w i.isLt) 1)⟩
 
 def limit : RepeatBound → Except String Nat
   | .fixed n => .ok n
@@ -224,32 +213,29 @@ def visitRules (ctx : Context params) :
   weaken := id
   nest bound body rest := (limit bound).map fun n => rest.prepend (body.loop n)
 
-def rules (ctx : Context params) : ControlRules (Value ctx.names.length) where
+def rules (ctx : Context params) : ControlRules (Result ctx.names.length) where
   exit e := do
     let some e := e | throw "expected a word after 'return'"
     let v ← expression ctx.names e
-    return ⟨v.code.seq (.pure id 1), v.upper, v.valid, v.explain⟩
-  test e := do return Value.branch (← condition ctx.names e)
+    return ⟨v.code.seq (.pure id 1), v.upper, v.valid⟩
+  test e := do return Result.branch (← condition ctx.names e)
   immediate name n := do
     (wordSlot ctx.names name).bind fun i =>
-    (wordLiteral n).map fun target => Value.branch
-      ⟨.pure (fun xs => xs[i] == target) 1, pure ⟨.cmp .eq (.arg i) (.lit target), fun xs => by
-        change (((Cmp.eq.evalWord xs[i] target).val != 0) = (xs[i] == target))
-        simp [Cmp.evalWord, Cmp.test]
-        split <;> simp_all [Fin.ext_iff]⟩⟩
+    (wordLiteral n).map fun target => Result.branch
+      ⟨.pure (fun xs => xs[i] == target) 1⟩
   step
-    | .set name e => do return Value.after (← assign ctx name e)
+    | .set name e => do return Result.after (← assign ctx name e)
     | .bounded bound body => do
       (limit bound).bind fun n => do
         let pass ← PathControl.compileVisit (fun _ => .ok ()) (visitRules ctx) body
-        return Value.after (pass.loop n)
+        return Result.after (pass.loop n)
     | _ => .error "expected a local assignment, bounded repeat, test or return in a pure word body"
 
 def lower (params : List String) (locals : List (String × Expr)) (stmts : List ArrayStmt) :
-    Except String (Value params.length) := do
+    Except String (Result params.length) := do
   let ctx ← locals.foldlM (fun c (name, e) => push c name e)
     (⟨params, .identity _⟩ : Context params)
   let body ← (rules ctx).compile (.error "word function can fall through without returning a value") stmts
-  return Value.after ctx.init body
+  return Result.after ctx.init body
 
 end V.WordCore
