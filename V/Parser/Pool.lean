@@ -1,3 +1,4 @@
+import V.DeclarationDiagnostics
 import V.Parser.Ownership
 import V.Parser.Array
 
@@ -52,33 +53,90 @@ private def parseWordFn (line : Nat) (tokens : List Token) : Except String (Word
   return ({ name, params, budget, body, locals, resultCap, resultEq, source := { line, identifiers } }, rest)
 
 /-- Declarations retain source order within each dependency chain. -/
-private partial def parseDeclarations (tokens : List Token) (acc : Preamble) :
-    Except String (Preamble × List Token) := do
+private def parseDeclaration (tokens : List Token) (acc : Preamble) :
+    Except String (Option (Preamble × List Token)) := do
   match tokens with
   | ⟨.word "fn", line⟩ :: (rest@(_ :: ⟨.symbol '(', _⟩ :: ⟨.word "word", _⟩ :: _))
   | ⟨.word "fn", line⟩ :: (rest@(_ :: ⟨.symbol '(', _⟩ :: ⟨.symbol ')', _⟩ :: _)) =>
     let (fn, rest) ← (parseWordFn line rest).mapError (atLine line "declaration")
-    parseDeclarations rest { acc with words := fn :: acc.words }
+    return some ({ acc with words := fn :: acc.words }, rest)
   | ⟨.word "fn", line⟩ :: rest =>
     let (fn, rest) ← (parseArrayFn rest).mapError (atLine line "declaration")
-    parseDeclarations rest { acc with functions := { fn with source.line := line } :: acc.functions }
+    return some ({ acc with functions := { fn with source.line := line } :: acc.functions }, rest)
   | ⟨.word "contract", line⟩ :: rest =>
     let (fn, rest) ← (parseStreamContract rest).mapError (atLine line "declaration")
-    parseDeclarations rest { acc with functions := { fn with source.line := line } :: acc.functions }
+    return some ({ acc with functions := { fn with source.line := line } :: acc.functions }, rest)
   | ⟨.word "own", line⟩ :: rest =>
     let (fn, rest) ← (parseOwnFn rest).mapError (atLine line "declaration")
-    parseDeclarations rest { acc with owners := { fn with source.line := line } :: acc.owners }
+    return some ({ acc with owners := { fn with source.line := line } :: acc.owners }, rest)
   | ⟨.word "linear", _⟩ :: rest =>
     let (decl, rest) ← parseLinearType rest
-    parseDeclarations rest { acc with types := decl :: acc.types }
+    return some ({ acc with types := decl :: acc.types }, rest)
   | ⟨.word "exits", _⟩ :: rest =>
     let (decl, rest) ← parseLinearType rest
-    parseDeclarations rest { acc with types := { decl with publicCases := true } :: acc.types }
-  | _ => return ({ acc with
+    return some ({ acc with types := { decl with publicCases := true } :: acc.types }, rest)
+  | _ => return none
+
+/-- Resume only after a complete top-level block. A proof block may
+    precede the body, so only resume at another declaration keyword. -/
+private def resumeDeclarations (tokens : List Token) : List Token := Id.run do
+  let mut depth := 0
+  let mut closed := false
+  let mut rest := tokens
+  for t in tokens do
+    match t.lexeme with
+    | .symbol '{' => depth := depth + 1
+    | .symbol '}' =>
+      if depth == 0 then break
+      depth := depth - 1
+      closed := depth == 0
+    | .word w =>
+      if closed && depth == 0 && ["fn", "own", "contract", "linear", "exits"].contains w then
+        return rest
+    | _ => pure ()
+    rest := rest.tail
+  return []
+
+private def brokenName : List Token → Option String
+  | ⟨.word "fn", _⟩ :: ⟨.word name, _⟩ :: _
+  | _ :: ⟨.word "fn", _⟩ :: ⟨.word name, _⟩ :: _ => some name
+  | _ => none
+
+/-- Diagnose only declarations independent of missing bodies. Unresolved
+    imports cannot be typechecked at this stage. No table escapes. -/
+private def remainingErrors (p : Preamble) (bad : List String) : List String := Id.run do
+  unless p.imports.isEmpty do return []
+  let mut blocked := bad
+  let mut ready := []
+  for fn in p.words do
+    if WordEnv.blocked fn blocked then blocked := fn.name :: blocked
+    else ready := fn :: ready
+  let check := independentErrors p.types p.functions p.owners
+  match WordEnv.extend {} 0 ready.reverse check with
+  | .error msg => return [msg]
+  | .ok env => return check env
+
+/-- Preserve source order on success. The recovery path always returns
+    an error, even if every subsequent declaration parses and checks. -/
+private partial def parseDeclarations (tokens : List Token) (acc : Preamble)
+    (errors : List String := []) (bad : List String := []) :
+    Except String (Preamble × List Token) := do
+  match parseDeclaration tokens acc with
+  | .ok (some (next, rest)) => parseDeclarations rest next errors bad
+  | .error msg =>
+    let errors := msg :: errors
+    if errors.length ≥ 8 then throw (String.intercalate "\n" errors.reverse)
+    let bad := (brokenName tokens).toList ++ bad
+    parseDeclarations (resumeDeclarations tokens) acc errors bad
+  | .ok none =>
+    let result := { acc with
       types := acc.types.reverse
       owners := acc.owners.reverse
       functions := acc.functions.reverse
-      words := acc.words.reverse }, tokens)
+      words := acc.words.reverse }
+    unless errors.isEmpty do
+      throw (String.intercalate "\n" (errors.reverse ++ remainingErrors result bad))
+    return (result, tokens)
 
 private partial def parseImports (tokens : List Token) (reversed : List String) :
     Except String (List String × List Token) := do

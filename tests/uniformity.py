@@ -54,7 +54,7 @@ def expressions(v, path):
   };
 }''')
     reject(v, path, 'word operand 4294967296 exceeds')
-    reject(v, path, 'line 5: push a')
+    reject(v, path, f'{path}:5: push a')
     for body, reason in [('return len(a);', 'array word expressions cannot read len'),
                          ('if len(a) == 0 { return 1; } return 0;', 'array length guards require')]:
         path.write_text('pool steps 0 cells 0 slots 0 frames 0 { '

@@ -31,7 +31,7 @@ def checks(cli, folder):
     for sep in ['\r', '\r\n', '\n']:
         src = sep.join([first, '// ignored', second])
         require('two()' in invoke('check', src), sep)
-        error(src + sep + '@', 'line 4:')
+        error(src + sep + '@', 'test.vlib:4:')
     error(first.replace('1;', '9cells;'), 'separator')
     error(first.replace('1;', '0x;'), 'hexadecimal')
     error(first.replace('1;', '0x100000000;'), 'exceeds 4294967295')
@@ -58,8 +58,67 @@ def checks(cli, folder):
         msg = error(source, 'miss1', library=library)
         path = 'test.vlib' if library else 'test.v'
         for name, line in [('bad', 2), ('badarray', 5), ('badowner', 8)]:
-            require(f'{path}: in {name}:' in msg and f'at line {line + int(not library)}' in msg, msg)
+            require(f'{path}: in {name}:' in msg and f'at {path}:{line + int(not library)}' in msg, msg)
         require(str(folder) not in msg and 'dependent' not in msg and 'downstream' not in msg, msg)
+
+    # Statement sites survive lowering, repeated statements and nested blocks.
+    owners = """own fn misplaced(array) returns array {
+      reserve 1;
+      match {
+        refused {}
+        ready {
+          fill 8;
+          fill (3 + 4);
+        }
+      }
+    }
+    own fn branch(array, word t) returns array {
+      if t {
+        cancel;
+      } else {}
+    }
+    own fn endState(array) returns array {
+      reserve 2;
+    }"""
+    for library in [True, False]:
+        src = owners if library else 'pool steps 4 cells 2 slots 0 frames 2 {\n' + owners + '}'
+        message = error(src, "expected 'pending'", library=library)
+        path = 'test.vlib' if library else 'test.v'
+        for line in [7, 13, 17]:
+            require(f'at {path}:{line + int(not library)}\n' in message, message)
+        require('at line ' not in message and str(folder) not in message, message)
+    (folder / 'broken.vlib').write_text(owners)
+    msg = error('use "broken.vlib";', "expected 'pending'")
+    require('at broken.vlib:7' in msg and str(folder) not in msg, msg)
+    for goal in ['measure missing', 'spare']:
+        src = ('own fn trouble(array) returns array {\n'
+               '  word a = 1;\n'
+               f'  checkpoint {goal} >= 2;\n'
+               '}')
+        msg = error(src, 'checkpoint:')
+        require('at test.vlib:3\n' in msg and 'line 3:' not in msg, msg)
+
+    # Only resume after a balanced declaration. A malformed function
+    # never enters the table, even if a later body is well formed.
+    faulty = """fn missing() returns word steps infer { return +; }
+    fn client() returns word steps infer { return missing(); }
+    own fn broken(array) returns array prove { frames <= 1; } {
+      if 1 { fill ; } else {}
+    }
+    own fn later(array) returns array {
+      fill 3;
+    }"""
+    for library in [True, False]:
+        src = faulty if library else 'pool steps 4 cells 2 slots 0 frames 2 {\n' + faulty + '}'
+        message = error(src, "expected 'pending'", library=library)
+        path = 'test.vlib' if library else 'test.v'
+        for line in [1, 4, 7]:
+            require(f'{path}:{line + int(not library)}' in message, message)
+        require('in client:' not in message and 'at line ' not in message, message)
+    error(faulty.split('fn client')[0] + first, 'expected')
+    many = '\n'.join(f'fn bad{i}() returns word steps infer {{ return +; }}' for i in range(12))
+    msg = error(many, 'expected')
+    require(msg.count(': declaration') == 8 and 'test.vlib:9:' not in msg, msg)
 
     types = 'linear T0 { A(array); }\n' + ''.join(
         f'linear T{i} {{ A(T{i-1}, T{i-1}); }}\n' for i in range(1, 41))
@@ -345,7 +404,7 @@ drop a;
     error(pool(pick, 'array a; call pick(a); drop a;'), 'read-only arrays, got 0', library=False)
     msg = error(pick + '\nfn bad(mut array a) steps infer {\n call pick(a, a);\n}\n'
                 'fn other(mut array b) steps infer { set missing = 1; }', 'single-array helper')
-    require('line 5: call pick' in msg and 'in other' in msg, msg)
+    require('test.vlib:5: call pick' in msg and 'in other' in msg, msg)
 
     # The same price and result are insufficient when refusals differ.
     commit = '''fn write(mut array dst, array a, array b) steps infer {

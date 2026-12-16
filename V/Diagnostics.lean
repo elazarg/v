@@ -28,6 +28,9 @@ def checkDeclarations (initial : σ) (decls : List α) (name : α → String)
     describe the error just above them. -/
 def sourceError (path message : String) : String :=
   String.intercalate "\n" <| (message.splitOn "\n").map fun line =>
-    if line.startsWith " " || line.isEmpty then line else s!"{path}: {line}"
+    if line.startsWith "line " then s!"{path}:{line.drop 5}"
+    else if line.startsWith "  at line " then s!"  at {path}:{line.drop 10}"
+    else if line.startsWith " " || line.isEmpty then line
+    else s!"{path}: {line}"
 
 end V

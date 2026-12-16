@@ -69,7 +69,7 @@ def compare_runs(cli, folder):
             'draw=55 cells=9  work=55' in mixed.stdout, mixed.stdout)
     require(mixed.stdout.count('drop pending') == 1, mixed.stdout)
     for cmd in ('check', 'funding', 'trace'):
-        error = rejected(cli, cmd, source, '--draw', '54', contains='at line 29: call relayReading')
+        error = rejected(cli, cmd, source, '--draw', '54', contains=f'at {source}:29: call relayReading')
         require('need 13 free steps, only 12 guaranteed' in error, error)
     short = subprocess.run([cli, 'check', source, '--draw', '54'], capture_output=True,
                            text=True, timeout=20, env={**os.environ, 'V_DIAGNOSTICS': 'short'})
@@ -77,7 +77,7 @@ def compare_runs(cli, folder):
     summary = invoke(cli, 'check', source, '--steps', '60', '--draw', '55', '--slots', '0')
     require('host=5 free>=0' in summary, summary)
     rejected(cli, 'check', source, '--steps', '55', contains='cannot draw 128')
-    rejected(cli, 'check', source, '--frames', '2', contains='at line 22: call submitReading')
+    rejected(cli, 'check', source, '--frames', '2', contains=f'at {source}:22: call submitReading')
 
 
 def owning_allowances(cli, folder):
@@ -142,11 +142,11 @@ def diagnostics(cli, folder):
   };
 }"""
     client.write_text(branch)
-    rejected(cli, 'trace', client, contains='at line 7: burn 5')
+    rejected(cli, 'trace', client, contains=f'at {client}:7: burn 5')
     client.write_text(branch.replace('burn 1;', 'call missing(data);'))
-    rejected(cli, 'check', client, contains='at line 4: call missing')
+    rejected(cli, 'check', client, contains=f'at {client}:4: call missing')
     client.write_text(branch.replace('burn 1;', 'spawn job missing(0, 0);'))
-    rejected(cli, 'check', client, contains='at line 4: spawn job missing')
+    rejected(cli, 'check', client, contains=f'at {client}:4: spawn job missing')
 
 
 def options(cli, folder):

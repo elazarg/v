@@ -234,15 +234,16 @@ private def checkMeasure (ts : TypeEnv) (input out : Port) (names : List String)
 namespace Checker
 
 def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Derivations) (f : Scope)
-    (a : Port) (body : List OwnStmt) : Except String (Stages.Result f.params.length a) := do
+    (a : Port) (body : List OwnStmt) (sites : List OwnSite) :
+    Except String (Stages.Result f.params.length a) := Except.mapError (OwnSite.locate sites) do
   if let .focus right leftBlock :: .focus other rightBlock :: rest := body then
     if right != other then
       match eq : a with
       | .pair x y =>
-        let l ← compileBlock arrays ts fs f (if right then y else x) leftBlock
-        let r ← compileBlock arrays ts fs f (if right then x else y) rightBlock
+        let l ← compileBlock arrays ts fs f (if right then y else x) leftBlock (OwnSite.child sites 0)
+        let r ← compileBlock arrays ts fs f (if right then x else y) rightBlock (OwnSite.child sites.tail 0)
         let ⟨b, step⟩ := consecutive x y right ⟨l.1, (← l.2.finish)⟩ ⟨r.1, (← r.2.finish)⟩
-        let ⟨c, tail⟩ ← compileBlock arrays ts fs f b rest
+        let ⟨c, tail⟩ ← compileBlock arrays ts fs f b rest sites.tail.tail
         let result := tail.prepend step
         result.checkHead
         return ⟨c, eq.symm ▸ result⟩
@@ -250,7 +251,7 @@ def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Derivations) 
   let stmt :: tail := body | return ⟨a, .last (.proved Responsive.skip (some .skip))⟩
   let continueWith (first : Stages.Result f.params.length a) : Except String (Stages.Result f.params.length a) := do
     let ⟨b, step⟩ := first
-    let ⟨c, rest⟩ ← compileBlock arrays ts fs f b tail
+    let ⟨c, rest⟩ ← compileBlock arrays ts fs f b tail sites.tail
     let result := step.seq rest
     result.checkHead
     return ⟨c, result⟩
@@ -262,12 +263,13 @@ def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Derivations) 
       for name in shape.names do
         if ["first", "second", "self"].contains name then
           throw (atLine line "owners" s!"reserved owner label '{name}'")
-      compileBlock arrays ts fs f a tail
+      compileBlock arrays ts fs f a tail sites.tail
     | .checkpoint line claim =>
       let goals ← claim.toList.mapM fun c => do
-        let goal ← (ts.measureGoal none a f.params c).mapError fun msg => s!"line {line}: checkpoint: {msg}"
+        let goal ← (ts.measureGoal none a f.params c).mapError fun msg =>
+          SourceLocation.addContext { line } s!"checkpoint: {msg}"
         return { goal with line }
-      let ⟨b, rest⟩ ← compileBlock arrays ts fs f a tail
+      let ⟨b, rest⟩ ← compileBlock arrays ts fs f a tail sites.tail
       return ⟨b, .cut (.proved Responsive.skip (some .skip)) goals rest⟩
     | .save value =>
       finish ⟨.pair .cell a, Elaborated.save (← Operand.compile f.params value)⟩
@@ -275,7 +277,7 @@ def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Derivations) 
       checkLocalWord f.params name
       match h : a with
       | .pair .cell inner =>
-        let ⟨dest, code⟩ ← compileBlock arrays ts fs (f.bind name true) inner tail
+        let ⟨dest, code⟩ ← compileBlock arrays ts fs (f.bind name true) inner tail sites.tail
         let inner ← code.finish
         return ⟨dest, h.symm ▸ .last (inner.map (Code.takeWord inner.code) Ready.takeWord)⟩
       | _ => throw "take requires a leading cell paired with an owner"
@@ -283,24 +285,24 @@ def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Derivations) 
       checkLocalWord f.params name
       if expr.variableCost then
         let read ← timedLocal f a expr
-        let ⟨b, code⟩ ← compileBlock arrays ts fs (f.bind name true) a tail
+        let ⟨b, code⟩ ← compileBlock arrays ts fs (f.bind name true) a tail sites.tail
         return ⟨b, .last (bindTimed (fun xs x => (read xs x).add 1) (← code.finish))⟩
       let value ← LocalWord.compile f.params a expr f.uninformative
       let inner := f.bind name (f.uninformative value.cap)
-      let ⟨b, code⟩ ← compileBlock arrays ts fs inner a tail
+      let ⟨b, code⟩ ← compileBlock arrays ts fs inner a tail sites.tail
       return ⟨b, .last (value.bind f.extentBound (expr.cost + 1) (← code.finish))⟩
     | .branch expr yes no =>
       let (test, onZero) ← condition f a expr
-      let ⟨b, l⟩ ← compileBlock arrays ts fs f a yes
-      let ⟨c, r⟩ ← compileBlock arrays ts fs f a no
+      let ⟨b, l⟩ ← compileBlock arrays ts fs f a yes (OwnSite.child sites 0)
+      let ⟨c, r⟩ ← compileBlock arrays ts fs f a no (OwnSite.child sites 1)
       let ⟨eq⟩ ← expect c b
       let r : Stages f.params.length a b := eq ▸ r
       let arms : Stages f.params.length (TestResult a) b :=
         if onZero then l.branch r else r.branch l
       continueWith ⟨b, (arms.prepend test).charge⟩
     | .scratch block refused =>
-      let ⟨b, fallback⟩ ← compileBlock arrays ts fs f a refused
-      let ⟨c, code⟩ ← compileBlock arrays ts fs f (.pair .array a) block
+      let ⟨b, fallback⟩ ← compileBlock arrays ts fs f a refused (OwnSite.child sites 1)
+      let ⟨c, code⟩ ← compileBlock arrays ts fs f (.pair .array a) block (OwnSite.child sites 0)
       let ⟨eq⟩ ← expect c (.pair .array b)
       let code : Elaborated f.params.length (.pair .array a) (.pair .array b) := eq ▸ (← code.finish)
       let fallback ← fallback.finish
@@ -345,13 +347,13 @@ def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Derivations) 
     | .borrowInto path name args dest => do
       checkLocalWord f.params dest
       let bindLoan ← Elaborated.wordLoan arrays a f.params path name args false f.extentBound
-      let ⟨b, code⟩ ← compileBlock arrays ts fs (f.bind dest true) a tail
+      let ⟨b, code⟩ ← compileBlock arrays ts fs (f.bind dest true) a tail sites.tail
       return ⟨b, .last (bindLoan b (← code.finish) ())⟩
     | .borrowThen path name args dest yes no => do
       checkLocalWord f.params dest
       let bindLoan ← Elaborated.wordLoan arrays a f.params path name args true f.extentBound
-      let ⟨b, accepted⟩ ← compileBlock arrays ts fs (f.bind dest true) a yes
-      let ⟨c, refused⟩ ← compileBlock arrays ts fs f a no
+      let ⟨b, accepted⟩ ← compileBlock arrays ts fs (f.bind dest true) a yes (OwnSite.child sites 0)
+      let ⟨c, refused⟩ ← compileBlock arrays ts fs f a no (OwnSite.child sites 1)
       let ⟨eq⟩ ← expect c b
       finish ⟨b, bindLoan b (← accepted.finish) (eq ▸ (← refused.finish))⟩
     | .call mode name args => do
@@ -371,11 +373,11 @@ def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Derivations) 
       match eq : a with
       | .pair x y =>
         if right then
-          let ⟨out, code⟩ ← compileBlock arrays ts fs f y block
+          let ⟨out, code⟩ ← compileBlock arrays ts fs f y block (OwnSite.child sites 0)
           let code ← code.finish
           finish ⟨.pair x out, eq.symm ▸ (code.second x).charge 0⟩
         else
-          let ⟨out, code⟩ ← compileBlock arrays ts fs f x block
+          let ⟨out, code⟩ ← compileBlock arrays ts fs f x block (OwnSite.child sites 0)
           let code ← code.finish
           finish ⟨.pair out y, eq.symm ▸ (code.first y).charge 0⟩
       | _ => throw "first and second require a pair of owners"
@@ -385,7 +387,7 @@ def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Derivations) 
       let mut compiled := []
       for _h : arm in arms do
         let input ← payload arm.1 row
-        let ⟨output, code⟩ ← compileBlock arrays ts fs f input arm.2
+        let ⟨output, code⟩ ← compileBlock arrays ts fs f input arm.2 (OwnSite.child sites compiled.length)
         compiled := (Arm.mk arm.1 input output code) :: compiled
       let top :: _ := compiled | throw "empty match"
       continueWith ⟨top.output, ((← dispatch compiled top.output row).prepend prepare).charge⟩
@@ -402,8 +404,8 @@ def elaborate (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Derivations)
   unless f.params.Nodup do throw "duplicate word parameter"
   let a ← ts.resolveShape f.input
   let b ← ts.resolveShape f.output
-  let ⟨result, code⟩ ← compileBlock arrays ts fs ⟨f.origin, f.params, (fun _ => false), bound⟩ a f.body
-  let ⟨eq⟩ ← expect result b
+  let ⟨result, code⟩ ← compileBlock arrays ts fs ⟨f.origin, f.params, (fun _ => false), bound⟩ a f.body f.sites
+  let ⟨eq⟩ ← (expect result b).mapError (OwnSite.locate f.sites.reverse)
   let result : Elaborated f.params.length a b := eq ▸ (← code.finish)
   let body := result.code
   let ⟨progress, progress_ok⟩ ← result.checkProgress f.params f.progress

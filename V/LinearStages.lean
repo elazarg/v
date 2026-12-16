@@ -15,7 +15,7 @@ def MeasureGoal.enter (right : Bool) (g : MeasureGoal k) : MeasureGoal k :=
 private def checkGoals (flow : Flow k) (goals : List (MeasureGoal k)) : Except String Unit := do
   for goal in goals do
     discard <| (MeasureProof.check flow none goal.statement goal.claim).mapError
-      fun msg => s!"line {goal.line}: checkpoint: {msg}"
+      fun msg => SourceLocation.addContext { line := goal.line } s!"checkpoint: {msg}"
 
 /-- A proof cut records an intermediate owner, never a user-supplied
     assumption. Within a stage keep the usual right-associated analysis.

@@ -113,7 +113,7 @@ private def depends (bad : List String) : Expr → Bool
   | .bin _ a b | .compare _ a b | .min a b => depends bad a || depends bad b
   | .lit _ | .var _ | .length _ => false
 
-private def blocked (fn : WordFn) (bad : List String) : Bool :=
+def blocked (fn : WordFn) (bad : List String) : Bool :=
   let check := fun (e : Expr) => if depends bad e then Except.error "blocked" else .ok e
   fn.locals.any (fun (_, e) => depends bad e) ||
     fn.body.any (fun stmt => (stmt.mapExpressions check).toOption.isNone)

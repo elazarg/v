@@ -29,17 +29,22 @@ def Correct (arrays : Borrow.Table) (decls : List OwnFn) (scope : Scope) (body :
 
 def ValidBlock (decls : List OwnFn) (arrays : Borrow.Table) (ts : TypeEnv)
     (fs : List Derivations) (scope : Scope) (body : List OwnStmt) : Prop :=
-  ∀ {a : Port}, Single a → ∀ {out},
-    compileBlock arrays ts fs scope a body = .ok out → Correct arrays decls scope body out
+  ∀ {a : Port}, Single a → ∀ {out sites},
+    compileBlock arrays ts fs scope a body sites = .ok out → Correct arrays decls scope body out
 
-private theorem cons {stmt : OwnStmt} {m : Model scope.params.length}
+-- No location or shape invariant on the site tree is needed for success.
+private theorem unlocated {check : Except String α} {site : String → String} {result : α}
+    (ok : check.mapError site = .ok result) : check = .ok result := by
+  cases check <;> first | contradiction | exact ok
+
+private theorem cons {sites : List OwnSite} {stmt : OwnStmt} {m : Model scope.params.length}
     (ih : ValidBlock decls arrays ts fs scope rest)
     {step : Elaborated scope.params.length a b} (model : Models step.code m)
     (meaning : ∀ {n}, Meaning arrays decls scope.params rest n →
       Meaning arrays decls scope.params (stmt :: rest) (m.seq n))
     {out : Stages.Result scope.params.length a}
     (ok : (do
-      let ⟨c, tail⟩ ← compileBlock arrays ts fs scope b rest
+      let ⟨c, tail⟩ ← compileBlock arrays ts fs scope b rest sites
       let result := (Stages.last step).seq tail
       result.checkHead
       return ⟨c, result⟩) = (.ok out : Except String _)) :
@@ -54,8 +59,9 @@ private theorem cons {stmt : OwnStmt} {m : Model scope.params.length}
 
 private theorem reserve_ok {count : OwnArg} (ih : ValidBlock decls arrays ts fs scope rest) :
     ValidBlock decls arrays ts fs scope (.reserve count :: rest) := by
-  intro a _ out ok
+  intro a _ out sites ok
   rw [compileBlock] at ok
+  replace ok := unlocated ok
   obtain ⟨⟨rfl⟩, _, ok⟩ := fromBind ok
   obtain ⟨op, resolved, ok⟩ := fromBind ok
   exact cons ih (step := .proved (Code.Responsive.reserve op) (some (.reserve op)))
@@ -63,8 +69,9 @@ private theorem reserve_ok {count : OwnArg} (ih : ValidBlock decls arrays ts fs 
 
 private theorem fill_ok {value : OwnArg} (ih : ValidBlock decls arrays ts fs scope rest) :
     ValidBlock decls arrays ts fs scope (.fill value :: rest) := by
-  intro a _ out ok
+  intro a _ out sites ok
   rw [compileBlock] at ok
+  replace ok := unlocated ok
   obtain ⟨⟨rfl⟩, _, ok⟩ := fromBind ok
   obtain ⟨op, resolved, ok⟩ := fromBind ok
   exact cons ih (step := .proved (Code.Responsive.fill op) (some (.fill op)))
@@ -72,8 +79,9 @@ private theorem fill_ok {value : OwnArg} (ih : ValidBlock decls arrays ts fs sco
 
 private theorem cancel_ok (ih : ValidBlock decls arrays ts fs scope rest) :
     ValidBlock decls arrays ts fs scope (.cancel :: rest) := by
-  intro a single out ok
+  intro a single out sites ok
   rw [compileBlock] at ok
+  replace ok := unlocated ok
   have nw : a ≠ .walk := by cases single <;> decide
   simp only [nw, ↓reduceDIte] at ok
   obtain ⟨⟨rfl⟩, _, ok⟩ := fromBind ok
@@ -110,17 +118,17 @@ private theorem assemble {k : Nat} {p q : Port} (order : Bool)
     show Elaborated.expect .pending .pending = .ok ⟨rfl⟩ from rfl,
     ok_bind, combine, bind_assoc, pure_bind, Bool.false_eq_true, ↓reduceIte] <;> rfl
 
-private theorem routed {yes no : List OwnStmt} {order : Bool} {p q dest : Port}
+private theorem routed {sites ls rs : List OwnSite} {yes no : List OwnStmt} {order : Bool} {p q dest : Port}
     {l : Stages scope.params.length .pending p} {r : Stages scope.params.length .array q}
     {step : Stages scope.params.length reservation dest}
     (iy : ValidBlock decls arrays ts fs scope yes) (ino : ValidBlock decls arrays ts fs scope no)
     (ih : ValidBlock decls arrays ts fs scope rest)
-    (left : compileBlock arrays ts fs scope .pending yes = .ok ⟨p,l⟩)
-    (right : compileBlock arrays ts fs scope .array no = .ok ⟨q,r⟩)
+    (left : compileBlock arrays ts fs scope .pending yes ls = .ok ⟨p,l⟩)
+    (right : compileBlock arrays ts fs scope .array no rs = .ok ⟨q,r⟩)
     (route : combine l r dest = .ok step)
     {out : Stages.Result scope.params.length reservation}
     (ok : (do
-      let ⟨c, tail⟩ ← compileBlock arrays ts fs scope dest rest
+      let ⟨c, tail⟩ ← compileBlock arrays ts fs scope dest rest sites
       let result := (step.prepend (.proved Code.Responsive.skip (some .skip))).charge.seq tail
       result.checkHead
       return ⟨c, result⟩) = (.ok out : Except String _)) :
@@ -148,8 +156,9 @@ private theorem select_ok {yes no : List OwnStmt} {order : Bool}
     (iy : ValidBlock decls arrays ts fs scope yes) (ino : ValidBlock decls arrays ts fs scope no)
     (ih : ValidBlock decls arrays ts fs scope rest) :
     ValidBlock decls arrays ts fs scope (.cases none (arms order yes no) :: rest) := by
-  intro a single out ok
+  intro a single out sites ok
   rw [compileBlock] at ok
+  replace ok := unlocated ok
   simp only [prepare, bind_assoc, pure_bind] at ok
   obtain ⟨_,_,ok⟩ := fromBind ok
   cases order <;> simp only [arms, Bool.false_eq_true, ↓reduceIte,
@@ -173,8 +182,9 @@ private theorem select_ok {yes no : List OwnStmt} {order : Bool}
 private theorem call_ok {mode : CallMode} {name : String} {args : List OwnArg}
     (linked : Linked arrays decls fs) (ih : ValidBlock decls arrays ts fs scope rest) :
     ValidBlock decls arrays ts fs scope (.call mode name args :: rest) := by
-  intro a _ out ok
+  intro a _ out sites ok
   rw [compileBlock] at ok
+  replace ok := unlocated ok
   dsimp only at ok
   cases found : fs.find? (·.primary.fn.decl.name == name) with
   | none => rw [found] at ok; contradiction
@@ -212,8 +222,9 @@ private theorem test_ok {expr : Expr} {arg : OwnArg} {zero : Bool} {yes no : Lis
     (iy : ValidBlock decls arrays ts fs scope yes) (ino : ValidBlock decls arrays ts fs scope no)
     (ih : ValidBlock decls arrays ts fs scope rest) :
     ValidBlock decls arrays ts fs scope (.branch expr yes no :: rest) := by
-  intro a single out ok
+  intro a single out sites ok
   rw [compileBlock] at ok
+  replace ok := unlocated ok
   simp only [direct test, bind_assoc, pure_bind] at ok
   obtain ⟨op, read, ok⟩ := fromBind ok
   obtain ⟨⟨p,l⟩, left, ok⟩ := fromBind ok
@@ -239,8 +250,9 @@ private theorem test_ok {expr : Expr} {arg : OwnArg} {zero : Bool} {yes no : Lis
 private theorem word_ok {expr : Expr} {name : String} (scalar : Scalar expr)
     (ih : ∀ s, ValidBlock decls arrays ts fs s rest) :
     ValidBlock decls arrays ts fs scope (.word name expr :: rest) := by
-  intro a single out ok
+  intro a single out sites ok
   rw [compileBlock] at ok
+  replace ok := unlocated ok
   obtain ⟨_,_,ok⟩ := fromBind ok
   simp only [scalar.fixed, Bool.false_eq_true, ↓reduceIte] at ok
   obtain ⟨value,compiled,ok⟩ := fromBind ok
@@ -257,8 +269,9 @@ private theorem word_ok {expr : Expr} {name : String} (scalar : Scalar expr)
 private theorem borrow_ok {name : String} {args : List OwnArg} (loan : Fixed arrays name)
     (ih : ValidBlock decls arrays ts fs scope rest) :
     ValidBlock decls arrays ts fs scope (.borrow name args :: rest) := by
-  intro a _ out ok
+  intro a _ out sites ok
   rw [compileBlock] at ok
+  replace ok := unlocated ok
   obtain ⟨g,found,p,fixed⟩ := loan
   obtain ⟨step,checked,ok⟩ := fromBind ok
   simp only [Elaborated.loan, found] at checked
@@ -276,8 +289,9 @@ theorem block_adequate {body : List OwnStmt} (source : Fragment arrays body) (li
     ValidBlock decls arrays ts fs scope body := by
   induction source generalizing scope with
   | done =>
-    intro a single out ok
+    intro a single out sites ok
     rw [compileBlock.eq_def] at ok
+    replace ok := unlocated ok
     dsimp only at ok
     rw [← Except.ok.inj ok]
     exact ⟨_, _, rfl, .done, Models.skip single⟩

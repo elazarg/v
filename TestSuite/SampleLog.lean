@@ -18,7 +18,7 @@ def run : IO Unit := do
       | .owners _ pattern => .owners 0 pattern
       | stmt => stmt
     let fns := owners.map fun f =>
-      { f with origin := normalize f.origin, source := {}, body := f.body.map locationFree }
+      { f with origin := normalize f.origin, source := {}, sites := [], body := f.body.map locationFree }
     let model := source buffered
     unless reprStr (result, fns) == reprStr (model.types, model.owners) do
       throw (IO.userError "sample-log source declarations differ from the cleanup proof")

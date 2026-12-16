@@ -14,7 +14,7 @@ def run : IO Unit := do
     | throw (IO.userError "missing reroute policy")
   unless row.origin == policy.origin &&
       reprStr { row with origin := "" } == reprStr recovery &&
-      reprStr { policy with origin := "", source := {} } == reprStr reroute do
+      reprStr { policy with origin := "", source := {}, sites := [] } == reprStr reroute do
     throw (IO.userError "recovery policy declarations differ from the sink identity proof")
 
 end TestSuite.SinkIdentity

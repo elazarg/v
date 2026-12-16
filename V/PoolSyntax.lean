@@ -33,11 +33,14 @@ private def SourceLocation.errorLine (loc : SourceLocation) (msg : String) : Nat
   return line
 
 def SourceLocation.addContext (loc : SourceLocation) (msg : String) : String :=
-  let line := loc.errorLine msg
-  if line == 0 then
-    if loc.path.isEmpty then msg else s!"{loc.path}: {msg}"
-  else if loc.path.isEmpty then s!"{msg}\n  at line {line}"
-  else s!"{msg}\n  at {loc.path}:{line}"
+  if msg.contains "\n  at line " then
+    if loc.path.isEmpty then msg else msg.replace "\n  at line " s!"\n  at {loc.path}:"
+  else
+    let line := loc.errorLine msg
+    if line == 0 then
+      if loc.path.isEmpty then msg else s!"{loc.path}: {msg}"
+    else if loc.path.isEmpty then s!"{msg}\n  at line {line}"
+    else s!"{msg}\n  at {loc.path}:{line}"
 
 /-- An evaluated value and the work spent under a static allowance. -/
 structure Timed (α : Type) (cost : Nat) where
@@ -361,12 +364,31 @@ structure ExitClaim where
   positive : Bool
   deriving Repr, Inhabited
 
+/-- Statement sites mirror each block after expression lowering.
+    Children follow source order, including reversed match arms. -/
+inductive OwnSite where
+  | node (line : Nat) (blocks : List (List OwnSite))
+  deriving Repr, Inhabited
+
+def OwnSite.child (sites : List OwnSite) (i : Nat) : List OwnSite :=
+  match sites with
+  | .node _ blocks :: _ => blocks[i]?.getD []
+  | [] => []
+
+def OwnSite.locate (sites : List OwnSite) (msg : String) : String :=
+  match sites with
+  | .node line _ :: _ =>
+    if line == 0 || msg.contains "\n  at " || msg.startsWith "line " then msg
+    else s!"{msg}\n  at line {line}"
+  | [] => msg
+
 structure OwnFn where
   name : String
   input : OwnShape
   output : OwnShape
   params : List String
   body : List OwnStmt
+  sites : List OwnSite := []
   origin : String := ""
   hints : List OwnHint := []
   measures : List MeasureClaim := []
