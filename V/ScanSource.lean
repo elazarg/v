@@ -132,26 +132,14 @@ private theorem loop (b : Block f.params.length d) (ops : List IndexStmt)
       ops.foldlM (step f i.val) (s, work) =
         some ((b.run i s).val, work + (b.run i s).spent))
     (s : Frame f n) : eval f d ops s = some (b.scan s) := by
-  suffices ∀ (left work : Nat) (h : left ≤ n / d) (s : Frame f n),
-      ((List.finRange (n / d)).drop (n / d - left)).foldlM
-        (fun acc i => ops.foldlM (step f i.val) (acc.1, acc.2 + 2)) (s, work + 1) =
-        some (b.go s work left h) by
-    simpa [eval, Block.scan] using this (n / d) 2 (Nat.le_refl _) s
-  intro left
-  induction left with
-  | zero =>
-    have done : (List.finRange (n / d)).length ≤ n / d := by simp
-    simp [Block.go, List.drop_of_length_le done]
-  | succ left ih =>
-    intro work h s
-    have live : n / d - (left + 1) < (List.finRange (n / d)).length := by
-      rw [List.length_finRange]; omega
-    rw [Block.go, List.drop_eq_getElem_cons live, List.foldlM_cons, List.getElem_finRange]
-    dsimp only
-    rw [agree, show n / d - (left + 1) + 1 = n / d - left by omega]
-    simpa only [bind, Option.bind, Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using!
-      ih (work + ((b.run ⟨n / d - (left + 1), by omega⟩ s).spent + 2)) (by omega)
-        (b.run ⟨n / d - (left + 1), by omega⟩ s).val
+  have visit : (fun (acc : Frame f n × Nat) (i : Fin (n / d)) =>
+      ops.foldlM (step f i.val) (acc.1, acc.2 + 2)) =
+      (fun acc i => pure (b.visit acc i)) := by
+    funext p i
+    rw [agree]
+    simp only [Block.visit, pure, Nat.add_assoc, Nat.add_comm]
+  rw [eval, visit, List.foldlM_pure, Block.scan_fold]
+  rfl
 
 /-- Every successful counted compilation agrees with source evaluation
     on the entire state and actual work. Its price is the syntax sum. -/

@@ -2,22 +2,6 @@ import V.IndexPath
 
 namespace V.Borrow
 
-/-- Unspent potential can pay for work above the per-visit allowance. -/
-theorem Traversal.potential_paid {σ : Type} {step : Traversal.Step σ}
-    (potential : σ → Nat) (rate : Nat)
-    (price : ∀ s t c, step s = some (t, c) → c + potential t ≤ rate + potential s)
-    (s : σ) (work left : Nat) :
-    (Traversal.run step s work left).2 ≤ work + rate * left + potential s := by
-  induction left generalizing s work with
-  | zero => simp [Traversal.run]
-  | succ left ih =>
-    rw [Traversal.run, Nat.mul_succ]
-    split
-    · omega
-    · apply Nat.le_trans (ih ..)
-      have := price _ _ _ ‹_›
-      omega
-
 namespace Indexed.Path
 
 /-- Each continuing visit receives the idle allowance. A stride pays the
@@ -29,8 +13,7 @@ def amortizedCost (peak : Nat) (limit : Limit) (stride idle last : Nat) : Cost :
 private theorem slope_paid (peak stride idle : Nat) (pos : 0 < stride) :
     peak ≤ idle + ((peak - idle + stride - 1) / stride) * stride := by
   rw [Nat.mul_comm]
-  have := Nat.mod_add_div (peak - idle + stride - 1) stride
-  have := Nat.mod_lt (peak - idle + stride - 1) pos
+  have := Cost.round_up (peak - idle) pos
   omega
 
 /-- Progress draws on the remaining distance to the extent. A break
@@ -48,36 +31,42 @@ theorem amortized_paid {k n : Nat} {m : List Domain}
       (amortizedCost body.cost limit stride idle last).eval (extent n ctx.base) := by
   let size := extent n ctx.base
   let slope := (body.cost - idle + stride - 1) / stride
-  let reserve := fun p : Bool × State k n × Fin (body.depth + 1) =>
-    if p.1 then last + slope * (size - p.2.1.vars[cursor].val) else 0
-  unfold scan
-  refine Nat.le_trans (Traversal.potential_paid reserve idle ?_ (true, s, 0) 2
-    (limit.count n ctx.base)) ?_
-  · rintro ⟨_ | _, x, peak⟩ t c h
-    · contradiction
-    · let out := (body.run ctx x).val
-      change some ((out.next.isSome, out.state, max peak (body.run ctx x).peak), out.work) = some (t, c) at h
-      cases Option.some.inj h
-      have hx := price x
-      dsimp only at hx
-      rw [show (body.run ctx x).val = out from rfl] at hx
-      cases eq : out.next.isSome <;> simp only [eq, reserve, Bool.false_eq_true, ↓reduceIte, Nat.add_zero] at hx ⊢
-      · omega
-      · rcases hx with ⟨same, cheap⟩ | ⟨progress, bound⟩
-        · rw [same]
-          omega
-        · have paid : out.work ≤ body.cost := (body.run ctx x).property
-          have extra : body.cost ≤ idle + slope * stride := slope_paid _ _ _ pos
-          change out.state.vars[cursor].val ≤ size at bound
-          have drop := Nat.mul_le_mul_left slope
-            (show stride + (size - out.state.vars[cursor].val) ≤ size - x.vars[cursor].val by omega)
-          rw [Nat.mul_add] at drop
-          omega
-  · change 2 + idle * limit.count n ctx.base + (last + slope * (size - s.vars[cursor].val)) ≤
-      2 + last + idle * limit.bound.eval size + slope * size
-    have := Nat.mul_le_mul_left idle (show limit.count n ctx.base ≤ limit.bound.eval size from limit.paid n ctx.base)
-    have := Nat.mul_le_mul_left slope (Nat.sub_le size s.vars[cursor].val)
-    omega
+  let scope := fun _ : Fin (limit.count n ctx.base) => ctx
+  let balance := fun p : Bool × Pass k n body.depth =>
+    p.2.work + if p.1 then 0 else last + slope * (size - p.2.state.vars[cursor].val)
+  have tick : ∀ p : Bool × Pass k n body.depth, p.1 = false → ∀ i, balance (body.visit scope 0 p i) ≤ balance p + idle := by
+    rintro ⟨live, x, w, peak⟩ h i
+    change live = false at h
+    subst live
+    let out := (body.run ctx x).val
+    change w + (0 + out.work) + (if out.next.isNone then 0 else
+      last + slope * (size - out.state.vars[cursor].val)) ≤
+      w + (last + slope * (size - x.vars[cursor].val)) + idle
+    have hx := price x
+    dsimp only at hx
+    rw [show (body.run ctx x).val = out from rfl] at hx
+    cases eq : out.next <;> simp only [eq, Option.isSome_none, Option.isNone_none,
+      Option.isSome_some, Option.isNone_some, Bool.false_eq_true, ↓reduceIte] at hx ⊢
+    · omega
+    · rcases hx with ⟨same, cheap⟩ | ⟨progress, bound⟩
+      · rw [same]
+        omega
+      · have paid : out.work ≤ body.cost := (body.run ctx x).property
+        have extra : body.cost ≤ idle + slope * stride := slope_paid _ _ _ pos
+        change out.state.vars[cursor].val ≤ size at bound
+        have drop := Nat.mul_le_mul_left slope
+          (show stride + (size - out.state.vars[cursor].val) ≤ size - x.vars[cursor].val by omega)
+        rw [Nat.mul_add] at drop
+        omega
+  have h := V.Scan.work_le false Prod.fst (body.visit scope 0) balance idle tick
+    (false, ⟨s, 2, 0⟩) (limit.count n ctx.base)
+  rw [Nat.min_self, Nat.mul_comm] at h
+  refine Nat.le_trans (Nat.le_trans (Nat.le_add_right _ _) h) ?_
+  change 2 + (last + slope * (size - s.vars[cursor].val)) + idle * limit.count n ctx.base ≤
+    2 + last + idle * limit.bound.eval size + slope * size
+  have := Nat.mul_le_mul_left idle (show limit.count n ctx.base ≤ limit.bound.eval size from limit.paid n ctx.base)
+  have := Nat.mul_le_mul_left slope (Nat.sub_le size s.vars[cursor].val)
+  omega
 
 end Indexed.Path
 end V.Borrow

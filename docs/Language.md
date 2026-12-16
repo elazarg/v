@@ -179,7 +179,9 @@ fn compareExchange(mut array data, word left, word right) steps infer {
 }
 ```
 
-Both positions must exist before either load runs. A missing `else` means an empty arm. Word conditions take the first arm on a nonzero result. Either arm can set words, use the addresses in scope or nest more checks. Assignments and array writes survive the join. Each new address expires when its successful arm ends. The block itself cannot resize the array, return from the caller or start a loop.
+Both positions must exist before either load runs. A missing `else` means an empty arm. Word conditions take the first arm on a nonzero result. Either arm can set words, use the addresses in scope or nest more checks. Assignments and array writes survive the join. Each new address expires when its successful arm ends. The block cannot resize the array or return from the caller.
+
+Either arm can run a counted loop or an ordinary `repeat`. A successful check freezes the position for the entire arm, even if the loop overwrites the word that supplied the offset. The [guarded scan test](../tests/counted_paths.py) checks position one, searches for a nonzero value and writes it back to the saved position. A `break;` ends the search. The following repeat can still use the saved position. Once the loop ends, its cursor expires. Writing `break;` or `next;` in the standalone arm outside a loop is an error.
 
 ### Keeping a checked position across a call
 

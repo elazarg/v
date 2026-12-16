@@ -23,17 +23,11 @@ theorem Actions.seq {a b c e : Action k scope} (l : Actions a b) (r : Actions c 
     entire state, including registers that will be read across iterations. -/
 theorem Actions.scan {a b : Block k d} (h : Actions a b) (s : State k n) :
     (a.scan s).1 = (b.scan s).1 := by
-  suffices ∀ (left : Nat) (ok : left ≤ n / d) (s : State k n) (t u : Nat),
-      (a.go s t left ok).1 = (b.go s u left ok).1 from this _ (Nat.le_refl _) s 2 2
-  intro left
-  induction left with
-  | zero => intros; rfl
-  | succ l ih =>
-    intro ok s t u
-    rw [Block.go, Block.go]
-    dsimp only
-    rw [h.same]
-    apply ih
+  apply V.Scan.simulation false (step := a.visit) (visit := b.visit)
+    (stop := fun _ => false) (halt := fun _ => false)
+    (fun x y => x.1 = y.1) (fun _ _ _ => rfl) _ (s := (s, 3)) (t := (s, 3)) rfl (n / d)
+  intro x y eq _ i
+  simp only [Block.visit, eq, h.same]
 
 theorem Actions.rate {a b : Block k d} (h : Actions a b) : b.rate ≤ a.rate := by
   unfold Block.rate

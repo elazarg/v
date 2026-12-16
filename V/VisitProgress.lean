@@ -107,10 +107,9 @@ def call (c : Tail.FixedCall k) (cap : Nat) (paid : ∀ n, c.bound.eval n ≤ ca
   ⟨.constantCall c cap paid tail.path, addCost cap tail.idle, addCost cap tail.last,
     tail.advances, tail.needsRoom, tail.needsRange, by
       intro n ctx s
-      let entry : Scope bounded [] n := ⟨ctx.base, fun i => Fin.elim0 i, ctx.spare⟩
-      let sub := (Scan.call c).run entry s
+      let sub := (Scan.call c).run ctx s
       have charge : sub.work ≤ cap :=
-        Nat.le_trans ((Scan.call c).paid entry s) (paid _)
+        Nat.le_trans ((Scan.call c).paid ctx s) (paid _)
       exact (tail.sound ctx sub.state).prepend charge
         (safe.imp_left fun h => c.dest.preserves _ s.vars cursor h)⟩
 

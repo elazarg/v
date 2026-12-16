@@ -8,7 +8,7 @@ def decl (fixed reload : Bool) (budget : Option Cost) : ArrayFn :=
   let delta := if fixed then Expr.lit 1 else .var "delta"
   let load := IndexStmt.load "data" (.var "sourceIndex") "fallback"
   let store := IndexStmt.store "data" (.var "targetIndex") (.bin .add (.var "fallback") (.lit 1))
-  let hit : CheckedBlock := .step load (.step store (if reload then .step load .done else .done))
+  let hit : RepeatStmt := .step load (.step store (if reload then .step load .done else .done))
   { name := "copyNext", array := "data", params := ["x", "delta", "fallback"],
     returnsWord := true, budget,
     body := [.atIndex "sourceIndex" "data" (.var "x")

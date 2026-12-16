@@ -7,7 +7,7 @@ Start with the object a theorem quantifies over. A proof for every input to one 
 The [scoring library](../examples/word-core/score.vlib) sums at most ten decimal digits and clamps the result to 15. Run `.lake/build/bin/v trace examples/word-core/client.v`. The pair scores 20. The scan writes `[0, 5, 15]` and spends 202 of 414 reserved steps. Dispatch costs one more.
 
 1. [WordCore.lower](../V/WordCore.lean) turns expressions, private state, assignments, branches, bounded loops and returns into [typed core programs](../V/Core.lean). Sequential composition passes the first output to the next operation. A fork evaluates both operands on the same input. Branches choose one arm. Calls carry the earlier helper's interpretation. [PathControl](../V/PathControl.lean) shares the reachability and continuation rules with tree walks and ordinary and amortized array visits.
-2. `Core.Program.eval` interprets that syntax without a budget or receipts. Its loop adds work on return from recursion. The executable uses the [traversal accumulator](../V/Traversal.lean). `Core.Code.agrees` identifies both the value and the actual work for every input. `Core.Code.paid` transfers the static ceiling to the interpreter.
+2. `Core.Program.eval` interprets that syntax without a budget or receipts. Its loop adds work on return from recursion. The executable uses the [shared scan accumulator](../V/Scan.lean). `Core.Code.agrees` identifies both the value and the actual work for every input. `Core.Code.paid` transfers the static ceiling to the interpreter.
 3. [WordEnv.compile](../V/WordLink.lean) retains that agreement in `WordCode.adequate` and proves the public ceiling in `WordCode.within`. `WordEnv.guarantees` transfers both declared bounds to the interpreter. An [owning caller](../V/LinearCount.lean) can use the bound to price a reservation. [Substitution](../V/Replacement.lean) checks the published promise, even if the candidate privately computes a tighter range.
 
 The core interpreter shares primitives and charges with the executable. A wrong price attached during lowering could affect both. The [source interpreter](../V/WordProgram.lean) checks this earlier boundary separately.
@@ -40,12 +40,20 @@ For an initial total of 1 and input `[2, 4]`, the writes are 3 and 7. The final 
 
 Each load costs two steps, each assignment four and each store three. A successful test and an advance bring that to eleven per word. Setup costs two and the last test costs one, giving **exactly `11*n + 3`** for this scan. The CLI reports an upper bound.
 
-- `Counted.adequate` relates the countdown in [Block.scan](../V/IndexLoop.lean) to the list fold for any fixed-price body whose state change and charge agree at every cursor.
+- `Counted.adequate` relates the forward pass in [Block.scan](../V/IndexLoop.lean) to the list fold for any fixed-price body whose state change and charge agree at every cursor.
 - `PrefixSum.exact_scan` discharges both premises for the three statements above through `compileIndexed`, for every length, buffer and initial register pair. The [parser test](../TestSuite/Parsing.lean) checks this snippet against the Lean declaration.
 
 For **variable-price bodies**, `Counted.compiled_scan` relates every successful [counted block compilation](../V/IndexChecker.lean) to a fold over the cursor list. Each [instruction model](../V/IndexModel.lean) uses the resolved address and price and evaluates word programs through the core interpreter. The theorem covers state, actual work and the public rate bound. The [scoring test](../TestSuite/Core.lean) runs both interpreters on an array whose elements take different numbers of visits. This comparison assumes address resolution and begins at the indexed block. It excludes surrounding calls, other traversal forms and machine instructions.
 
-The [scoped traversal proof](../V/CountedPath.lean) covers nested and branching counted bodies. `Scan.work_le` lifts a per-visit inequality through early termination. `Path.counted_paid` uses it for the actual range and `Cost.group_paid` lifts the range charge into the public polynomial. These results prove upper bounds. The independent source equality below covers straight-line counted blocks only. [Differential tests](../tests/counted_paths.py) separately predict data, index events and charges for representative nested programs.
+### What all bounded scans share
+
+[Scan.run_fold](../V/Scan.lean) compares the cursor engine with a list of positions for any limit, direction and stopping condition. A reverse scan reverses the full list before taking the requested prefix. Once the state signals an exit, later positions have no effect. The executable allocates no cursor list. This theorem uses the same visit function on both sides.
+
+- [Core.Model.visits_scan](../V/Core.lean) compares repeated execution with a recursive model that adds charges on return. Word loops supply the local agreement proof from their compiled body. For ordinary and amortized array repeats, [Path.scan_model](../V/CountedSemantics.lean) gives the same conclusion about final state and work **provided** a model agrees on each visit’s edits, decision and work.
+- [Block.scoped_eq and Block.scoped_rate](../V/CountedSemantics.lean) embed a resolved straight-line block as a scoped visit with an implicit advance. For every destination and initial frame the two scans produce identical state and work. The scoped scan uses zero extra frames and has the same polynomial price at the same size. This starts after address resolution. [Differential tests](../tests/counted_paths.py) also exercise both compiler paths by adding an explicit `next;` to generated source and comparing the full traces.
+- [Scan.work_le](../V/Scan.lean) lifts a local inequality through early termination. Ordinary visits count work. [Amortized visits](../V/VisitAmortization.lean) count work plus the remaining potential, releasing the final reserve on a break. [Path.counted_paid](../V/CountedPath.lean) bounds the actual range and `Cost.group_paid` lifts that charge into the public polynomial.
+
+Independent source equality for array loops below covers straight-line counted blocks only. Tests separately predict data, index events and charges for representative branching and nested programs.
 
 ### Compare the compiler with linked source
 
@@ -179,7 +187,7 @@ The [worked meter example](Interactions.md#extract-a-helper-from-an-amortized-lo
 
 This proves preservation for one source transformation. It says nothing about whether a particular pool can afford the larger grant. It also leaves open whether the original implements the intended business rule. A [parser test](../TestSuite/ArrayCalls.lean) compares the declarations in the proof with the example and its in-place variant. The [executable comparison](../tests/stride_edit.py) checks access order, opening credit and a deliberately faulty second collection.
 
-**Reuse the argument.** The [composition rules](../V/VisitRefinement.lean) cover shared continuations, branches, probes and nested scans. [`Path.Refines.withCall`](../V/IndexCallRefinement.lean) allows a refined helper and continuation together with a cheaper dispatch. The scan comparison can use different pricing methods on the two sides. Each new edit still needs a proof that the states and decisions agree.
+**Reuse the argument.** The [composition rules](../V/VisitRefinement.lean) cover shared continuations, branches and probes. `Path.Refines.traverse` lifts a local comparison through the sequence of scopes. `Scan.Refines.thenPath` composes the result with a changed continuation. The same argument handles counted loops, ordinary repeats and calls. [`Path.Refines.withCall`](../V/IndexCallRefinement.lean) allows a refined helper and continuation together with a cheaper dispatch. The scan comparison can use different pricing methods on the two sides. Each new edit still needs a proof that the states and decisions agree.
 
 ## Follow two sink keys
 

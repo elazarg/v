@@ -119,7 +119,6 @@ inductive PathStmt (Probe Next : Type) where
 
 abbrev DescentStmt := PathStmt IndexExpr String
 abbrev RepeatStmt := PathStmt (Expr × String) Unit
-abbrev CheckedBlock := PathStmt (Expr × String) Empty
 
 inductive OwnArg where
   | lit (n : Nat)
@@ -148,7 +147,7 @@ inductive ArrayStmt where
   | descend (cursor array : String) (body : DescentStmt)
   | ascend (cursor array : String) (body : DescentStmt)
   | prefixes (cursor array : String) (body : List IndexStmt) (fn : String)
-  | atIndex (cursor array : String) (offset : Expr) (hit miss : CheckedBlock)
+  | atIndex (cursor array : String) (offset : Expr) (hit miss : RepeatStmt)
   deriving Repr, Inhabited
 
 structure WordFn where

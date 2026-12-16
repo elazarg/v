@@ -44,33 +44,21 @@ private theorem lower (f : WordCode) (arity : f.params.length = 1) :
         ⟨s.data.set j.val (run #v[s.data[j]]).val j.isLt, loaded⟩
       simp [loaded]
 
-/-- The unvisited suffix is mapped exactly once. The prefix and all
-    yet-to-be-read inputs are independent of the accumulated charge. -/
-private theorem suffix (b : Block 1 1) (op : Word → Word)
-    (one : ∀ (s : State 1 n) i, (b.run i s).val = step op s i)
-    (s : State 1 n) (work left : Nat) (h : left ≤ n / 1) (j : Fin n) :
-    (b.go s work left h).1.data[j] =
-      if n - left ≤ j.val then op s.data[j] else s.data[j] := by
-  induction left generalizing s work with
-  | zero => simp [Block.go, Nat.not_le_of_lt j.isLt]
-  | succ left ih =>
-    rw [Block.go]
-    dsimp only
-    rw [ih, one]
-    simp only [step, index, Nat.div_one]
-    simp only [Nat.div_one] at h
-    grind
-
 theorem map_scan (f : WordCode) (arity : f.params.length = 1) :
     ∃ b : Block 1 1, compiled f = .ok b ∧ b.cost = 5 + f.cost ∧
       ∀ {n} (s : State 1 n), (b.scan s).1.data = s.data.map (applyWord f) := by
   obtain ⟨b, ok, cost, one⟩ := lower f arity
   refine ⟨b, ok, cost, ?_⟩
   intro n s
+  have done := b.invariant (n := n) (fun i t => ∀ j (hj : j < n),
+      t.data[j] = if j < i then applyWord f s.data[j] else s.data[j]) (by
+    intro i t h j hj
+    rw [one]
+    simp only [step, index, Vector.getElem_set, h]
+    grind) s (by simp)
   apply Vector.ext
-  intro i hi
-  have r := suffix b _ one s 2 (n / 1) (Nat.le_refl _) ⟨i, hi⟩
-  simpa [Block.scan] using r
+  intro j hj
+  simpa [hj] using done j hj
 
 /-- Replace the helper under a compiled load/call/store loop. All output
     elements agree and the reference rate still pays for the new scan,

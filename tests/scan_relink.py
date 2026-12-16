@@ -336,6 +336,8 @@ def controls(cli, tmp):
     # even when it occurs under a repeat or an untaken branch.
     (tmp / 'reference.vlib').write_text(lib)
     for extra in ['for k in 0 .. len(data) { if cursor { store data[k] 0; } }',
+                  'if index j = cursor in data { for k in 0 .. len(data) { store data[j] 1; } }',
+                  'if index j = 0 in data {} else { for k in 0 .. len(data) { break; } }',
                   'repeat 1 { for k in 0 .. len(data) { store data[k] 0; } next; }']:
         ref.write_text(client.read_text().replace('return cursor;', extra + ' return cursor;'))
         invoke(cli, 'check', ref)

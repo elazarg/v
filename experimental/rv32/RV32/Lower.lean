@@ -52,7 +52,7 @@ private def edit (c : Context) : IndexStmt → Except String Stmt
   | .swap .. => throw "swap is outside the native subset"
   | .call .. => throw "indexed array calls are outside the native subset"
 
-private def path (c : Context) : CheckedBlock → Except String (List Stmt)
+private def path (c : Context) : RepeatStmt → Except String (List Stmt)
   | .done => return []
   | .step op next => return (← edit c op) :: (← path c next)
   | .branch p y n next => return .branch (← term c p) (← path c y) (← path c n) :: (← path c next)

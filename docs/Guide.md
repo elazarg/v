@@ -494,7 +494,7 @@ Declare array functions in a library or inside the pool before its operations. A
 | Array function statement | Effect and step charge |
 | --- | --- |
 | `let x = expr;` or `state s { x = expr; }` | Initialize private words in declaration order at the start of the function. Each costs the expression plus one assignment per pass. Use `s.x` to read or update a field. |
-| `if index i = offset in buf { ... } else { ... }` | Check a word against initialized length. Both arms can nest tests. Omit an empty `else`. Pay for the expression, one test and the selected arm. [Single-position access](Resources.md#checking-one-position) |
+| `if index i = offset in buf { ... } else { ... }` | Check a word against initialized length. Both arms can nest tests, counted loops and ordinary repeats. Omit an empty `else`. Pay for the expression, one test and the selected arm. [Single-position access](Resources.md#checking-one-position) |
 | `partition x in buf while x < key into pos;` | Binary search over a true prefix. Pay 2 plus the probe count times one plus the predicate cost. |
 | `try call f(buf, expr) into w else return;` | Propagate refusal for one exit step, or bind the result and continue at the new length. Omit `into` for a void child. |
 | `emit dst expr;` | Append in a function with read-only inputs. A scan can guard the emit with `if x == 0 { ... }`. [Planning and charges](Resources.md#variable-length-output) |
@@ -635,7 +635,8 @@ arraystmt   ::= "try" "reserve" name "else" "return" ";"
               | "push" name wordexpr ";" | "return" wordexpr? ";"
 visitlimit  ::= natural | "len" "(" name ")" | "bits" "(" "len" "(" name ")" ")"
 wordprobe   ::= "index" name "=" wordexpr "in" name
-editblock   ::= "{" (slotstmt | "if" (wordexpr | wordprobe) editblock ("else" editblock)?)* "}"
+editblock   ::= "{" (slotstmt | counted | "repeat" visitlimit visitblock
+                  | "if" (wordexpr | wordprobe) editblock ("else" editblock)?)* "}"
 visitproof  ::= "prove" "{" "amortize" wordref "by" natural ";" "}"
 counted     ::= "for" name "in" "0" ".." "len" "(" name ")" ("/" natural)? visitblock
 visitblock  ::= "{" (slotstmt | counted | "repeat" visitlimit visitblock
@@ -929,7 +930,7 @@ For each owning function, [the compiler proves](Modularity.md#what-the-compiler-
 - [V/Local.lean](../V/Local.lean) accounts for private words and [V/Continuation.lean](../V/Continuation.lean) prices work after a growing child.
 - [V/Partition.lean](../V/Partition.lean) proves the binary search invariant and probe bound.
 - [V/IndexProof.lean](../V/IndexProof.lean) checks addresses. [V/IndexLoop.lean](../V/IndexLoop.lean) proves indexed loop costs and [V/ReverseProof.lean](../V/ReverseProof.lean) proves the result of reversal.
-- [V/Traversal.lean](../V/Traversal.lean) bounds work for explicit visit limits and proves completion under a halving measure. [V/Descent.lean](../V/Descent.lean) bounds path length. [V/IndexPath.lean](../V/IndexPath.lean) checks branch costs and [V/IndexChecker.lean](../V/IndexChecker.lean) scopes successor indices.
+- [V/Scan.lean](../V/Scan.lean) bounds work for explicit visit limits and proves agreement with a list of positions. [V/Traversal.lean](../V/Traversal.lean) proves completion under a halving measure. [V/Descent.lean](../V/Descent.lean) bounds path length. [V/IndexPath.lean](../V/IndexPath.lean) checks branch costs and [V/IndexChecker.lean](../V/IndexChecker.lean) scopes successor indices.
 - [V/Reservation.lean](../V/Reservation.lean) proves concrete length quotes. [V/VisitSum.lean](../V/VisitSum.lean) proves closed forms for affine and logarithmic costs.
 - [V/Batch.lean](../V/Batch.lean) checks repeated helper calls with one capacity reservation for the entire input. [V/BatchFinish.lean](../V/BatchFinish.lean) composes the final pass and [V/SelectionBound.lean](../V/SelectionBound.lean) bounds capped selection work.
 - [V/Visit.lean](../V/Visit.lean) proves that a prepared visit agrees with a standalone helper call.

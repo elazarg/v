@@ -9,30 +9,22 @@ def mirrorSwap : Block k 2 :=
   .swap ⟨1, fun i => ⟨i.val, by omega⟩⟩
     ⟨5, fun {n} i => ⟨n - 1 - i.val, by omega⟩⟩
 
-/-- The remaining iterations reverse the middle interval, leaving
-    both previously processed ends alone. -/
-private theorem mirror_go (s : State k n) (work left : Nat) (h : left ≤ n / 2)
-    (j : Nat) (hj : j < n) :
-    (mirrorSwap.go s work left h).1.data[j] =
-      if n / 2 - left ≤ j ∧ n / 2 - left ≤ n - 1 - j then
-        s.data[n - 1 - j]'(by omega)
-      else s.data[j] := by
-  induction left generalizing s work with
-  | zero =>
-    rw [Block.go]
-    split
-    · have he : j = n - 1 - j := by omega
-      congr 1
-    · rfl
-  | succ left ih =>
-    rw [Block.go, ih]
-    simp only [mirrorSwap, Action.swap, Timed.full, Vector.getElem_swap]
-    repeat' first | rfl | split | (congr 1; omega) | omega
-
+/-- After i swaps, both ends have their final values. The unvisited
+    middle retains its input, including the center of an odd buffer. -/
 theorem mirror_scan (s : State k n) : (mirrorSwap.scan s).1.data = s.data.reverse := by
-  ext j hj
-  rw [Block.scan, mirror_go, Vector.getElem_reverse]
-  simp
+  let P := fun i (t : State k n) => ∀ j (hj : j < n),
+    t.data[j] = if j < i ∨ n - 1 - j < i then s.data[n - 1 - j]'(by omega) else s.data[j]
+  have advance (i : Fin (n / 2)) (t : State k n) (h : P i.val t) : P (i.val + 1) (mirrorSwap.run i t).val := by
+    intro j hj
+    unfold P at h
+    simp only [mirrorSwap, Action.swap, Timed.full, Vector.getElem_swap, h]
+    repeat' first | rfl | split | (congr 1; omega) | omega
+  have done := mirrorSwap.invariant P advance s (by simp [P])
+  apply Vector.ext
+  intro j hj
+  unfold P at done
+  rw [done j hj, Vector.getElem_reverse]
+  split <;> first | rfl | (congr 1; omega)
 
 /-- The source AST of the indexed example. -/
 def reverseCapture : ArrayFn where

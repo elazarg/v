@@ -1,5 +1,5 @@
 import V.PoolSyntax
-import V.Traversal
+import V.Scan
 
 namespace V.Core
 
@@ -39,6 +39,36 @@ def visits (body : Model α (α × Bool)) (x : α) : Nat → α × Nat
 def loop (n : Nat) (body : Model α (α × Bool)) : Model α α := fun x =>
   let (y, a) := visits body x n
   (y, 2 + a)
+
+/-- Agreement for a cursor-independent visit suffices to compare a
+    concrete scan with the recursive model. The model adds ticks on
+    return and has no accumulator, stopping flag or loop counter state. -/
+theorem visits_scan {σ : Type u} (body : Model α (α × Bool)) (stop : σ → Bool) (step : σ → Fin n → σ)
+    (view : σ → α) (work : σ → Nat)
+    (agree : ∀ s, stop s = false → ∀ i, let out := body (view s)
+      let t := step s i
+      view t = out.1.1 ∧ stop t = !out.1.2 ∧ work t = work s + out.2)
+    (s : σ) (start : stop s = false) :
+    let opt := Scan.run false stop step s n
+    let ref := visits body (view s) n
+    (view opt, work opt) = (ref.1, work s + ref.2) := by
+  rw [Scan.run_fold]
+  suffices ∀ xs : List (Fin n), let opt := xs.foldl (fun t i => if stop t then t else step t i) s
+      let ref := visits body (view s) xs.length
+      (view opt, work opt) = (ref.1, work s + ref.2) by
+    simpa only [Scan.length_schedule, Nat.min_self] using this (Scan.schedule false n n)
+  intro xs
+  induction xs generalizing s with
+  | nil => simp [visits]
+  | cons i xs ih =>
+    obtain ⟨value, more, ticks⟩ := agree s start i
+    simp only [List.foldl_cons, start, Bool.false_eq_true, ↓reduceIte, List.length_cons, visits]
+    cases h : (body (view s)).1.2
+    · simp only [h, Bool.not_false] at more
+      rw [Scan.frozen more step xs]
+      simp [value, ticks]
+    · simp only [h, Bool.not_true] at more
+      simpa only [value, ticks, Nat.add_assoc, ↓reduceIte] using ih _ more
 
 end Model
 
@@ -107,43 +137,27 @@ def branch (test : Code α Bool) (yes no : Code α β) : Code α β where
     simp only [Program.eval, Model.branch, ← test.agrees, ← yes.agrees, ← no.agrees, Timed.bind]
     split <;> rfl
 
-open Borrow.Traversal
-
-private def step (body : Code α (α × Bool)) : Step (α × Bool)
-  | (_, false) => none
-  | (x, true) =>
-    let r := body.run x
-    some (r.val, r.spent)
-
-private theorem step_paid (body : Code α (α × Bool)) (x y : α × Bool) (c : Nat)
-    (h : step body x = some (y, c)) : c ≤ body.cost := by
-  rcases x with ⟨x, _ | _⟩
-  · contradiction
-  · cases h
-    exact (body.run x).paid
-
-private theorem loop_agrees (body : Code α (α × Bool)) (x : α) (spent n : Nat) :
-    let r := Borrow.Traversal.run (step body) (x, true) spent n
-    let s := Model.visits body.program.eval x n
-    (r.1.1, r.2) = (s.1, spent + s.2) := by
-  induction n generalizing x spent with
-  | zero => simp [Borrow.Traversal.run, Model.visits]
-  | succ n ih =>
-    rw [Borrow.Traversal.run, Model.visits, ← body.agrees]
-    cases eq : body.run x with
-    | mk val ticks h =>
-      rcases val with ⟨y, _ | _⟩
-      · simp [step, eq, stopped (step := step body) (s := (y, false)) rfl]
-      · simpa [step, eq, Nat.add_assoc] using ih y (spent + ticks)
+private def visit (body : Code α (α × Bool)) (p : (α × Bool) × Nat) (_ : Fin n) :
+    (α × Bool) × Nat :=
+  let out := body.run p.1.1
+  (out.val, p.2 + out.spent)
 
 def loop (n : Nat) (body : Code α (α × Bool)) : Code α α where
   cost := 2 + body.cost * n
   varies := true
   run x :=
-    let r := Borrow.Traversal.run (step body) (x, true) 2 n
-    ⟨r.1.1, r.2, Borrow.Traversal.paid (step_paid body) ..⟩
+    let start := ((x, true), 2)
+    let out := Scan.run false (fun p => !p.1.2) (visit (n := n) body) start n
+    ⟨out.1.1, out.2, by
+      have h := Scan.work_le false (fun p => !p.1.2) (visit (n := n) body) Prod.snd body.cost
+        (fun p _ _ => Nat.add_le_add_left (body.run p.1.1).paid _) start n
+      rw [Nat.min_self, Nat.mul_comm] at h
+      exact h⟩
   program := .loop n body.program
-  agrees x := loop_agrees body x 2 n
+  agrees x := Model.visits_scan body.program.eval (fun p => !p.1.2) (visit (n := n) body)
+    (fun p => p.1.1) Prod.snd (by
+      intro p _ i
+      simp only [← body.agrees, visit, and_self]) ((x, true), 2) rfl
 
 end Code
 end V.Core

@@ -246,10 +246,13 @@ private def straight : RepeatStmt → Option (List IndexStmt)
   | .step op rest => (straight rest).map (op :: ·)
   | _ => none
 
+private def visitParser : PathParser (Expr × String) Unit :=
+  ⟨parseWordProbe, fun ts => .ok ((), ts)⟩
+
 private def parseIndexLoop (cursor : String) (tokens : List Token) :
     Except String (ArrayStmt × List Token) := do
   let (array, divisor, rest) ← parseRange tokens
-  let (body, rest) ← parsePathBlock ⟨parseWordProbe, fun ts => .ok ((), ts)⟩ rest
+  let (body, rest) ← parsePathBlock visitParser rest
   if let some ops := straight body then return (.indexed cursor array divisor ops, rest)
   return (.bounded (.counted cursor array divisor) body, rest)
 
@@ -282,9 +285,7 @@ mutual
     | ⟨.word "if", _⟩ :: ⟨.word "index", _⟩ :: ⟨.word cursor, _⟩ :: rest =>
       let rest ← expect (.symbol '=') rest
       let ((offset, array), rest) ← parseWordProbe rest
-      let standalone : PathParser (Expr × String) Empty :=
-        ⟨parseWordProbe, fun _ => throw "'next' requires an enclosing traversal"⟩
-      let (hit, miss, rest) ← parsePathArms standalone rest
+      let (hit, miss, rest) ← parsePathArms visitParser rest
       return (.atIndex cursor array offset hit miss, rest)
     | ⟨.word "if", _⟩ :: ⟨.word "len", _⟩ :: ⟨.symbol '(', _⟩ :: rest =>
       let (array, rest) ← parseName rest "an array parameter name"
@@ -327,7 +328,7 @@ mutual
       return (.reserve array, ← expect (.symbol ';') rest)
     | ⟨.word "repeat", _⟩ :: rest => do
       let (limit, rest) ← parseRepeatBound rest
-      let (body, rest) ← parsePathBlock ⟨parseWordProbe, fun ts => .ok ((), ts)⟩ rest
+      let (body, rest) ← parsePathBlock visitParser rest
       return (.bounded limit body, rest)
     | ⟨.word "ascend", _⟩ :: rest => parseWalk true rest
     | ⟨.word "descend", _⟩ :: rest => parseWalk false rest

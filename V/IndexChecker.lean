@@ -55,37 +55,6 @@ private abbrev Addresses := List (String × Indexed.Domain)
 
 open PathControl (Lowering domains compileVisit compilePath)
 
-/-- The compiler for a path is independent of the traversal driver.
-    A driver supplies the available addresses, probes and resume evidence. -/
-private structure PathRules (r : Indexed.Rule) (k : Nat) (P N α : Type) [Indexed.Price α] where
-  cursor : Option String
-  allowBreak : Bool := true
-  instruction : (names : Addresses) → IndexStmt →
-    Except String (Indexed.Path r k (domains names) α → Indexed.Path r k (domains names) α)
-  probe : P → Except String ((d : Indexed.Domain) × Indexed.Probe r k d)
-  advance : (names : Addresses) → N → Except String (Indexed.Path r k (domains names) α)
-  nest : {m : List Indexed.Domain} → RepeatBound → Indexed.Path r k m α → Indexed.Path r k m α →
-      Except String (Indexed.Path r k m α) :=
-    fun _ _ _ => throw "nested repeat requires a bounded visit"
-
-private def PathRules.lower {α : Type} [Indexed.Price α] (f : ArrayFn)
-    (rules : PathRules r f.params.length P N α) :
-    Lowering P N (fun m => Indexed.Path r f.params.length m α) where
-  cursor := rules.cursor
-  allowBreak := rules.allowBreak
-  stop := .stop
-  advance := rules.advance
-  step names stmt := do
-    let prepend ← rules.instruction names stmt
-    return fun rest => .ok (prepend rest)
-  branch test := do
-    return .branch (← timedFormula (param f) test)
-  probe index := do
-    let ⟨d, candidate⟩ ← rules.probe index
-    return ⟨d, .probe candidate⟩
-  weaken := Indexed.Path.weaken
-  nest := rules.nest
-
 private def binding (names : Addresses) (name kind : String) : Except String (Fin (domains names).length) :=
   let index := names.findIdx (·.1 == name)
   if h : index < (domains names).length then .ok ⟨index, h⟩
@@ -97,19 +66,25 @@ private def compileProbe (cursor array : String) (expr : IndexExpr) :
   | .up => Indexed.compileParent cursor expr
 
 private def treeRules (dir : Indexed.Direction) (f : ArrayFn) (cursor : String) :
-    PathRules (Indexed.tree dir) f.params.length IndexExpr String Nat where
+    Lowering IndexExpr String (fun m => Indexed.Path (Indexed.tree dir) f.params.length m) where
+  stop := .stop
+  weaken := Indexed.Path.weaken
+  branch test := do return .branch (← timedFormula (param f) test)
   cursor := some cursor
-  instruction names stmt := do
+  step names stmt := do
     let resolve : IndexExpr → Except String (Indexed.Location (Indexed.Scope (Indexed.tree dir) (domains names))) := fun expr => do
       let .var name := expr
         | throw "a path address must be the cursor or a name bound by 'if index'"
       if name == cursor then return ⟨1, fun ctx => ctx.base⟩
       let index ← binding names name "a successor"
       return ⟨1, fun ctx => (ctx.bindings index).val⟩
-    return .step (← instruction f resolve stmt).action
+    let op ← instruction f resolve stmt
+    return fun rest => .ok (.step op.action rest)
   probe expr := do
     let p ← compileProbe cursor f.array expr dir
-    return ⟨.destination, p.cost, fun i _ => .full (p.probe i) p.cost⟩
+    let test : Indexed.Probe (Indexed.tree dir) f.params.length .destination :=
+      ⟨p.cost, fun i _ => .full (p.probe i) p.cost⟩
+    return ⟨.destination, .probe test⟩
   advance names name := do
     let index ← binding names name "a successor"
     return .advance fun ctx => ctx.bindings index
@@ -117,7 +92,7 @@ private def treeRules (dir : Indexed.Direction) (f : ArrayFn) (cursor : String) 
 def compileWalk (dir : Indexed.Direction) (f : ArrayFn) (cursor : String) (body : DescentStmt) :
     Except String (Indexed.Walk dir f.params.length) := do
   checkCursor f cursor
-  return (← compileVisit (checkCursor f) ((treeRules dir f cursor).lower f) body).close
+  return (← compileVisit (checkCursor f) (treeRules dir f cursor) body).close
 
 private def domain (f : ArrayFn) (array : String) : Except String Indexed.Domain := do
   if array == f.array then return .destination
@@ -197,26 +172,6 @@ private def wordProbe (f : ArrayFn) (d : Indexed.Domain) (expr : Expr) :
   let offset ← timedFormula (param f) expr
   return ⟨expr.cost, fun {n} inputs vars =>
     (offset vars).map (Indexed.probeWord (d.length n inputs))⟩
-
-private def wordRules (fs : Table) (f : ArrayFn) (resume : N → Unit) (loop : Bool) :
-    PathRules Indexed.bounded f.params.length (Expr × String) N Cost where
-  allowBreak := loop
-  cursor := none
-  instruction names stmt := do
-    if let .call name array args dest := stmt then
-      return .call (← compileFixedCall fs f name array args dest)
-    return .step (← checkedAction f names stmt).action
-  probe pair := do
-    let d ← domain f pair.2
-    return ⟨d, ← wordProbe f d pair.1⟩
-  advance _ target := return .advance fun _ => resume target
-
-def compileGuard (fs : Table) (f : ArrayFn) (cursor : String) (offset : Expr) (hit miss : CheckedBlock)
-    (array : String) :
-    Except String (Indexed.Scan f.params.length) := do
-  let body := PathStmt.probe cursor (offset, array) hit miss .done
-  let rules := (wordRules fs f Empty.elim false).lower f
-  return .once (← compilePath (checkCursor f) rules [] (.ok Indexed.Guard.finish) body)
 
 private def visitLimit (f : ArrayFn) : RepeatBound → Except String Indexed.Limit
   | .counted .. => throw "a counted range binds its own cursor"
@@ -305,22 +260,45 @@ private def compileAmortized (fs : Table) (f : ArrayFn) (limit : RepeatBound) (n
     throw s!"amortize '{name}' cannot exclude word wraparound, guard with '{guard}' before advancing"
   throw "amortize requires a positive stride that fits a word"
 
+/-- Guards, repeats and counted ranges share a single lowering. The
+    entry point chooses how fallthrough and loop exits are scoped. -/
+private def wordRules (fs : Table) (f : ArrayFn) :
+    Lowering (Expr × String) Unit (fun m => Indexed.Path Indexed.bounded f.params.length m Cost) where
+  stop := .stop
+  advance _ _ := return .advance fun _ => ()
+  weaken := Indexed.Path.weaken
+  step names stmt := do
+    if let .call name array args dest := stmt then
+      let c ← compileFixedCall fs f name array args dest
+      return fun rest => .ok (.call c rest)
+    let op ← checkedAction f names stmt
+    return fun rest => .ok (.step op.action rest)
+  branch test := do return .branch (← timedFormula (param f) test)
+  probe pair := do
+    let d ← domain f pair.2
+    return ⟨d, .probe (← wordProbe f d pair.1)⟩
+  nest bound inner rest := do return .nested (← visitLimit f bound) inner rest
+  counted array divisor := do
+    if pos : 0 < divisor then
+      let d ← domain f array
+      return ⟨.groups d divisor, .advance (fun _ => ()), fun inner => inner.counted pos⟩
+    throw "index loop divisor must be positive"
+
+private def compileBlock (fs : Table) (f : ArrayFn) (body : RepeatStmt) :
+    Except String (Indexed.Scan f.params.length) := do
+  discard <| PathControl.fallsThrough false body
+  return .once (← compilePath (checkCursor f) (wordRules fs f) [] (.ok Indexed.Guard.finish) body)
+
+def compileGuard (fs : Table) (f : ArrayFn) (cursor : String) (offset : Expr)
+    (hit miss : RepeatStmt) (array : String) : Except String (Indexed.Scan f.params.length) :=
+  compileBlock fs f (.probe cursor (offset, array) hit miss .done)
+
 def compileRepeat (fs : Table) (f : ArrayFn) (limit : RepeatBound) (body : RepeatStmt) :
     Except String (Indexed.Scan f.params.length) := do
   if let .amortized bound name stride := limit then
     return ← compileAmortized fs f bound name stride body
-  let rules := { wordRules fs f (id (α := Unit)) true with
-    nest := fun bound inner rest => do return .nested (← visitLimit f bound) inner rest }
-  let lower := { rules.lower f with
-    counted := fun array divisor => do
-      if pos : 0 < divisor then
-        let d ← domain f array
-        return ⟨.groups d divisor, .advance (fun _ => ()), fun inner => inner.counted pos⟩
-      throw "index loop divisor must be positive" }
   if let .counted .. := limit then
-    let loop := PathStmt.nested limit body .done
-    discard <| PathControl.fallsThrough loop
-    return .once (← compilePath (checkCursor f) lower [] (.ok Indexed.Guard.finish) loop)
-  return .uniform (← visitLimit f limit) (← compileVisit (checkCursor f) lower body)
+    return ← compileBlock fs f (.nested limit body .done)
+  return .uniform (← visitLimit f limit) (← compileVisit (checkCursor f) (wordRules fs f) body)
 
 end V.Borrow

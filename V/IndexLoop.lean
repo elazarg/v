@@ -62,46 +62,41 @@ namespace Block
 
 variable {k d n : Nat}
 
-/-- Count down the unvisited suffix while exposing an increasing cursor.
-    Each iteration pays for the successful test and the advance. -/
-def go (body : Block k d) (s : State k n) (work : Nat) :
-    (left : Nat) → left ≤ n / d → State k n × Nat
-  | 0, _ => (s, work + 1)
-  | left + 1, h =>
-    let i : Fin (n / d) := ⟨n / d - (left + 1), by omega⟩
-    let out := body.run i s
-    go body out.val (work + (out.spent + 2)) left (by omega)
+/-- A complete group pays for its successful test and advance. -/
+def visit (body : Block k d) (p : State k n × Nat) (i : Fin (n / d)) : State k n × Nat :=
+  let out := body.run i p.1
+  (out.val, p.2 + (out.spent + 2))
 
-private theorem go_work (body : Block k d) (s : State k n) (work left : Nat) (h : left ≤ n / d) :
-    (go body s work left h).2 ≤ work + 1 + left * (body.cost + 2) := by
-  induction left generalizing s work with
-  | zero => simp [go]
-  | succ left ih =>
-    rw [go, Nat.succ_mul]
-    apply Nat.le_trans (ih ..)
-    have paid := (body.run ⟨n / d - (left + 1), by omega⟩ s).paid
-    omega
+/-- Prepay initialization and the terminal test, including on empty inputs. -/
+def scan (body : Block k d) (s : State k n) : State k n × Nat :=
+  V.Scan.run false (fun _ => false) body.visit (s, 3) (n / d)
 
-/-- One length/quotient setup and one initialization tick. The last
-    unsuccessful test is charged even on the empty input. -/
-def scan (body : Block k d) (s : State k n) := go body s 2 (n / d) (Nat.le_refl _)
+theorem scan_fold (body : Block k d) (s : State k n) :
+    body.scan s = (List.finRange (n / d)).foldl body.visit (s, 3) :=
+  V.Scan.foldl _ _
+
+/-- A value invariant can ignore the running charge, even for helpers
+    whose cost depends on the words encountered during the scan. -/
+theorem invariant (body : Block k d) (P : Nat → State k n → Prop)
+    (advance : ∀ i t, P i.val t → P (i.val + 1) (body.run i t).val)
+    (s : State k n) (start : P 0 s) : P (n / d) (body.scan s).1 :=
+  V.Scan.invariant body.visit (fun i p => P i p.1)
+    (fun i p h => advance i p.1 h) (s, 3) start
 
 theorem scan_work (body : Block k d) (s : State k n) :
-    (body.scan s).2 ≤ 3 + n / d * (body.cost + 2) :=
-  go_work ..
+    (body.scan s).2 ≤ 3 + n / d * (body.cost + 2) := by
+  simpa only [scan, Nat.min_self] using V.Scan.work_le false (fun _ => false)
+    body.visit Prod.snd (body.cost + 2)
+    (fun p _ i => Nat.add_le_add_left (Nat.add_le_add_right (body.run i p.1).paid 2) p.2)
+    (s, 3) (n / d)
 
-/-- Round the per-word coefficient up once so that the public price
-    composes with the existing polynomial cost language. -/
+/-- The constant case of coefficient-wise grouped pricing. -/
 def rate (body : Block k d) := (body.cost + 2 + d - 1) / d
 
 theorem scan_paid (body : Block k d) (pos : 0 < d) (s : State k n) :
-    (body.scan s).2 ≤ 3 + n * body.rate := by
-  apply Nat.le_trans (scan_work body s)
-  have large : body.cost + 2 ≤ d * body.rate := Cost.round_up _ pos
-  have bound := Nat.mul_le_mul_left (n / d) large
-  rw [← Nat.mul_assoc] at bound
-  exact Nat.add_le_add_left (Nat.le_trans bound
-    (Nat.mul_le_mul_right body.rate (Nat.div_mul_le_self n d))) 3
+    (body.scan s).2 ≤ 3 + n * body.rate :=
+  Nat.le_trans (scan_work body s)
+    (Nat.add_le_add_left (Cost.group_paid (.lit (body.cost + 2)) pos n) _)
 
 end Block
 

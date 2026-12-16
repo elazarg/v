@@ -1,26 +1,7 @@
+import V.CountedPath
 import V.ArrayRefinement
 
 namespace V.Borrow
-
-/-- Run related traversals for the same number of available visits.
-    Both may stop early. The charge of the last transition is included. -/
-theorem Traversal.refines {σ τ : Type} {opt : Traversal.Step σ} {src : Traversal.Step τ}
-    (rel : σ → τ → Prop)
-    (step : ∀ x y, rel x y →
-      (opt x = none ∧ src y = none) ∨
-      ∃ x' y' i j, opt x = some (x', i) ∧ src y = some (y', j) ∧ rel x' y' ∧ i ≤ j)
-    {x y} (start : rel x y) {a b : Nat} (work : a ≤ b) (limit : Nat) :
-    rel (run opt x a limit).1 (run src y b limit).1 ∧
-      (run opt x a limit).2 ≤ (run src y b limit).2 := by
-  induction limit generalizing x y a b with
-  | zero => exact ⟨start, work⟩
-  | succ _ ih =>
-    rw [run, run]
-    rcases step x y start with ⟨done, stopped⟩ | ⟨_, _, _, _, left, right, next, paid⟩
-    · rw [done, stopped]
-      exact ⟨start, work⟩
-    · rw [left, right]
-      exact ih next (Nat.add_le_add work paid)
 
 namespace Indexed
 
@@ -98,61 +79,60 @@ theorem probe {u : Path r k (d :: m) α} {v : Path r k (d :: m) β}
     obtain ⟨state, next, work, peak⟩ := hit.run (ctx.extend j) s
     exact ⟨state, next, Nat.add_le_add_left work ((test.check ctx.base s.vars).spent + 1), peak⟩
 
-private def aligned {i j : Nat} (x : Bool × State k n × Fin (i + 1))
-    (y : Bool × State k n × Fin (j + 1)) : Prop :=
-  x.1 = y.1 ∧ x.2.1 = y.2.1 ∧ x.2.2.val ≤ y.2.2.val
+/-- Pointwise refinement lifts to a whole scan, including every
+    committed edit before a break. The price types can differ. -/
+theorem traverse {opt : Path bounded k m α} {src : Path bounded k m β}
+    (h : opt.Refines src) {len : Nat} (scope : Fin len → Scope bounded m n)
+    (setup test : Nat) (s : State k n) :
+    (opt.traverse scope setup test s).Refines (src.traverse scope setup test s) := by
+  let rel := fun (x : Bool × Pass k n opt.depth) (y : Bool × Pass k n src.depth) =>
+    x.1 = y.1 ∧ x.2.Refines y.2
+  have step : ∀ x y, rel x y → x.1 = false → ∀ i,
+      rel (opt.visit scope test x i) (src.visit scope test y i) := by
+    rintro ⟨_, u, a, i⟩ ⟨_, v, b, j⟩ ⟨_, same, work, peak⟩ _ t
+    change u = v at same
+    subst v
+    obtain ⟨state, next, paid, depth⟩ := h.run (scope t) u
+    exact ⟨congrArg Option.isNone next, state, Nat.add_le_add work (Nat.add_le_add_left paid test),
+      max_mono peak depth⟩
+  exact (V.Scan.simulation false (stop := Prod.fst) (halt := Prod.fst)
+    (step := opt.visit scope test) (visit := src.visit scope test) rel (fun _ _ r => r.1) step
+    (s := (false, ⟨s, setup, 0⟩)) (t := (false, ⟨s, setup, 0⟩))
+    ⟨rfl, rfl, Nat.le_refl _, Nat.le_refl _⟩ len).2
 
-private theorem scanSteps {i j : Nat} {a : Traversal.Step (Bool × State k n × Fin (i + 1))}
-    {b : Traversal.Step (Bool × State k n × Fin (j + 1))}
-    (s : State k n) (limit : Nat)
-    (step : ∀ x y, aligned x y →
-      (a x = none ∧ b y = none) ∨
-      ∃ x' y' i j, a x = some (x', i) ∧ b y = some (y', j) ∧ aligned x' y' ∧ i ≤ j) :
-    let x := Traversal.run a (true, s, 0) 2 limit
-    let y := Traversal.run b (true, s, 0) 2 limit
-    (Pass.mk x.1.2.1 x.2 x.1.2.2).Refines (Pass.mk y.1.2.1 y.2 y.1.2.2) := by
-  have start : aligned (i := i) (j := j) (true, s, 0) (true, s, 0) :=
-    ⟨rfl, rfl, Nat.le_refl _⟩
-  obtain ⟨⟨_, same, peak⟩, work⟩ := Traversal.refines aligned step start (Nat.le_refl 2) limit
-  exact ⟨same, work, peak⟩
-
-/-- Compare the whole scan, even when its two proofs of payment use
-    different price types (for instance, amortized and uniform). -/
 theorem scan {opt : Path bounded k m α} {src : Path bounded k m β}
     (h : opt.Refines src) (ctx : Scope bounded m n) (limit : Limit) (s : State k n) :
-    (opt.scan ctx limit s).Refines (src.scan ctx limit s) := by
-  unfold Path.scan
-  refine scanSteps s (limit.count n ctx.base) ?_
-  rintro ⟨run, u, i⟩ ⟨run', v, j⟩ ⟨rfl, rfl, peaks⟩
-  cases run with
-  | false => exact .inl ⟨rfl, rfl⟩
-  | true =>
-    obtain ⟨state, next, work, peak⟩ := h.run ctx u
-    refine .inr ⟨_, _, _, _, rfl, rfl, ⟨congrArg Option.isSome next, state, ?_⟩, work⟩
-    exact max_mono peaks peak
-
-/-- An inner break ends just the inner scan. The next decision belongs
-    to the enclosing continuation, entered with the same updated data. -/
-theorem nested {a b x y : Path bounded k m Cost}
-    (body : a.Refines b) (rest : x.Refines y) (limit : Limit) :
-    (Path.nested limit a x).Refines (Path.nested limit b y) := by
-  refine ⟨max_mono body.depth rest.depth, fun ctx s => ?_⟩
-  have pass := body.scan ctx limit s
-  dsimp only [Path.nested, Path.charge]
-  rw [pass.state]
-  obtain ⟨state, next, work, peak⟩ := rest.run ctx (b.scan ctx limit s).state
-  exact ⟨state, next, Nat.add_le_add pass.work work, max_mono pass.peak peak⟩
+    (opt.scan ctx limit s).Refines (src.scan ctx limit s) :=
+  h.traverse (fun _ : Fin (limit.count n ctx.base) => ctx) 2 0 s
 
 end Path.Refines
 
-structure Scan.Refines (opt src : Scan k) : Prop where
+structure Scan.Refines (opt src : Scan k m) : Prop where
   depth : opt.depth ≤ src.depth
-  run : ∀ {n : Nat} (ctx : Scope bounded [] n) (s : State k n),
+  run : ∀ {n : Nat} (ctx : Scope bounded m n) (s : State k n),
     (opt.run ctx s).Refines (src.run ctx s)
+
+/-- A scan can change together with its continuation. Each side supplies
+    its own proof that the combined price covers the work. -/
+theorem Scan.Refines.thenPath {a b : Scan k m} {p : Path bounded k m α} {q : Path bounded k m β}
+    (h : a.Refines b) (rest : p.Refines q) {left : α} {right : β}
+    (optPaid : ∀ n, a.cost.eval n + Price.eval p.cost n ≤ Price.eval left n)
+    (srcPaid : ∀ n, b.cost.eval n + Price.eval q.cost n ≤ Price.eval right n) :
+    (a.thenPath p left optPaid).Refines (b.thenPath q right srcPaid) := by
+  refine ⟨max_mono h.depth rest.depth, fun ctx s => ?_⟩
+  have pass := h.run ctx s
+  dsimp only [Scan.thenPath]
+  rw [pass.state]
+  obtain ⟨state, next, work, peak⟩ := rest.run ctx (b.run ctx s).state
+  exact ⟨state, next, Nat.add_le_add pass.work work, max_mono pass.peak peak⟩
+
+theorem Scan.Refines.before {a b : Scan k m} {p q : Path bounded k m Cost}
+    (h : a.Refines b) (rest : p.Refines q) : (a.before p).Refines (b.before q) :=
+  h.thenPath rest (fun _ => Nat.le_refl _) (fun _ => Nat.le_refl _)
 
 namespace Path.Refines
 
-variable {opt src : Path bounded k [] Cost}
+variable {opt src : Path bounded k m Cost}
 
 theorem once (h : opt.Refines src) : (Scan.once opt).Refines (Scan.once src) := by
   refine ⟨h.depth, fun ctx s => ?_⟩
@@ -163,6 +143,20 @@ theorem uniform (h : opt.Refines src) (limit : Limit) :
     (Scan.uniform limit opt).Refines (Scan.uniform limit src) :=
   ⟨h.depth, fun ctx s => h.scan ctx limit s⟩
 
+theorem nested {a b : Path bounded k m Cost} (body : a.Refines b) (rest : opt.Refines src)
+    (limit : Limit) : (Path.nested limit a opt).Refines (Path.nested limit b src) :=
+  (body.uniform limit).before rest
+
+theorem counted {width : Nat} {a b : Path bounded k (.groups d width :: m) Cost}
+    (body : a.Refines b) (rest : opt.Refines src) (pos : 0 < width) :
+    (a.counted pos opt).Refines (b.counted pos src) := by
+  have loop : (a.countedScan pos).Refines (b.countedScan pos) :=
+    ⟨body.depth, fun {n} ctx s => body.traverse
+      (fun i : Fin ((Domain.groups d width).length n ctx.base) =>
+        ctx.extend (d := .groups d width) i) 3 1 s⟩
+  exact loop.before rest
+
+variable {src : Path bounded k [] Cost}
 variable {cursor : Fin k} {stride : Nat} {a b : Progress cursor stride []}
 
 /-- Changing the payment argument from a per-visit allowance to a

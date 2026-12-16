@@ -1,8 +1,53 @@
 import V.IndexChecker
 
-namespace V.Borrow.Indexed.Counted
+namespace V.Borrow.Indexed
 
-variable {k d n : Nat}
+variable {k d n : Nat} {m : List Domain}
+
+/-- A local model of one repeat visit determines the state and actual
+    work of the entire repeat, independent of its payment argument. -/
+theorem Path.scan_model {α : Type} [Price α] (body : Path bounded k m α)
+    (ctx : Scope bounded m n) (limit : Limit) (model : Core.Model (State k n) (State k n × Bool))
+    (agree : ∀ x, let out := (body.run ctx x).val
+      model x = ((out.state, out.next.isSome), out.work)) (s : State k n) :
+    let pass := body.scan ctx limit s
+    (pass.state, pass.work) = Core.Model.loop (limit.count n ctx.base) model s := by
+  exact Core.Model.visits_scan model Prod.fst
+    (body.visit (fun _ : Fin (limit.count n ctx.base) => ctx) 0)
+    (fun x => x.2.state) (fun x => x.2.work) (by
+      intro p _ i
+      simp [visit, agree]) (false, ⟨s, 2, 0⟩) rfl
+
+/-- Embed a straight-line block as a scoped body with implicit advance.
+    Only the newly bound cursor is read, regardless of the outer scope. -/
+def Block.scopedBody (b : Block k d) (m : List Domain) :
+    Path bounded k (.groups .destination d :: m) Cost :=
+  .step ⟨b.cost, fun ctx => b.run (ctx.bindings 0)⟩ (.advance fun _ => ())
+
+/-- The optimized scan, which carries neither a break flag nor a frame
+    counter, preserves every edit and tick of the general implementation. -/
+theorem Block.scoped_eq (b : Block k d) (ctx : Scope bounded m n) (s : State k n) :
+    let out := (b.scopedBody m).countedRun ctx s
+    b.scan s = (out.state, out.work) ∧ out.peak.val = 0 := by
+  let step := (b.scopedBody m).visit
+    (fun i : Fin (n / d) => ctx.extend (d := .groups .destination d) i) 1
+  let rel := fun (x : State k n × Nat) (y : Bool × Pass k n (b.scopedBody m).depth) =>
+    y.1 = false ∧ x = (y.2.state, y.2.work) ∧ y.2.peak.val = 0
+  have next : ∀ x y, rel x y → false = false → ∀ i, rel (b.visit x i) (step y i) := by
+    rintro _ ⟨_, y, w, p⟩ ⟨_, rfl, _⟩ _ i
+    exact ⟨rfl, Prod.ext rfl (congrArg (w + ·) (Nat.add_left_comm 1 (b.run i y).spent 1).symm),
+      Nat.eq_zero_of_le_zero (Nat.le_of_lt_succ (Fin.isLt _))⟩
+  exact (V.Scan.simulation false (stop := fun _ => false) (halt := Prod.fst)
+    (step := b.visit) (visit := step) rel (fun _ _ h => h.1.symm) next
+    (s := (s, 3)) (t := (false, ⟨s, 3, 0⟩)) ⟨rfl, rfl, rfl⟩ (n / d)).2
+
+theorem Block.scoped_rate (b : Block k d) (pos : 0 < d) (m : List Domain) :
+    ((b.scopedBody m).countedScan pos).cost.eval n = 3 + n * b.rate := by
+  change 3 + n * ((1 + (b.cost + 1) + d - 1) / d) = _
+  rw [Nat.add_left_comm 1]
+  rfl
+
+namespace Counted
 
 abbrev Body (k d : Nat) := ModeledAction k (fun n => Fin (n / d))
 
@@ -18,25 +63,11 @@ def execute (body : Body k d) (s : State k n) : State k n × Nat :=
 
 theorem scan_eq (body : Body k d) (s : State k n) :
     Block.scan body.action s = execute body s := by
-  suffices ∀ (left work : Nat) (h : left ≤ n / d) (s : State k n),
-      Block.go body.action s work left h =
-        ((List.finRange (n / d)).drop (n / d - left)).foldl (visit body) (s, work + 1) by
-    simpa [Block.scan, execute] using this (n / d) 2 (Nat.le_refl _) s
-  intro left
-  induction left with
-  | zero =>
-    have done : (List.finRange (n / d)).length ≤ n / d := by simp
-    simp [Block.go, List.drop_of_length_le done]
-  | succ left ih =>
-    intro work h s
-    have live : n / d - (left + 1) < (List.finRange (n / d)).length := by
-      rw [List.length_finRange]
-      omega
-    rw [Block.go, List.drop_eq_getElem_cons live, List.foldl_cons, List.getElem_finRange]
-    dsimp only
-    rw [ih, show n / d - (left + 1) + 1 = n / d - left by omega]
-    simp only [visit, ← body.agrees, Nat.add_right_comm work 1]
-    rfl
+  rw [Block.scan_fold, execute]
+  have same : @Block.visit k d n body.action = visit body := by
+    funext p i
+    simp only [visit, ← body.agrees, Block.visit]
+  rw [same]
 
 /-- No per-instruction hypothesis remains for a successfully lowered block. -/
 theorem compiled_scan {f : ArrayFn} {cursor : String} {pos : 0 < d}
@@ -62,26 +93,18 @@ theorem adequate (body : Block k d) (step : State k n → Fin (n / d) → State 
     (ticks : Nat) (agree : ∀ s i, (body.run i s).val = step s i ∧
       (body.run i s).spent = ticks) (s : State k n) :
     body.scan s = interpret (d := d) step ticks s := by
-  suffices ∀ (left work : Nat) (h : left ≤ n / d) (s : State k n),
-      body.go s work left h =
-        (((List.finRange (n / d)).drop (n / d - left)).foldl step s,
-          work + left * (1 + ticks + 1) + 1) by
-    simpa [Block.scan, interpret] using this (n / d) 2 (Nat.le_refl _) s
-  intro left
-  induction left with
-  | zero =>
-    have done : (List.finRange (n / d)).length ≤ n / d := by simp
-    simp [Block.go, List.drop_of_length_le done]
-  | succ left ih =>
-    intro work h s
-    have live : n / d - (left + 1) < (List.finRange (n / d)).length := by
-      rw [List.length_finRange]
-      omega
-    rw [Block.go, List.drop_eq_getElem_cons live, List.foldl_cons, List.getElem_finRange]
-    dsimp only
-    rw [ih, (agree s _).1, (agree s _).2,
-        show n / d - (left + 1) + 1 = n / d - left by omega, Nat.succ_mul]
-    exact Prod.ext rfl (by dsimp; omega)
+  apply Prod.ext
+  · rw [Block.scan_fold]
+    exact (List.foldl_hom Prod.fst (g₁ := body.visit) (g₂ := step) (init := (s, 3))
+      (fun p i => (agree p.1 i).1.symm)).symm
+  · have work := V.Scan.invariant body.visit
+      (fun j (p : State k n × Nat) => p.2 = 3 + j * (1 + ticks + 1)) (by
+        intro i p h
+        simp only [Block.visit, (agree p.1 i).2, Nat.succ_mul, h]
+        omega) (s, 3) (by simp)
+    change (body.scan s).2 = _
+    simp only [Block.scan, interpret, work]
+    omega
 
 namespace PrefixSum
 
@@ -121,4 +144,5 @@ theorem exact_scan :
   simp [updated, loaded, step, j, Bin.evalWord]
 
 end PrefixSum
-end V.Borrow.Indexed.Counted
+end Counted
+end V.Borrow.Indexed

@@ -133,33 +133,22 @@ def visit (b : Body k r) (p : Pass k n r) (i : Fin n) : Pass k n r :=
   let out := b.run ⟨p.data[i], p.args⟩
   ⟨p.data.set i.val out.word i.isLt, out.args, out.returned, p.work + 1 + out.work⟩
 
-private abbrev go (reverse : Bool) (b : Body k r) :=
-  Scan.walk (n := n) reverse (fun p : Pass k n r => p.returned.isSome) (visit b)
-
-private theorem go_safe (reverse : Bool) (b : Body k r) (p : Pass k n r)
-    (offset left : Nat) (h : offset + left ≤ n) :
-    (go reverse b p offset left h).work ≤ p.work + left * (1 + b.limit) := by
-  induction left generalizing p offset with
-  | zero => simp [go, Scan.walk]
-  | succ left ih =>
-    rw [go, Scan.walk, Nat.succ_mul]
-    split
-    · omega
-    · apply Nat.le_trans (ih _ _ _)
-      let i := Scan.cursor reverse n offset (by omega)
-      have := b.safe ⟨p.data[i], p.args⟩
-      change p.work + 1 + (b.run ⟨p.data[i], p.args⟩).work + _ ≤ _
-      omega
-
-private def scanCount (b : Body k r) (data : Vector Word n) (args : Vector Word k)
-    (reverse : Bool) (count : Nat) (h : count ≤ n) :
-    {p : Pass k n r // p.work ≤ 1 + count * (1 + b.limit)} :=
-  let p : Pass k n r := { data, args }
-  ⟨go reverse b p 0 count (by omega), go_safe reverse b p 0 count _⟩
+/-- The caller evaluates and pays for the limit once before entry.
+    Updates to the arguments during the pass cannot change the count. -/
+def scanUpTo (b : Body k r) (data : Vector Word n) (args : Vector Word k)
+    (reverse : Bool) (limit : Nat) :
+    {p : Pass k n r // p.work ≤ 1 + min n limit * (1 + b.limit)} :=
+  let start : Pass k n r := { data, args }
+  ⟨Scan.run reverse (·.returned.isSome) b.visit start limit, by
+    apply Scan.work_le reverse (fun p => p.returned.isSome) b.visit Pass.work _ _ start limit
+    intro q _ i
+    simpa only [visit, Nat.add_assoc] using
+      Nat.add_le_add_left (b.safe ⟨q.data[i], q.args⟩) (q.work + 1)⟩
 
 def scan (b : Body k r) (data : Vector Word n) (args : Vector Word k) (reverse : Bool) :
     {p : Pass k n r // p.work ≤ 1 + n * (1 + b.limit)} :=
-  b.scanCount data args reverse n (Nat.le_refl _)
+  let p := b.scanUpTo data args reverse n
+  ⟨p.val, by simpa only [Nat.min_self] using p.property⟩
 
 /-- A different proof of early termination changes only the loop bound. -/
 theorem scan_congr {a b : Body k r} (same : a.run = b.run)
@@ -168,18 +157,11 @@ theorem scan_congr {a b : Body k r} (same : a.run = b.run)
   have h : visit (n := n) a = visit b := by
     funext p i
     simp only [visit, same]
-  simp only [scan, scanCount, go, h]
-
-/-- The caller evaluates and pays for the limit once before entry.
-    Updates to the arguments during the pass cannot change the count. -/
-def scanUpTo (b : Body k r) (data : Vector Word n) (args : Vector Word k)
-    (reverse : Bool) (limit : Nat) :
-    {p : Pass k n r // p.work ≤ 1 + min n limit * (1 + b.limit)} :=
-  b.scanCount data args reverse (min n limit) (Nat.min_le_left _ _)
+  simp only [scan, scanUpTo, h]
 
 /-- Transport a per-element simulation through a scan with a frozen limit.
     The relation chooses which of the values, effects and costs must agree. -/
-theorem scanUpTo_simulation (b : Body k r) (data : Vector Word n) (args : Vector Word k)
+theorem scanUpTo_simulation {σ : Type u} (b : Body k r) (data : Vector Word n) (args : Vector Word k)
     (reverse : Bool) (limit : Nat) (halt : σ → Bool) (step : σ → Fin n → σ)
     (rel : Pass k n r → σ → Prop)
     (exits : ∀ p x, rel p x → p.returned.isSome = halt x)
@@ -193,27 +175,11 @@ theorem scanUpTo_simulation (b : Body k r) (data : Vector Word n) (args : Vector
 theorem scanUpTo_eq_scan (b : Body k r) (data : Vector Word n) (args : Vector Word k)
     (reverse : Bool) (limit : Nat) (h : n ≤ limit) :
     (b.scanUpTo data args reverse limit).val = (b.scan data args reverse).val := by
-  simp only [scanUpTo, scan, scanCount]
-  congr 1
-  exact Nat.min_eq_left h
+  simp only [scanUpTo, scan, Scan.run, Nat.min_eq_left h, Nat.min_self]
 
 theorem scanUpTo_zero (b : Body k r) (data : Vector Word n) (args : Vector Word k)
     (reverse : Bool) : (b.scanUpTo data args reverse 0).val = { data, args } := by
-  simp [scanUpTo, scanCount, go, Scan.walk]
-
-private theorem go_unchanged (reverse : Bool) (b : Body k r) (p : Pass k n r)
-    (offset left : Nat) (h : offset + left ≤ n) (i : Nat) (hi : i < n)
-    (outside : if reverse then i + (offset + left) < n else offset + left ≤ i) :
-    (go reverse b p offset left h).data[i] = p.data[i] := by
-  induction left generalizing p offset with
-  | zero => rfl
-  | succ left ih =>
-    rw [go, Scan.walk]
-    split
-    · rfl
-    · rw [ih _ _ _ (by rwa [Nat.add_right_comm offset 1, Nat.add_assoc])]
-      refine Vector.getElem_set_ne (Fin.isLt _) hi ?_
-      cases reverse <;> simp [Scan.cursor] at outside ⊢ <;> omega
+  simp [scanUpTo, Scan.run, Scan.walk]
 
 /-- A forward pass leaves the rest of the array untouched. A reverse
     pass has the same guarantee measured from the other end. -/
@@ -221,13 +187,17 @@ theorem scanUpTo_unchanged (b : Body k r) (data : Vector Word n) (args : Vector 
     (reverse : Bool) (limit i : Nat) (hi : i < n)
     (outside : if reverse then i + limit < n else limit ≤ i) :
     (b.scanUpTo data args reverse limit).val.data[i] = data[i] := by
-  apply go_unchanged
+  let P := fun j (p : Pass k n r) => (if reverse then i + j < n else j ≤ i) → p.data[i] = data[i]
+  obtain ⟨j, le, keep, _⟩ := Scan.walk_invariant reverse
+    (fun p => p.returned.isSome) b.visit P (by
+      intro j hj q h _ beyond
+      rw [visit, Vector.getElem_set_ne]
+      · apply h
+        cases reverse <;> simp at beyond ⊢ <;> omega
+      · cases reverse <;> simp [Scan.cursor] at beyond ⊢ <;> omega)
+    { data, args } 0 (min n limit) (by omega) (fun _ => rfl)
+  apply keep
   cases reverse <;> simp at outside ⊢ <;> omega
-
-private theorem go_returned (reverse : Bool) (b : Body k r) (p : Pass k n r)
-    (offset left : Nat) (h : offset + left ≤ n)
-    (done : p.returned.isSome = true) : go reverse b p offset left h = p := by
-  cases left <;> simp [go, Scan.walk, done]
 
 /-- If every path through the loop body returns, the continuation runs
     only at length zero. The two paths cannot both spend their budgets. -/
@@ -254,9 +224,8 @@ theorem scan_cost (b : Body k r) (data : Vector Word n) (args : Vector Word k) (
       let next := visit b start i
       have done : next.returned.isSome = true := b.returns stops _
       have eq : p = next := by
-        change go reverse b start 0 (n+1) (by omega) = next
-        rw [go, Scan.walk, ite_eq_right (by simp [start])]
-        exact go_returned reverse b next 1 n _ done
+        exact Scan.first (stop := (fun p : Pass k (n+1) r => p.returned.isSome))
+          (step := b.visit) (s := start) reverse (by omega) rfl done
       rw [eq]
       constructor
       · have safe := b.safe ⟨data[i], args⟩

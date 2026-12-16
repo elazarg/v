@@ -1,3 +1,4 @@
+import V.Scan
 import V.Descent
 
 namespace V.Borrow.Indexed
@@ -228,60 +229,106 @@ def close {dir : Direction} (path : Path (tree dir) k []) : Walk dir k :=
 
 variable (body : Path bounded k m α) (ctx : Scope bounded m n)
 
-/-- The boolean says whether another visit was requested. In particular
-    a break commits all edits and pays for the visit that took it.
-    Outer addresses are frozen across all iterations. -/
-private def visit : Traversal.Step (Bool × State k n × Fin (body.depth + 1))
-  | (false, _) => none
-  | (true, s, peak) =>
-    let out := body.run ctx s
-    some ((out.val.next.isSome, out.val.state, max peak out.peak), out.val.work)
+/-- A visit commits its edits and charges its work even if it breaks.
+    The scope supplies the positions visible on this iteration. -/
+def visit {len : Nat} (scope : Fin len → Scope bounded m n) (test : Nat)
+    (acc : Bool × Pass k n body.depth) (i : Fin len) : Bool × Pass k n body.depth :=
+  let out := body.run (scope i) acc.2.state
+  (out.val.next.isNone,
+    ⟨out.val.state, acc.2.work + (test + out.val.work), max acc.2.peak out.peak⟩)
 
-private theorem visit_paid (s t : Bool × State k n × Fin (body.depth + 1)) (work : Nat)
-    (h : body.visit ctx s = some (t, work)) : work ≤ Price.eval body.cost (extent n ctx.base) := by
-  rcases s with ⟨_ | _, s, peak⟩
-  · contradiction
-  · exact Nat.le_trans (Nat.le_of_eq (congrArg Prod.snd (Option.some.inj h)).symm)
-      (body.run ctx s).property
+/-- Repeats freeze their scope. Counted loops extend it with a fresh
+    cursor. Both consume the innermost decision and retain peak depth. -/
+def traverse {len : Nat} (scope : Fin len → Scope bounded m n) (setup test : Nat)
+    (s : State k n) : Pass k n body.depth :=
+  (V.Scan.run false Prod.fst (body.visit scope test) (false, ⟨s, setup, 0⟩) len).2
 
-/-- Exhaustion is an ordinary loop exit. The body's control decisions
-    need no termination proof beyond the explicit visit count. -/
+theorem traverse_paid {len : Nat} (scope : Fin len → Scope bounded m n)
+    (setup test : Nat) (s : State k n) (bound : Nat)
+    (ok : ∀ i, Price.eval body.cost (extent n (scope i).base) ≤ bound) :
+    (body.traverse scope setup test s).work ≤ setup + len * (test + bound) := by
+  have h := V.Scan.work_le false Prod.fst (body.visit scope test) (fun x => x.2.work)
+    (test + bound) (fun acc _ i => Nat.add_le_add_left (Nat.add_le_add_left
+      (Nat.le_trans (body.run (scope i) acc.2.state).property (ok i)) _) _)
+    (false, ⟨s, setup, 0⟩) len
+  rw [Nat.min_self] at h
+  exact h
+
 def scan (limit : Limit) (s : State k n) : Pass k n body.depth :=
-  let (out, work) := Traversal.run (body.visit ctx) (true, s, 0) 2 (limit.count n ctx.base)
-  ⟨out.2.1, work, out.2.2⟩
+  body.traverse (fun _ : Fin (limit.count n ctx.base) => ctx) 2 0 s
 
 theorem scan_paid (limit : Limit) (s : State k n) :
-    (body.scan ctx limit s).work ≤ 2 + Price.eval body.cost (extent n ctx.base) * limit.bound.eval (extent n ctx.base) :=
-  Nat.le_trans (Traversal.paid (body.visit_paid ctx) (true, s, 0) 2 (limit.count n ctx.base))
-    (Nat.add_le_add_left (Nat.mul_le_mul_left _ (limit.paid ..)) _)
+    (body.scan ctx limit s).work ≤
+      2 + Price.eval body.cost (extent n ctx.base) * limit.bound.eval (extent n ctx.base) := by
+  have h := body.traverse_paid (fun _ : Fin (limit.count n ctx.base) => ctx) 2 0 s
+    (Price.eval body.cost (extent n ctx.base)) (fun _ => Nat.le_refl _)
+  rw [Nat.zero_add, Nat.mul_comm] at h
+  exact Nat.le_trans h (Nat.add_le_add_left (Nat.mul_le_mul_left _ (limit.paid ..)) _)
 
 theorem scan_empty (limit : Limit) (s : State k n) (empty : limit.count n ctx.base = 0) :
     body.scan ctx limit s = ⟨s, 2, 0⟩ := by
-  simp [scan, empty, Traversal.run]
+  simp [scan, traverse, empty, V.Scan.run, V.Scan.walk]
 
 theorem scan_break (limit : Limit) (s : State k n) (positive : 0 < limit.count n ctx.base)
     (stop : (body.run ctx s).val.next = none) :
     let out := body.run ctx s
     body.scan ctx limit s = ⟨out.val.state, 2 + out.val.work, out.peak⟩ := by
-  obtain ⟨left, eq⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt positive)
-  have done (t : State k n) (p : Fin (body.depth + 1)) : body.visit ctx (false, t, p) = none := rfl
-  simp only [scan, eq, Traversal.run, visit, stop, Option.isSome_none]
-  rw [Traversal.stopped (done _ _)]
-  simp
+  unfold scan traverse
+  rw [V.Scan.first false positive rfl (by simp [visit, stop])]
+  simp [visit]
   exact Fin.ext (Nat.zero_max _)
 
 def scanCost (limit : Limit) (body : Path bounded k m Cost) : Cost :=
   .add (.lit 2) (.mul body.cost limit.bound)
 
-/-- Only the scan consumes the inner decisions. Its final state goes to
-    the enclosing path, whose own decision controls the enclosing loop. -/
+end Path
+
+/-- The proof attached to a scan may use a different price from the
+    uniform visit bound. Both execute the same bounded traversal. -/
+structure Scan (k : Nat) (m : List Domain := []) where
+  cost : Cost
+  depth : Nat
+  run : {n : Nat} → Scope bounded m n → State k n → Pass k n depth
+  paid : ∀ {n} (ctx : Scope bounded m n) (s : State k n),
+    (run ctx s).work ≤ cost.eval (extent n ctx.base)
+
+variable {k n : Nat} {m : List Domain}
+
+def Scan.uniform (limit : Limit) (path : Path bounded k m Cost) : Scan k m where
+  cost := path.scanCost limit
+  depth := path.depth
+  run ctx := path.scan ctx limit
+  paid ctx := path.scan_paid ctx limit
+
+def Scan.once (path : Path bounded k m Cost) : Scan k m where
+  cost := path.cost
+  depth := path.depth
+  run ctx s :=
+    let out := path.run ctx s
+    ⟨out.val.state, out.val.work, out.peak⟩
+  paid ctx s := (path.run ctx s).property
+
+/-- A scan returns to its initial scope, leaving the next decision to
+    the continuation. A fixed call can also use a constant price here. -/
+def Scan.thenPath {α : Type} [Price α] (scan : Scan k m) (rest : Path bounded k m α)
+    (bound : α) (paid : ∀ size, scan.cost.eval size + Price.eval rest.cost size ≤ Price.eval bound size) :
+    Path bounded k m α :=
+  ⟨bound, max scan.depth rest.depth, fun ctx s =>
+    let sub := scan.run ctx s
+    let out := rest.run ctx sub.state
+    ⟨{ out.val with work := sub.work + out.val.work },
+     Nat.le_trans (Nat.add_le_add (scan.paid ctx s) out.property) (paid _),
+     maxPeak sub.peak out.peak⟩⟩
+
+def Scan.before (scan : Scan k m) (rest : Path bounded k m Cost) : Path bounded k m Cost :=
+  scan.thenPath rest (.add scan.cost rest.cost) (fun _ => Nat.le_refl _)
+
+namespace Path
+
 def nested (limit : Limit) (body rest : Path bounded k m Cost) : Path bounded k m Cost :=
-  ⟨.add (body.scanCost limit) rest.cost, max body.depth rest.depth, fun ctx s =>
-    let result := body.scan ctx limit s
-    let out := charge result.work (rest.run ctx result.state)
-      (ceiling := (Cost.add (body.scanCost limit) rest.cost).eval (extent _ ctx.base))
-      (Nat.add_le_add_right (body.scan_paid ctx limit s) _)
-    ⟨out.val, out.property, maxPeak result.peak out.peak⟩⟩
+  (Scan.uniform limit body).before rest
+
+variable (ctx : Scope bounded m n)
 
 theorem nested_rejoin (limit : Limit) (body rest : Path bounded k m Cost) (s : State k n) :
     let path := nested limit body rest
@@ -294,29 +341,6 @@ theorem nested_rejoin (limit : Limit) (body rest : Path bounded k m Cost) (s : S
   ⟨rfl, rfl⟩
 
 end Path
-
-/-- The proof attached to a scan may use a different price from the
-    uniform visit bound. Both execute the same bounded traversal. -/
-structure Scan (k : Nat) where
-  cost : Cost
-  depth : Nat
-  run : {n : Nat} → Scope bounded [] n → State k n → Pass k n depth
-  paid : ∀ {n} (ctx : Scope bounded [] n) (s : State k n),
-    (run ctx s).work ≤ cost.eval (extent n ctx.base)
-
-def Scan.uniform (limit : Limit) (path : Path bounded k [] Cost) : Scan k where
-  cost := path.scanCost limit
-  depth := path.depth
-  run ctx := path.scan ctx limit
-  paid ctx := path.scan_paid ctx limit
-
-def Scan.once (path : Path bounded k [] Cost) : Scan k where
-  cost := path.cost
-  depth := path.depth
-  run ctx s :=
-    let out := path.run ctx s
-    ⟨out.val.state, out.val.work, out.peak⟩
-  paid ctx s := (path.run ctx s).property
 
 /-- Entry for a scan on the destination alone. The borrower retains
     its spare capacity and starts without any checked positions. -/

@@ -11,7 +11,6 @@ structure Lowering {D : Type} (P N : Type) (Out : List D → Type u) where
   cursor : Option String := none
   finish : {m : List D} → Except String (Out m) :=
     .error "each visit must end in 'next' or 'break'"
-  allowBreak : Bool := true
   stop : {m : List D} → Out m
   advance : (names : Addresses D) → N → Except String (Out (domains names))
   step : (names : Addresses D) → IndexStmt →
@@ -29,18 +28,21 @@ structure Lowering {D : Type} (P N : Type) (Out : List D → Type u) where
     fun _ _ _ => throw "nested repeat requires a bounded visit"
 
 /-- Is the enclosing continuation reachable? Check this before lowering so
-    two terminating arms cannot hide an invalid or unpriced suffix. -/
-def fallsThrough : PathStmt P N → Except String Bool
+    two terminating arms cannot hide an invalid or unpriced suffix.
+    Only the loop body gains an exit target. Its suffix keeps the
+    enclosing target, which is absent in a standalone guard. -/
+def fallsThrough (inLoop : Bool) : PathStmt P N → Except String Bool
   | .done => return true
-  | .stop | .next _ => return false
-  | .step _ rest => fallsThrough rest
+  | .stop => if inLoop then .ok false else .error "'break' requires an enclosing traversal"
+  | .next _ => if inLoop then .ok false else .error "'next' requires an enclosing traversal"
+  | .step _ rest => fallsThrough inLoop rest
   | .nested _ body rest => do
-    discard <| fallsThrough body
-    fallsThrough rest
+    discard <| fallsThrough true body
+    fallsThrough inLoop rest
   | .branch _ yes no rest | .probe _ _ yes no rest => do
-    let left ← fallsThrough yes
-    let right ← fallsThrough no
-    if left || right then fallsThrough rest
+    let left ← fallsThrough inLoop yes
+    let right ← fallsThrough inLoop no
+    if left || right then fallsThrough inLoop rest
     else
       let .done := rest | throw "unreachable statement after both arms leave the visit"
       return false
@@ -59,7 +61,7 @@ def compilePath {D : Type} {Out : List D → Type u} (check : String → Except 
     (tail : Except String (Out (domains names))) :
     PathStmt P N → Except String (Out (domains names))
   | .done => tail
-  | .stop => if rules.allowBreak then .ok rules.stop else .error "'break' requires an enclosing traversal"
+  | .stop => .ok rules.stop
   | .next target => rules.advance names target
   | .nested limit body rest => do
     if let .counted name array divisor := limit then
@@ -86,6 +88,6 @@ def compilePath {D : Type} {Out : List D → Type u} (check : String → Except 
 
 def compileVisit {D : Type} {Out : List D → Type u} (check : String → Except String Unit)
     (rules : Lowering P N Out) (body : PathStmt P N) : Except String (Out []) :=
-  (fallsThrough body).bind fun _ => compilePath check rules [] rules.finish body
+  (fallsThrough true body).bind fun _ => compilePath check rules [] rules.finish body
 
 end V.PathControl

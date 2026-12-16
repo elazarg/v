@@ -53,7 +53,7 @@ variable {k n : Nat} {m : List Domain}
 def State.buffer (s : State k n) (spare : Nat) : Buffer :=
   ⟨s.data.toArray, n + spare, by simp⟩
 
-def Scan.call (c : Tail.FixedCall k) : Scan k where
+def Scan.call (c : Tail.FixedCall k) : Scan k m where
   cost := c.bound
   depth := c.depth
   run ctx s :=
@@ -70,13 +70,7 @@ def Scan.call (c : Tail.FixedCall k) : Scan k where
 def Path.withCall {α : Type} [Price α] (c : Tail.FixedCall k) (rest : Path bounded k m α)
     (bound : α) (paid : ∀ size, c.bound.eval size + Price.eval rest.cost size ≤ Price.eval bound size) :
     Path bounded k m α :=
-  ⟨bound, max c.depth rest.depth, fun {n} ctx s =>
-    let entry : Scope bounded [] n := ⟨ctx.base, fun i => Fin.elim0 i, ctx.spare⟩
-    let sub := (Scan.call c).run entry s
-    let out := rest.run ctx sub.state
-    ⟨{ out.val with work := sub.work + out.val.work },
-     Nat.le_trans (Nat.add_le_add ((Scan.call c).paid entry s) out.property) (paid _),
-     maxPeak sub.peak out.peak⟩⟩
+  (Scan.call c).thenPath rest bound paid
 
 def Path.call (c : Tail.FixedCall k) (rest : Path bounded k m Cost) : Path bounded k m Cost :=
   withCall c rest (.add c.bound rest.cost) (fun _ => Nat.le_refl _)

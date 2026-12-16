@@ -292,7 +292,7 @@ The [LLVM experiment](../experimental/llvm/README.md) separately checks an optim
 
 The [bounded visit](Language.md#bounded-visits) lets a library pick its next position from a loaded value. [Path compression](../examples/library/links.vlib) follows arbitrary parent pointers, including cycles. A second pass edits links only after finding a root. Its owning wrapper proves a grant of `25*capacity + 20`, zero extra cells and two frames. [Peak search](../examples/library/peak.vlib) holds two checked neighbors at once. [Galloping search](../examples/library/gallop.vlib) brackets a key exponentially, then bisects. The two tested limits gave identical results and probes on 307 searches. The tighter version reserves 158 credits on six words, down from 883.
 
-[The shared interpreter](../V/Traversal.lean) separates the work bound from a proof that the algorithm finishes. Authors of bounded visits must handle exhaustion. [Tree walks](../experimental/traversal/README.md) additionally prove a halving measure and agreement with their earlier implementation. The three libraries are development examples. Their functional tests are separate from V's resource proofs.
+[The scan interpreter](../V/Scan.lean) separates the work bound from a proof that the algorithm finishes. Authors of bounded visits must handle exhaustion. [Tree walks](../experimental/traversal/README.md) additionally prove a halving measure and agreement with their earlier implementation. The three libraries are development examples. Their functional tests are separate from V's resource proofs.
 
 **Parallel experiment.** [LLVM guard elimination](../experimental/llvm/README.md) brings a four-step body under a three-step promise. Both paths return successfully.
 
@@ -322,7 +322,7 @@ The language review exposed an obstruction more basic than rearranging guards. A
 
 ## Milestone 34 results
 
-The [checked path interpreter](../V/IndexPath.lean) uses natural prices for tree walks and standalone edits and symbolic prices for bounded visits. A nested loop retains the enclosing address scope and consumes its own control decisions. [Selection sort](../examples/library/selection-sort.vlib) checks at `23*n*n + 19*n + 12` steps and one frame. [Tests](../tests/nested_visits.py) check data, access order, exact charges, zero visits, three levels and scope errors. The resource proof bounds even an exhausted traversal. Correct sorting still depends on the algorithm and word-addressable positions.
+The [checked path interpreter](../V/IndexPath.lean) uses natural prices for tree walks and amortized visits and symbolic prices for standalone edits and ordinary bounded visits. A nested loop retains the enclosing address scope and consumes its own control decisions. [Selection sort](../examples/library/selection-sort.vlib) checks at `23*n*n + 19*n + 12` steps and one frame. [Tests](../tests/nested_visits.py) check data, access order, exact charges, zero visits, three levels and scope errors. The resource proof bounds even an exhausted traversal. Correct sorting still depends on the algorithm and word-addressable positions.
 
 ## Milestone 35 results
 

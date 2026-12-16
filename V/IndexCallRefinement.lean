@@ -14,7 +14,7 @@ private theorem same_data {a b : Buffer} (eq : a = b) (ha : a.data.size = n)
     the returned array and word gives the same state to the caller. -/
 theorem Scan.Refines.call (c : Tail.FixedCall k) {helper : Tail c.arity false c.returns}
     (callee : helper.Refines c.callee) {dispatch : Nat} (cheaper : dispatch ≤ c.dispatch) :
-    (Scan.call {c with callee := helper, dispatch}).Refines (Scan.call c) := by
+    (Scan.call (m := m) {c with callee := helper, dispatch}).Refines (Scan.call c) := by
   refine ⟨Nat.add_le_add cheaper callee.depth, fun ctx s => ?_⟩
   have sub := callee.run (s.buffer ctx.spare) (c.pass s.vars).val (by simp)
   refine ⟨?_, ?_, Nat.add_le_add cheaper sub.peak⟩
@@ -34,7 +34,7 @@ theorem call_inline (c : Tail.FixedCall k) (rest : Path bounded k m Cost)
     inlined.val.state = direct.val.state ∧ inlined.val.next = direct.val.next ∧
       inlined.val.work + 1 = direct.val.work ∧ inlined.peak.val ≤ direct.peak.val := by
   refine ⟨rfl, rfl, ?_, ?_⟩ <;>
-    dsimp only [call, withCall, Scan.call, Tail.FixedCall.run, maxPeak] <;> omega
+    dsimp only [call, withCall, Scan.thenPath, Scan.call, Tail.FixedCall.run, maxPeak] <;> omega
 
 namespace Refines
 
@@ -50,16 +50,8 @@ theorem withCall {p : Path bounded k m α} {q : Path bounded k m β} (rest : p.R
       Price.eval p.cost n ≤ Price.eval left n)
     (srcPaid : ∀ n, c.bound.eval n + Price.eval q.cost n ≤ Price.eval right n) :
     (Path.withCall {c with callee := helper, dispatch} p left optPaid).Refines
-      (Path.withCall c q right srcPaid) := by
-  have calls := Scan.Refines.call c callee cheaper
-  have mono {a b u v : Nat} (x : a ≤ u) (y : b ≤ v) : max a b ≤ max u v := by omega
-  refine ⟨mono calls.depth rest.depth, fun ctx s => ?_⟩
-  let entry : Scope bounded [] _ := ⟨ctx.base, fun i => Fin.elim0 i, ctx.spare⟩
-  have sub := calls.run entry s
-  dsimp only [Path.withCall]
-  rw [sub.state]
-  obtain ⟨state, next, work, peak⟩ := rest.run ctx ((Scan.call c).run entry s).state
-  exact ⟨state, next, Nat.add_le_add sub.work work, mono sub.peak peak⟩
+      (Path.withCall c q right srcPaid) :=
+  (Scan.Refines.call (m := m) c callee cheaper).thenPath rest optPaid srcPaid
 
 theorem call {p q : Path bounded k m Cost} (rest : p.Refines q)
     (c : Tail.FixedCall k) {helper : Tail c.arity false c.returns}
