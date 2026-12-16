@@ -744,7 +744,7 @@ The [regression](../tests/measures.py) also reproduces the motivating LAS counte
 
 ### A guarantee that follows a parameter
 
-The [capture library](../examples/library/variable-retry.vlib) takes a reference array and a sample array. It reserves the requested space on the second owner, aborts the opaque ticket and returns the sample array first.
+The [capture library](../examples/library/variable-retry.vlib) takes a reference array and a sample array. It reserves the requested space on the second owner, aborts the opaque ticket and returns the sample array first. [Trial 07](../trials/07-intake/protocol.sha256) seals this provider byte for byte, including its positional projections.
 
 ```v
 own fn prepareCapture(array, array, word width) returns CaptureSpace
@@ -752,9 +752,8 @@ prove {
   grant <= capacity + width + 14, extra_cells <= 2*capacity + width, frames <= 2;
   on Ready spare first >= width;
 } {
-  owners (reference, samples);
-  focus samples { call begin(width); }
-  match samples {
+  second { call begin(width); }
+  match second {
     Ready {
       second { call abort(); }
       reorder (reference, samples) to (samples, reference);

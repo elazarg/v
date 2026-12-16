@@ -11,6 +11,15 @@ if [[ ! -x "$v" ]]; then
   exit 1
 fi
 
+# Trial 07 reads two sealed providers from the live example directory.
+# Catch a source-only change here even when every trace still agrees.
+python3 -B - <<'PYTHON'
+import sys
+sys.path.insert(0, 'trials/07-intake')
+from harness import verify
+verify('protocol.sha256')
+PYTHON
+
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 
