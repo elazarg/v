@@ -5,7 +5,7 @@ import V2.Stable
 
 A receipt is evidence about the reference interpreter and its history.
 Exhausting the checker's own allowance never establishes a V-level result.
-The optional step allowance is passed down to scalar helpers.
+Scalar, loan and stream meters can check the remaining draw before execution.
 -/
 namespace V2.Evaluate
 open Store
@@ -26,6 +26,12 @@ private def spend (fuel n : Nat) : Except String Nat :=
   if n ≤ fuel then .ok (fuel - n)
   else .error "inconclusive: checker work limit reached"
 
+/-- Buffer contents are lists. A push, trim or append revisits the
+existing prefix even when V's abstract allocation is unchanged. Charge
+one checker unit per pair of old words and one per new suffix word. -/
+private def copyCost (b : Buffer) (width : Nat := 0) :=
+  (b.data.length + 1) / 2 + width
+
 private def before : {α β : Type} → Op α β → α → Option Nat → Nat → Except String Nat
   | _, _, .edit (a := k) e, x, steps, fuel => do
     -- Constant prices need no traversal of the live owners.
@@ -38,13 +44,23 @@ private def before : {α β : Type} → Op α β → α → Option Nat → Nat �
       if price > limit && !test x limit then
         if steps.any (· ≤ cap) then throw s!"word evaluation exceeds {limit} available steps"
         throw s!"inconclusive: word evaluation exceeds checker limit of {limit} steps"
-      spend fuel (min price limit)
+      return fuel
     else
       if price > cap then
         throw s!"inconclusive: edit ceiling {price} exceeds checker limit of {cap} steps"
-      spend fuel price
-  | _, _, .write, (p,_), _, fuel | _, _, .fill _, p, _, fuel => spend fuel p.width
+      return fuel
+  | _, _, .push _, b, _, fuel | _, _, .pushWord, (b,_), _, fuel
+  | _, _, .trim, b, _, fuel => spend fuel (copyCost b)
+  | _, _, .write, (p,_), _, fuel | _, _, .fill _, p, _, fuel
+  | _, _, .fillSaved, (p,_), _, fuel => spend fuel (copyCost p.buf p.width)
   | _, _, _, _, _, fuel => .ok fuel
+
+/-- Preflight bounds an edit before execution. Debit the actual receipt
+afterwards, so repeated cold branches cannot exhaust the work allowance
+on the strength of their static ceilings alone. -/
+private def debitEdit : {α β : Type} → Op α β → Usage → Nat → Except String Nat
+  | _, _, .edit _, u, fuel => spend fuel u.steps.peak
+  | _, _, _, _, fuel => .ok fuel
 
 private def after (u : Usage) (steps : Option Nat) := steps.map u.steps.remaining
 
@@ -71,7 +87,7 @@ def run {α β} : (p : Code α β) → Execute p
   | .prim op, a, s, steps, fuel => do
     let left ← before op a steps (← spend fuel 1)
     let r := sem op a s
-    return ⟨r,(observe op a s r).toList,left,rfl,rfl⟩
+    return ⟨r,(observe op a s r).toList,← debitEdit op r.2 left,rfl,rfl⟩
   | .seq x y, a, s, steps, fuel => do
     let r ← run x a s steps fuel
     let t ← run y r.out.1 (r.out.2.cells.remaining s) (after r.out.2 steps) r.left

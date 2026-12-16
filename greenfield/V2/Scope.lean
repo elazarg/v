@@ -13,6 +13,8 @@ namespace V2.Named
 open Static Store
 
 abbrev Code (a b : Kind) := Block a.measure b.measure
+def liftEdit {a b : Kind} (e : Edit a b) : Code a b := .prim (.edit e)
+
 def observedEdit {a b : Kind} (f : a.denote → b.denote)
     (same : ∀ x, b.measure.totals (f x) = a.measure.totals x)
     (flow : Fact.Flow)
@@ -21,7 +23,7 @@ def observedEdit {a b : Kind} (f : a.denote → b.denote)
     apply := f, same, price := fun _ => 0, mono := fun _ => Nat.le_refl _
     actual := fun _ => 0, paid := fun _ => Nat.le_refl _
     formula := .lit 0, agrees := fun _ => rfl, flow, describes := sound }
-  .prim (.edit e)
+  liftEdit e
 
 def pureEdit {a b : Kind} (f : a.denote → b.denote)
     (same : ∀ x, b.measure.totals (f x) = a.measure.totals x) : Code a b :=
@@ -112,8 +114,6 @@ theorem inputs_bound (rs : List (Reader xs)) (v : Value xs) :
   obtain ⟨r, _, rfl⟩ := List.mem_map.mp h
   exact r.bound v
 
-def liftEdit {a b : Kind} (e : Edit a b) : Code a b := .prim (.edit e)
-
 /-- Transport literal and parameter amounts through the same lookup as
 the word evaluator. Size projections return 32-bit words and may wrap.
 A bound on their original natural value is therefore insufficient. -/
@@ -179,6 +179,10 @@ def word (xs : Fields) (e : Scalar.Expr) : Code (layout xs) (.pair .word (layout
     flow := fun m => [.pair (exprMark xs m e) m]
     describes := fun v _ _ h => ⟨_, List.mem_singleton_self _, exprMark_sound xs v e h, h⟩
     preflight := some fun v fuel => (e.runWithin (env xs v) fuel).isSome
+    preflight_ok := by
+      intro test yes v n
+      cases yes
+      simp [Scalar.Expr.runWithin_spec, Scalar.limit]
     agrees := fun _ => rfl
   }
   liftEdit eval

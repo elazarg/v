@@ -30,7 +30,7 @@ private theorem request_run (k : Kind) (limit : Nat) (x : Word) (b : Buffer) (re
         (b.reserve x.toNat s).elim (fun p => .inl (p,rest)) (fun a => .inr (a,rest))
       else .inr (b,rest) := by
   by_cases h : x.toNat ≤ limit <;>
-    simp only [requestCode, pureEdit, observedEdit, group, Block.seq, Block.branch, Block.prim,
+    simp only [requestCode, pureEdit, observedEdit, liftEdit, group, Block.seq, Block.branch, Block.prim,
       Block.first, Block.swap, Block.assoc, Block.dist, Block.inr, Block.leaf,
       Prog.run, Prog.thenRun, sem]
   · erw [ite_eq_left h, ite_eq_left h]

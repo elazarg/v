@@ -108,6 +108,10 @@ structure Edit (a b : Kind) where
   /-- Optional short-circuiting evaluator for a tighter concrete step allowance.
   Its only authority is to stop the checker before evaluating an edit. -/
   preflight : Option (a.denote → Nat → Bool) := none
+  /-- A metered decision must agree with the reference charge in both
+  directions, even for hand-written edits. -/
+  preflight_ok : ∀ test, preflight = some test → ∀ x n, test x n = true ↔ actual x ≤ n :=
+    by simp
   flow : Fact.Flow := Fact.forget
   describes : ∀ x, Fact.Describes flow (a.measure.view x) (b.measure.view (apply x)) :=
     by intro x; exact Fact.forget_sound _ _

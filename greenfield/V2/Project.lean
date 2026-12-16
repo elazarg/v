@@ -22,9 +22,11 @@ private def up {α : Type} (r : Except String α) : Except String (ULift.{1} α)
   | .ok x => .ok ⟨x⟩
   | .error e => .error e
 
-private def exposes (tag : String) : Static.Kind → Bool
-  | .sealed name _ => name == tag
-  | .pair a b | .sum a b => exposes tag a || exposes tag b
+/-- A cancellation must relinquish its handle even when another
+nominal owner could hide one from the public projection syntax. -/
+private def containsHandle (tag : String) : Static.Kind → Bool
+  | .sealed name repr => name == tag || containsHandle tag repr
+  | .pair a b | .sum a b => containsHandle tag a || containsHandle tag b
   | _ => false
 
 /-- A re-export carries both original methods with the handle. Local names
@@ -44,7 +46,7 @@ private def checkProtocols (ts : Named.Types) (ps : List Procedure)
         throw s!"{role} procedure '{key}' must take '{tag}' first, followed only by words"
       if key == r.cancel then
         unless p.params.length == 1 do throw s!"cancel procedure '{key}' must take only '{tag}'"
-        if p.results.any (exposes tag ·.2) then
+        if p.results.any (containsHandle tag ·.2) then
           throw s!"cancel procedure '{key}' cannot return '{tag}'"
 
 private def link (cache : List (FilePath × Project)) (file : SourceFile) :

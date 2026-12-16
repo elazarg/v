@@ -21,7 +21,8 @@ private def usage : String := String.intercalate "\n" [
   "                                      check every drop in every larger pool",
   "v2 guarantee log CELLS                check both bundled log programs",
   "v2 guarantee ingest CELLS             check the bundled structural ingest",
-  Demo.usage]
+  Demo.usage,
+  "Proofs, assumptions and limits for these commands are in greenfield/Verification.md."]
 
 private def readBudget : List String → Except String Budget
   | [steps, cells, frames] => do
@@ -295,18 +296,27 @@ private def uniform (rs : List Profile.Row) :=
 private def explore (rows : List Profile.Row) (n : Nat) : String :=
   let header := if Profile.enough rows then s!"minimum for cells>={n} {uniform rows}"
     else s!"no uniform budget for cells>={n}"
-  let lines := rows.map fun r =>
+  -- A reservation may change the path while the same earlier allocation
+  -- still rules out admission. Keep the proof rows intact and merge only
+  -- adjacent denials with an identical required peak for display.
+  let spans := rows.foldl (init := ([] : List (Nat × Option Nat × String))) fun acc r =>
     let stop := r.gap.map (fun g => r.start + g - 1)
-    let label := fun lo => s!"cells={lo}.." ++ (stop.map toString).getD "inf"
     let u := r.charge
     let peak := u.cells.peak
-    let lo := max r.start peak
-    let ok := s!"{label lo} draw={u.steps.peak} work={u.steps.net} peak={peak} " ++
-      s!"frames={u.frames.peak} drops={showDrops (r.outputs.map Buffer.ofList)}"
-    if r.start ≥ peak then ok else
+    let acc := if r.start ≥ peak then acc else
       let deny := s!"need {peak} cells"
-      if stop.any (· < peak) then s!"{label r.start} {deny}"
-      else s!"cells={r.start}..{peak-1} {deny}\n{ok}"
+      let hi := some (min (peak - 1) (stop.getD (peak - 1)))
+      match acc with
+      | (lo, some last, msg) :: rest =>
+        if last + 1 == r.start && msg == deny then (lo, hi, deny) :: rest
+        else (r.start, hi, deny) :: acc
+      | _ => (r.start, hi, deny) :: acc
+    if stop.any (· < peak) then acc else
+      let ok := s!"draw={u.steps.peak} work={u.steps.net} peak={peak} " ++
+        s!"frames={u.frames.peak} drops={showDrops (r.outputs.map Buffer.ofList)}"
+      (max r.start peak, stop, ok) :: acc
+  let lines := spans.reverse.map fun (lo, stop, msg) =>
+    s!"cells={lo}..{(stop.map toString).getD "inf"} {msg}"
   String.intercalate "\n" (header :: lines)
 
 private def comparePrograms (left right : List Profile.Row) (n : Nat) : Except String String := do

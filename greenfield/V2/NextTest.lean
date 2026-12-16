@@ -30,7 +30,7 @@ theorem Next.test_run {k : Kind} (c : Next k) (limits : Budget) (h : k.denote) (
     ((c.test limits).code.run sem h s) =
       (if (c.budget h).steps ≤ limits.steps ∧ (c.budget h).cells ≤ limits.cells ∧
           (c.budget h).frames ≤ limits.frames then Sum.inl h else Sum.inr h, Usage.tick 4) := by
-  simp only [test, testSize, observedEdit, Block.seq, Block.tick, Block.prim, Block.leaf,
+  simp only [test, testSize, observedEdit, liftEdit, Block.seq, Block.tick, Block.prim, Block.leaf,
     Prog.run, Prog.thenRun, sem, Bill.threshold_iff, budget]
   rfl
 

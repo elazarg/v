@@ -45,13 +45,13 @@ def main : IO Unit := do
   assertProgram ["codec", "decode", "8", "3,4"]
     "grant=15 work=15 cells=0 frames=1 first=[11,15] second=[]"
   assertProgram ["booking"] "grant=34 work=34 cells=4 frames=3 first=[9,8] second=[]"
-  for file in ["Scalar", "Loan", "Stream", "Modules", "Replace", "Imports"] do
+  for file in ["Scalar", "Loan", "Stream", "Meter", "Measures", "Modules", "Replace", "Imports"] do
     let result ← IO.Process.output {cmd := "lean", args := #["--run", s!"tests/{file}.lean"]}
     IO.print result.stdout
     IO.eprint result.stderr
     unless result.exitCode == 0 do throw (IO.userError s!"{file} tests failed")
   for file in ["source.py", "contracts.py", "owners.py", "named.py", "log.py", "pop.py", "graph.py",
-      "profile.py", "scalar_review.py", "loan_review.py", "quote_review.py", "review.py", "laws.py"] do
+      "profile.py", "scalar_review.py", "loan_review.py", "quote_review.py", "review.py", "project_review.py", "laws.py"] do
     let result ← IO.Process.output {cmd := "python3", args := #["-B", s!"tests/{file}"]}
     IO.print result.stdout
     IO.eprint result.stderr
