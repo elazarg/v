@@ -94,9 +94,43 @@ private theorem visits_mul_comm (l r : Cost) (d m : Nat) :
   | zero => simp
   | succ m ih => simp [Cost.eval, ih, Nat.mul_comm]
 
+/-- Sum the squares on [d,d+m). Keep the subtraction outside the
+    numerator's positive terms so the identity holds over naturals. -/
+private def squares (d m : Nat) :=
+  let e := d + m
+  (2*e*e*e + e + 3*d*d - (3*e*e + 2*d*d*d + d)) / 6
+
+private theorem visits_square (d m : Nat) :
+    visits (.mul .param .param) true d m = squares d m := by
+  have scaled : 6 * visits (.mul .param .param) true d m +
+      (3*(d+m)*(d+m) + 2*d*d*d + d) =
+      2*(d+m)*(d+m)*(d+m) + (d+m) + 3*d*d := by
+    induction m generalizing d with
+    | zero => simp only [visits]; grind
+    | succ m ih =>
+      rw [visits, Cost.eval, Cost.eval]
+      simp only [Bool.toNat_true]
+      have := ih (d+1)
+      grind
+  unfold squares
+  dsimp only
+  omega
+
+private theorem visits_product {l r : Cost} {a b c e : Nat}
+    (hl : ∀ n, l.eval n = a*n + b) (hr : ∀ n, r.eval n = c*n + e) (d m : Nat) :
+    visits (.mul l r) true d m =
+      a*c*squares d m + (a*e+b*c)*(m*d + triangle m) + m*(b*e) := by
+  rw [← visits_square, ← visits_param]
+  induction m generalizing d with
+  | zero => simp
+  | succ m ih =>
+    simp only [visits, Cost.eval, hl, hr, ih]
+    grind
+
 /-- Retain constants as scalars so either side of a product can scale a sum. -/
 private inductive Price (cost : Cost) (d m : Nat) where
   | scalar (k : Nat) (fixed : ∀ n, cost.eval n = k)
+  | affine (a b : Nat) (linear : ∀ n, cost.eval n = a*n + b)
   | sum (total : Nat) (sound : visits cost true d m = total)
 
 private def Price.result {cost : Cost} {d m : Nat} :
@@ -105,11 +139,16 @@ private def Price.result {cost : Cost} {d m : Nat} :
     induction m generalizing d with
     | zero => simp
     | succ m ih => simp [h, ih, Nat.succ_mul, Nat.add_comm]⟩
+  | .affine a b h => ⟨a * (m*d + triangle m) + m*b, by
+    rw [← visits_param]
+    induction m generalizing d with
+    | zero => simp
+    | succ m ih => simp only [visits, h, Cost.eval, ih]; grind⟩
   | .sum v h => ⟨v, h⟩
 
 private def closedPrice (d m : Nat) : (cost : Cost) → Option (Price cost d m)
   | .lit k => some (.scalar k (fun _ => rfl))
-  | .param => some (.sum (m * d + triangle m) (visits_param d m))
+  | .param => some (.affine 1 0 (by simp [Cost.eval]))
   | .bits k => some (.sum (bitPrefix (d + k + m) - bitPrefix (d + k)) (visits_bits k d m))
   | .add l r => do
     let x ← closedPrice d m l
@@ -117,6 +156,12 @@ private def closedPrice (d m : Nat) : (cost : Cost) → Option (Price cost d m)
     match x, y with
     | .scalar a ha, .scalar b hb =>
       return .scalar (a + b) (by simp [Cost.eval, ha, hb])
+    | .affine a b h, .scalar c g =>
+      return .affine a (b+c) (by simp [Cost.eval, h, g, Nat.add_assoc])
+    | .scalar c g, .affine a b h =>
+      return .affine a (c+b) (by simp [Cost.eval, h, g]; grind)
+    | .affine a b h, .affine c e g =>
+      return .affine (a+c) (b+e) (by simp [Cost.eval, h, g]; grind)
     | _, _ =>
       return .sum (x.result.val + y.result.val) (by
         rw [visits_add]; exact congr (congrArg Nat.add x.result.property) y.result.property)
@@ -132,7 +177,13 @@ private def closedPrice (d m : Nat) : (cost : Cost) → Option (Price cost d m)
       return .sum (a * b) (by rw [visits_scale ha, hb])
     | .sum a ha, .scalar b hb =>
       return .sum (b * a) (by rw [visits_mul_comm, visits_scale hb, ha])
-    | .sum .., .sum .. => none
+    | .scalar c g, .affine a b h =>
+      return .affine (c*a) (c*b) (by simp [Cost.eval, h, g]; grind)
+    | .affine a b h, .scalar c g =>
+      return .affine (a*c) (b*c) (by simp [Cost.eval, h, g]; grind)
+    | .affine a b h, .affine c e g =>
+      return .sum _ (visits_product h g d m)
+    | _, _ => none
 
 private def accumulate (visit : Cost) (d acc : Nat) : Nat → Nat
   | 0 => acc
@@ -144,8 +195,8 @@ private theorem accumulate_eq (visit : Cost) (d acc m : Nat) :
   | zero => simp [accumulate]
   | succ m ih => simp [accumulate, ih, Nat.add_assoc]
 
-/-- Use closed forms for fixed lengths and linear combinations of constants,
-    lengths and shifted bit lengths. Other costs
+/-- Use closed forms for fixed lengths and linear combinations of affine
+    products and shifted bit lengths. Other costs
     are evaluated at each successive length with a tail-recursive sum. -/
 def fastVisits (visit : Cost) (growing : Bool) (d m : Nat) : Nat :=
   if growing then

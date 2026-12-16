@@ -162,7 +162,7 @@ fn report(mut array out, array left, array right, word n) steps infer {
     require('commit first 1 of out on short unchanged' not in checked, checked)
     for call, words, charge in (
         ('report(dst, src, src, 0) -> ok', [], 4),
-        ('report(dst, src, src, 1) -> full', [], 5),
+        ('report(dst, src, src, 1) -> short', [], 5),
         ('collect(dst, src, 0) -> ok', [], 4),
         ('collect(dst, src, 1) -> ok', [23], 10),
         ('report(dst, src, src, 2) -> ok', [2], 12),

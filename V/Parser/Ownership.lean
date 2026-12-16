@@ -149,7 +149,9 @@ private def parseMeasureClaim (exitTag : Option String) (tokens : List Token)
     check that no intervening operation can rearrange named components.
     A join keeps the incoming names only when both arms preserve them. -/
 private def keepsSlots (shape : OwnShape) : OwnStmt → Bool
-  | .word .. | .checkpoint .. | .borrowInto .. | .owners .. => true
+  -- A fixed loan preserves the product. A fallible loan produces a
+  -- sum, so the checker requires a match before any further projection.
+  | .word .. | .checkpoint .. | .borrowInto .. | .borrow .. | .owners .. => true
   | .branch _ yes no | .borrowThen _ _ _ _ yes no =>
     yes.all (fun x => keepsSlots shape x) && no.all (fun x => keepsSlots shape x)
   | .focus side body => match shape with
@@ -459,8 +461,9 @@ def parseOwnFn (tokens : List Token) : Except String (OwnFn × List Token) := do
       parseOwnProof (← expect (.symbol '{') rest) {}
     | _ => pure ({}, rest)
   let rest ← expect (.symbol '{') rest
+  let identifiers := bodyNames rest
   let (body, rest) ← parseOwnBody 0 rest
-  return ({ name, input, output, params, body, hints := proof.hints.reverse,
+  return ({ name, input, output, params, body, source.identifiers := identifiers, hints := proof.hints.reverse,
             measures := proof.measures.reverse,
             conditions := proof.conditions.reverse,
             exitBudgets := proof.exitBudgets.reverse,

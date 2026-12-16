@@ -16,11 +16,23 @@ private theorem Effect.Covers.monoWords {x : A} {s : Nat} {r : Receipt x B s} {e
     Nat.le_trans peak (e.peak.monoWords _ h),
     Nat.le_trans growth (Nat.add_le_add_left (e.growth.monoWords _ h) _), depth⟩
 
+/-- Read a frame extended at the front in constant time. Fin.cases
+    reduces by induction on the index on the pinned compiler. -/
+@[inline] def atExtended (head : α) (tail : Fin k → α) : Fin (k+1) → α
+  | ⟨0, _⟩ => head
+  | ⟨i+1, h⟩ => tail ⟨i, Nat.lt_of_succ_lt_succ h⟩
+
+@[simp] theorem atExtended_succ (head : α) (tail : Fin k → α) (i : Fin k) :
+    atExtended head tail i.succ = tail i := rfl
+
+@[simp] theorem atExtended_zero (head : α) (tail : Fin k → α) :
+    atExtended head tail 0 = head := rfl
+
 def extend (w : Word) (args : Vector Word k) : Vector Word (k+1) :=
-  Vector.ofFn (Fin.cases w fun i => args[i.val])
+  Vector.ofFn (atExtended w fun i => args[i.val])
 
 def prices (cap : Operand k) : Vector (Operand k) (k+1) :=
-  Vector.ofFn (Fin.cases cap Operand.param)
+  Vector.ofFn (atExtended cap Operand.param)
 
 theorem extend_le {w : Word} {cap : Operand k} (h : w.val ≤ (cap.read xs).val) :
     WordsLE (extend w xs) ((prices cap).map (Operand.read xs)) := by
@@ -32,17 +44,27 @@ theorem extend_le {w : Word} {cap : Operand k} (h : w.val ≤ (cap.read xs).val)
 
 def zeroOperand : Operand k := .lit ⟨0, by decide⟩
 
+-- A fact names one operand. Avoid constructing a whole substitution
+-- vector for it, especially when the list of facts is empty.
+private def Operand.close (cap : Operand k) : Operand (k+1) → Operand k
+  | .lit x => .lit x
+  | .param i => atExtended cap Operand.param i
+
+private theorem Operand.close_eq (cap : Operand k) (x : Operand (k+1)) :
+    Operand.close cap x = x.pass (prices cap) := by
+  cases x <;> simp [close, pass, prices]
+
 /-- The lower endpoint preserves zero and successful fit tests. The
     upper endpoint preserves positivity and refusal, and prices work. -/
 private def Facts.outerScope (f : Facts (k+1)) (lo hi : Operand k) : Facts k :=
-  ⟨f.zero.map (Operand.pass (prices lo)), f.positive.map (Operand.pass (prices hi)),
-   f.fits.map (Operand.pass (prices lo)), f.refused.map (Operand.pass (prices hi)), f.stable⟩
+  ⟨f.zero.map (Operand.close lo), f.positive.map (Operand.close hi),
+   f.fits.map (Operand.close lo), f.refused.map (Operand.close hi), f.stable⟩
 
 private theorem subst_mono {w z : Word} (h : w.val ≤ z.val) (op : Operand (k+1)) :
     (op.read (extend w xs)).val ≤ (op.read (extend z xs)).val := by
   cases op with
   | lit => exact Nat.le_refl _
-  | param i => cases i using Fin.cases <;> simp [extend, Operand.read, h]
+  | param i => cases i using Fin.cases <;> simp [extend, Operand.read, h, atExtended]
 
 private theorem subst_prices (a : Operand k) :
     (prices a).map (Operand.read xs) = extend (a.read xs) xs := by
@@ -61,7 +83,7 @@ private theorem Facts.Holds.outerScope {w : Word} {f : Facts (k+1)} {a b : Nat}
   all_goals
     intro j hj
     obtain ⟨i, hi', rfl⟩ := List.mem_map.mp hj
-    rw [Operand.read_pass, subst_prices]
+    rw [Operand.close_eq, Operand.read_pass, subst_prices]
   · have := subst_mono (xs := xs) low i
     have := zero i hi'
     omega

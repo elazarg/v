@@ -468,13 +468,32 @@ private def parseArrayFnHead (tokens : List Token) : Except String (ArrayFn × L
   return ({ name, array, params, budget := none, body := [], returnsWord, inputs },
     ← expect (.word "steps") rest)
 
+/-- Calls in nested paths share the declaration's helper scope. The
+    closing brace of the outer body ends the index. -/
+private def callSites (tokens : List Token) : List (String × Nat) := Id.run do
+  let mut depth := 0
+  let mut call := none
+  let mut sites := []
+  for token in tokens do
+    if let some line := call then
+      if let .word name := token.lexeme then sites := (name, line) :: sites
+    call := none
+    match token.lexeme with
+    | .word "call" => call := some token.line
+    | .symbol '{' => depth := depth + 1
+    | .symbol '}' => if depth == 0 then break else depth := depth - 1
+    | _ => pure ()
+  return sites.reverse
+
 def parseArrayFn (tokens : List Token) : Except String (ArrayFn × List Token) := do
   let (fn, rest) ← parseArrayFnHead tokens
   let (budget, rest) ← parseArrayBudget rest
   let rest ← expect (.symbol '{') rest
+  let identifiers := bodyNames rest
   let (locals, rest) ← parseLocals rest (fn.array :: fn.inputs ++ fn.params) []
+  let calls := callSites rest
   let (body, rest) ← parseArrayFnBody rest
-  return ({ fn with budget, body, locals }, rest)
+  return ({ fn with budget, body, locals, source.calls := calls, source.identifiers := identifiers }, rest)
 
 def parseStreamContract (tokens : List Token) : Except String (ArrayFn × List Token) := do
   let rest ← expect (.word "fn") tokens

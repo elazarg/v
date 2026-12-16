@@ -18,9 +18,12 @@ theorem Tail.Destination.preserves (d : Tail.Destination k r) (result : Result r
     cases result
     simp [store, ne]
 
-def Table.target (table : Table) (name : String) : Except String Function := do
+def Table.target (table : Table) (name : String) (site : SourceLocation := {}) : Except String Function := do
   let some g := table.functions.find? (·.decl.name == name)
-    | throw s!"unknown array function '{name}' (calls require an earlier declaration)"
+    | do
+      if let some reader := table.streams.find? (·.decl.name == name) then
+        throw <| site.atCall name s!"'{name}' requires {reader.decl.inputs.length} read-only array inputs, this call requires a single-array helper"
+      throw <| site.atCall name s!"unknown array function '{name}' (calls require an earlier declaration)"
   return g
 
 def callDestination (f : ArrayFn) (name : String) :
@@ -36,7 +39,7 @@ def compileFixedCall (fs : Table) (f : ArrayFn) (name array : String)
     (args : List Expr) (dest : Option String) : Except String (Tail.FixedCall f.params.length) := do
   if f.inputs.contains array then throw s!"cannot write read-only input '{array}'"
   checkArray f array
-  let g ← fs.target name
+  let g ← fs.target name f.source
   let input ← prepareCall f g.decl args
   let .fixed callee := g.impl
     | throw s!"'{name}' may grow or fail, delegate before any edits or use 'try call ... else return' before edits to continue"

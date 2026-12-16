@@ -26,10 +26,7 @@ private def boundary (s : Store) (draw release burn : Nat) (message : String) :
   settle _ := ⟨message, 0, 0, rfl, none⟩
   balance := by omega
 
-private def wordLiteral (value : Nat) : Except String Word :=
-  match Word.ofNat? value with
-  | some word => .ok word
-  | none => .error s!"word literal {value} exceeds 4294967295"
+open Borrow (wordLiteral)
 
 private def bufferDetails (b : Buffer) : String :=
   s!"length={b.data.size} capacity={b.capacity} words={b.data.toList.map Fin.val}"
@@ -91,7 +88,7 @@ private def schedule {s : Store} {name : String} (t : Store.Taken s name)
     between the guaranteed debit and the provider's actual work. -/
 private def loan {s : Store} {name : String} (owner : Store.Taken s name)
     {b : Buffer} (hb : owner.asset = .buffer b) (fn : String) (inputs : List String)
-    (words : List Word) (reserved frames : Nat) {r : Bool} (result : Borrow.Completion r)
+    (refusal : Refusal) (words : List Word) (reserved frames : Nat) {r : Bool} (result : Borrow.Completion r)
     (after : Buffer) (work scratch spent : Nat) (covered : spent ≤ work) (paid : work ≤ reserved) : Transfer s :=
   let next := owner.rest.put name (.buffer after) owner.gone
   { after := if result.isFull then s else next
@@ -100,11 +97,12 @@ private def loan {s : Store} {name : String} (owner : Store.Taken s name)
     work := 1 + work
     frames := frames
     scratch := scratch
+    refusal
     full := result.isFull
     result := result.word?
     settle := fun _ =>
       let args := String.intercalate ", " (name :: inputs ++ words.map (toString ·.val))
-      let status := if result.isFull then "full" else "ok"
+      let status := if result.isFull then toString refusal else "ok"
       let value := match result.word? with
         | none => ""
         | some x => s!" result={x.val}"
@@ -120,7 +118,7 @@ private def lend {s : Store} {name : String} (owner : Store.Taken s name)
     {b : Buffer} (hb : owner.asset = .buffer b) (f : Borrow.Function)
     (words : Vector Word f.decl.params.length) (space : Nat) : Transfer s :=
   let out := f.code.run b words space
-  loan owner hb f.decl.name [] words.toList (f.entryCost b.data.size b.capacity words) (1 + f.code.depth)
+  loan owner hb f.decl.name [] .full words.toList (f.entryCost b.data.size b.capacity words) (1 + f.code.depth)
     out.result out.after out.work out.scratch out.work (Nat.le_refl _) (f.entryPaid b words space)
 
 /-- All source loans come from the residual store, where the destination
@@ -144,7 +142,7 @@ def stream (table : Borrow.Table) (s : Store) (space : Nat) (fn name : String)
     let out := f.run b inputs words space
     let debit := f.debit reserved out.work out.result.isFull
     have valid := f.debit_sound b inputs words space
-    return loan owner h fn names words.toList reserved (1 + f.depth)
+    return loan owner h fn names f.refusal words.toList reserved (1 + f.depth)
       out.result out.after debit out.scratch out.work valid.1 valid.2
   | _ => throw s!"'{name}' is not an array"
 

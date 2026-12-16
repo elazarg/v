@@ -1,3 +1,4 @@
+import V.Diagnostics
 import V.LinearTypes
 import V.LinearStages
 import V.LinearLoanElaboration
@@ -126,7 +127,7 @@ private def Scope.uninformative (f : Scope) : Operand f.params.length → Bool
   | .param i => f.fullRange i
 
 private def Scope.bind (f : Scope) (name : String) (wide : Bool) : Scope :=
-  ⟨f.origin, name :: f.params, Fin.cases wide f.fullRange, f.extentBound⟩
+  ⟨f.origin, name :: f.params, atExtended wide f.fullRange, f.extentBound⟩
 
 /-- A word test sends the same owner down either path. This internal
     sum is consumed immediately by the ordinary branch combinator. -/
@@ -228,13 +229,17 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Deriv
         let r ← compileBlock arrays ts fs f (if right then x else y) rightBlock
         let ⟨b, step⟩ := consecutive x y right ⟨l.1, (← l.2.finish)⟩ ⟨r.1, (← r.2.finish)⟩
         let ⟨c, tail⟩ ← compileBlock arrays ts fs f b rest
-        return ⟨c, eq.symm ▸ tail.prepend step⟩
+        let result := tail.prepend step
+        result.checkHead
+        return ⟨c, eq.symm ▸ result⟩
       | _ => throw "first and second require a pair of owners"
   let stmt :: tail := body | return ⟨a, .last (.proved Responsive.skip)⟩
   let continueWith (first : Stages.Result f.params.length a) : Except String (Stages.Result f.params.length a) := do
     let ⟨b, step⟩ := first
     let ⟨c, rest⟩ ← compileBlock arrays ts fs f b tail
-    return ⟨c, step.seq rest⟩
+    let result := step.seq rest
+    result.checkHead
+    return ⟨c, result⟩
   let finish (step : Result f.params.length a) := continueWith ⟨step.1, .last step.2⟩
   match stmt with
     | .owners line shape =>
@@ -416,10 +421,13 @@ def compile (types : List LinearType) (owners : List OwnFn) (arrays : Borrow.Tab
     Except String (List Function) := do
   let ts ← TypeEnv.build types
   unless (owners.map OwnFn.name).Nodup do throw "duplicate ownership function"
-  let mut fs := []
-  for f in owners do
+  let blocked := fun (f : OwnFn) (bad : List String) =>
+    (f.body.flatMap OwnStmt.references).any fun
+      | .owner _ name => bad.contains name
+      | _ => false
+  let fs ← checkDeclarations ([] : List Derivations) owners OwnFn.name blocked fun fs f => do
     let impl ← (choose f (elaborate arrays ts fs f)).mapError fun msg => f.source.addContext s!"in {f.name}: {msg}"
-    fs := impl :: fs
+    return impl :: fs
   return fs.reverse.map (·.primary)
 
 end V.Linear

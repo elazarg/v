@@ -1,3 +1,4 @@
+import V.Refusal
 import V.Allocator
 import V.Credit
 
@@ -38,6 +39,7 @@ structure Transfer (before : Store) where
   allowance : Option CallAllowance := none
   scratch : Nat := 0
   full : Bool := false
+  refusal : Refusal := .full
   result : Option Word := none
   settle : Unit → Settlement work
   balance : before.held + need + draw = after.held + give + work + release + burn

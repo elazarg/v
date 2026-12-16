@@ -64,7 +64,7 @@ def check(cli, path, left, right, merged, probes, zeros, cells=11):
             receipt(lines, 'merge(dst, a, b)', 'full', [], emit + budget, 2)
         else:
             receipt(lines, 'merge(dst, a, b)', 'ok', merged, emit + budget, emit + work)
-        receipt(lines, 'tally(empty, a, b)', 'full', [], 2, 2)
+        receipt(lines, 'tally(empty, a, b)', 'short', [], 2, 2)
         tally = 6 + 5 * size
         receipt(lines, 'tally(report, a, b)', 'ok', [sum(left + right) % (2**32)],
                 tally + budget, tally + work)
@@ -133,7 +133,7 @@ def initializers(cli, path):
                 fixture(path, code, body, cells=cells)
                 lines = invoke(cli, 'trace', path).splitlines()
                 for name, words in calls:
-                    status = 'ok' if fits else 'full'
+                    status = 'ok' if fits else ('short' if name.startswith('report') else 'full')
                     event, _ = trace_event(lines, f'call {name} -> {status} ')
                     require(array_words(event) == (words if fits else []), event)
                     cost = fields(event)

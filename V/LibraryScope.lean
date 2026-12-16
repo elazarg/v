@@ -9,6 +9,7 @@ namespace V.Library
 structure Binding where
   ordinal : Nat
   types : List String := []
+  readers : Nat := 0
 
 abbrev Bindings := Std.HashMap String Binding
 
@@ -51,13 +52,13 @@ private def declarations (ordinal : Nat) (src : Parser.Preamble) : Except String
   let mut arrays : Bindings := {}
   for t in src.types do
     if primitive t.name || types.contains t.name then throw s!"duplicate linear type '{t.name}'"
-    types := types.insert t.name ⟨ordinal, t.cases.flatMap (·.2.names)⟩
+    types := types.insert t.name { ordinal, types := t.cases.flatMap (·.2.names) }
   for f in src.owners do
     if owners.contains f.name then throw s!"duplicate ownership function '{f.name}'"
-    owners := owners.insert f.name ⟨ordinal, f.input.names ++ f.output.names⟩
+    owners := owners.insert f.name { ordinal, types := f.input.names ++ f.output.names }
   for f in src.functions do
     if arrays.contains f.name then throw s!"duplicate array function '{f.name}'"
-    arrays := arrays.insert f.name { ordinal }
+    arrays := arrays.insert f.name { ordinal, readers := f.inputs.length }
   return { types, owners, arrays }
 
 private def checkType (scope : Scope) (shape : OwnShape) : Except String Unit := do
@@ -79,6 +80,7 @@ private def checkReference (scope : Scope) : OwnReference → Except String Unit
 def Scope.extend (imports : Scope) (ordinal : Nat) (src : Parser.Preamble) :
     Except String Scope := do
   let words ← imports.words.extend ordinal src.words
+    (independentErrors src.types src.functions src.owners)
   let scope ← { imports with words }.merge (← declarations ordinal src)
   for t in src.types do
     for (_, payload) in t.cases do
@@ -92,7 +94,7 @@ def Scope.extend (imports : Scope) (ordinal : Nat) (src : Parser.Preamble) :
   for f in src.functions do
     for callee in f.calls do
       (checkReference scope (.array callee)).mapError fun msg =>
-        atLine f.source.line "fn" s!"in {f.name}: {msg}"
+        atLine f.source.line "fn" s!"in {f.name}: {f.source.atCall callee msg}"
   return scope
 
 private def select (scope : Scope) (names : List String) : Except String Scope := do

@@ -1,7 +1,7 @@
 import V.Parser.Register
 import V.Parser.Terminal
 import V.Parser.Pool
-import V.WordLink
+import V.DeclarationDiagnostics
 
 namespace V
 open Parser
@@ -36,10 +36,12 @@ private partial def parseTopLevel (tokens : List Token) (reversed : List Decl) :
 
 /-- Parse functions and an optional pool or terminal. -/
 def parseFile (src : String) : Except String (List Decl × Driver) := do
-  let tokens ← tokenize src.toList 1 []
+  let tokens ← tokenize src.toSlice 1 []
   let (decls, driver) ← parseTopLevel tokens []
   if let .pool p := driver then
-    if p.imports.isEmpty then return (decls, .pool (← WordEnv.bindPool {} p))
+    if p.imports.isEmpty then
+      return (decls, .pool (← WordEnv.bindPool {} p
+        (onFailure := independentErrors p.types p.functions p.owners)))
   return (decls, driver)
 
 /-- Parse a function-only or pool file. -/
@@ -66,7 +68,7 @@ def parsePool (src : String) : Except String (List Decl × Pool) := do
 
 /-- Read the library surface as well as its implementation. -/
 def parseModuleSource (src : String) : Except String Preamble := do
-  let tokens ← tokenize src.toList 1 []
+  let tokens ← tokenize src.toSlice 1 []
   let (source, rest) ← parsePreamble tokens true
   let _ ← expect .eof rest
   return source
@@ -92,14 +94,14 @@ def parseTerminal (src : String) : Except String (List Decl × Terminal) := do
 
 /-- Parse one complete cost expression, without a contract keyword. -/
 def parseCostExpr (src : String) : Except String Cost := do
-  let tokens ← tokenize src.toList 1 []
+  let tokens ← tokenize src.toSlice 1 []
   let (cost, rest) ← parseCost tokens
   let _ ← expect .eof rest
   return cost
 
 /-- Parse a scalar or entry-dependent cost as an upper-bound contract. -/
 def parseBudget (src : String) : Except String Contract := do
-  let tokens ← tokenize src.toList 1 []
+  let tokens ← tokenize src.toSlice 1 []
   let (contract, rest) ← parseContractCost .atMost .atMostCases tokens
   let _ ← expect .eof rest
   return contract

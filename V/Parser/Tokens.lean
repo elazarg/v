@@ -1,3 +1,4 @@
+import V.Decimal
 import Std
 
 namespace V.Parser
@@ -26,42 +27,61 @@ private def stringChar (c : Char) : Bool :=
   let code := c.toNat
   code ≥ 32 && !(code ≥ 127 && code ≤ 159) && code != 0x2028 && code != 0x2029 && c != '"'
 
-partial def tokenize (chars : List Char) (line : Nat) (acc : List Token) :
-    Except String (List Token) :=
-  match chars with
-  | [] => .ok ({ lexeme := .eof, line } :: acc).reverse
-  | '/' :: '/' :: rest =>
-    tokenize (rest.dropWhile (· != '\n')) line acc
-  | '"' :: rest =>
-    let (content, remaining) := rest.span stringChar
-    match remaining with
-    | '"' :: rest => tokenize rest line ({ lexeme := .quoted (String.ofList content), line } :: acc)
-    | [] => .error s!"line {line}: unterminated string literal"
-    | _ => .error s!"line {line}: control character in string literal"
-  | c :: '=' :: rest =>
-    if ['=', '!', '<', '>'].contains c then
-      tokenize rest line ({ lexeme := .paired c '=', line } :: acc)
-    else tokenizeSingle c ('=' :: rest) line acc
-  | c :: rest => tokenizeSingle c rest line acc
+/-- Limit recursive descent independently of the number of statements. -/
+def nestingLimit := 1024
 
-where
-  tokenizeSingle (c : Char) (rest : List Char) (line : Nat) (acc : List Token) :
-      Except String (List Token) :=
-    if c == '\n' then
-      tokenize rest (line + 1) acc
-    else if c.isWhitespace then
-      tokenize rest line acc
-    else if identifierStart c then
-      let (suffix, remaining) := rest.span identifierContinue
-      tokenize remaining line ({ lexeme := .word (String.ofList (c :: suffix)), line } :: acc)
-    else if c.isDigit then
-      let (suffix, remaining) := rest.span Char.isDigit
-      let value := (c :: suffix).foldl (fun n digit => n * 10 + digit.toNat - '0'.toNat) 0
-      tokenize remaining line ({ lexeme := .number value, line } :: acc)
-    else if ['(', ')', '{', '}', '[', ']', ';', ',', '.', '+', '-', '*', '/', '%', '=', '<', '>'].contains c then
-      tokenize rest line ({ lexeme := .symbol c, line } :: acc)
-    else
-      .error s!"line {line}: unexpected character '{c}'"
+private def hexDigit (c : Char) : Bool :=
+  c.isDigit || ('a' ≤ c.toLower && c.toLower ≤ 'f')
+
+private def digitValue (c : Char) : Nat :=
+  if c.isDigit then c.toNat - '0'.toNat else c.toLower.toNat - 'a'.toNat + 10
+
+-- Scan directly over the input. A rejected prefix need not allocate the
+-- remaining characters or build a token for each unmatched parenthesis.
+partial def tokenize (src : String.Slice) (line : Nat) (acc : List Token)
+    (depth : Nat := 0) : Except String (List Token) := do
+  let some c := src.front? | return ({ lexeme := .eof, line } :: acc).reverse
+  let rest := src.drop 1
+  if c == '\r' || c == '\n' then
+    let rest := if c == '\r' && rest.front? == some '\n' then rest.drop 1 else rest
+    tokenize rest (line + 1) acc depth
+  else if c.isWhitespace then
+    tokenize rest line acc depth
+  else if c == '/' && rest.front? == some '/' then
+    tokenize (rest.dropWhile (fun x : Char => x != '\n' && x != '\r')) line acc depth
+  else if c == '"' then
+    let content := rest.takeWhile stringChar
+    let tail := rest.dropWhile stringChar
+    match tail.front? with
+    | some '"' => tokenize (tail.drop 1) line (⟨.quoted content.toString, line⟩ :: acc) depth
+    | none => throw s!"line {line}: unterminated string literal"
+    | _ => throw s!"line {line}: control character in string literal"
+  else if ['=', '!', '<', '>'].contains c && rest.front? == some '=' then
+    tokenize (rest.drop 1) line (⟨.paired c '=', line⟩ :: acc) depth
+  else if identifierStart c then
+    let name := src.takeWhile identifierContinue
+    tokenize (src.dropWhile identifierContinue) line (⟨.word name.toString, line⟩ :: acc) depth
+  else if c.isDigit then
+    let hex := c == '0' && rest.front? == some 'x'
+    let start := if hex then rest.drop 1 else src
+    let digit := if hex then hexDigit else Char.isDigit
+    let digits := start.takeWhile digit
+    if digits.isEmpty then throw s!"line {line}: expected hexadecimal digits after '0x'"
+    if digits.utf8ByteSize > decimalLimit then
+      throw s!"line {line}: numeric literal exceeds {decimalLimit} digits"
+    let tail := start.dropWhile digit
+    if tail.front?.any identifierStart then
+      throw s!"line {line}: expected a separator after the number"
+    let base := if hex then 16 else 10
+    let value := digits.foldl (fun n d => n * base + digitValue d) 0
+    tokenize tail line (⟨.number value, line⟩ :: acc) depth
+  else if ['(', ')', '{', '}', '[', ']', ';', ',', '.', '+', '-', '*', '/', '%', '=', '<', '>'].contains c then
+    let next := if ['(', '{', '['].contains c then depth + 1
+      else if [')', '}', ']'].contains c then depth - 1 else depth
+    if next > nestingLimit then throw s!"line {line}: nesting exceeds {nestingLimit} levels"
+    tokenize rest line (⟨.symbol c, line⟩ :: acc) next
+  else
+    throw s!"line {line}: unexpected character '{c}'"
 
 def Lexeme.describe : Lexeme → String
   | .word text => s!"'{text}'"
@@ -102,12 +122,13 @@ def parseCapacity (label : String) (tokens : List Token) :
 
 partial def parseChain [Inhabited α] (operator : Char → Option (α → α → α))
     (operand : List Token → Except String (α × List Token)) (acc : α)
-    (tokens : List Token) : Except String (α × List Token) := do
+    (tokens : List Token) (count : Nat := 0) : Except String (α × List Token) := do
   match tokens with
-  | ⟨.symbol c, _⟩ :: rest =>
+  | ⟨.symbol c, line⟩ :: rest =>
     if let some combine := operator c then
+      if count ≥ nestingLimit then throw s!"line {line}: expression exceeds {nestingLimit} operators"
       let (rhs, remaining) ← operand rest
-      parseChain operator operand (combine acc rhs) remaining
+      parseChain operator operand (combine acc rhs) remaining (count + 1)
     else
       return (acc, tokens)
   | _ => return (acc, tokens)

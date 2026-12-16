@@ -91,35 +91,45 @@ decreasing_by
 def OwnFn.mapExpressions (f : Expr → Except String Expr) (fn : OwnFn) : Except String OwnFn := do
   return { fn with body := ← fn.body.mapM (OwnStmt.mapExpressions f) }
 
+/-- The parser collects leading bare names provisionally. Only the
+    visible signature determines where the word arguments begin. -/
+private def splitArgs (readers : String → Option Nat) (fn : String)
+    (names : List String) (args : List Expr) : List String × List Expr :=
+  match readers fn with
+  | none => (names, args)
+  | some n => (names.take n, (names.drop n).map Expr.var ++ args)
+
 mutual
   /-- Link each child with its own diagnostic site. Site lookup is deferred
       until an error, so successful linking never indexes into a list. -/
-  def Op.mapExpressions (f : Expr → Except String Expr) (op : Op) :
+  def Op.mapExpressions (f : Expr → Except String Expr) (readers : String → Option Nat) (op : Op) :
       Except (OpSite → String) Op := do
     let resolve := fun e => (f e).mapError fun msg site => site.addContext op msg
     match op with
     | .word name value => return .word name (← resolve value)
     | .assign name value => return .assign name (← resolve value)
     | .branch test yes no =>
-      return .branch (← resolve test) (← mapBlock f 0 yes) (← mapBlock f yes.length no)
+      return .branch (← resolve test) (← mapBlock f readers 0 yes) (← mapBlock f readers yes.length no)
     | .apply fn target inputs args delivery success none =>
-      return .apply fn target inputs (← args.mapM resolve) delivery (← mapBlock f 0 success) none
+      let (inputs, args) := splitArgs readers fn inputs args
+      return .apply fn target inputs (← args.mapM resolve) delivery (← mapBlock f readers 0 success) none
     | .apply fn target inputs args delivery success (some fallback) =>
-      return .apply fn target inputs (← args.mapM resolve) delivery (← mapBlock f 0 success)
-        (some (← mapBlock f success.length fallback))
+      let (inputs, args) := splitArgs readers fn inputs args
+      return .apply fn target inputs (← args.mapM resolve) delivery (← mapBlock f readers 0 success)
+        (some (← mapBlock f readers success.length fallback))
     | .bindOwner dest fn source args => return .bindOwner dest fn source (← args.mapM resolve)
     | .push name value => return .push name (← resolve value)
     | .draw .. | .release .. | .burn .. | .queue .. | .array .. | .pop .. | .read ..
     | .write .. | .muladd .. | .move .. | .drop .. | .spawn .. | .spawnFrom ..
     | .grant .. | .dispatch .. | .cancel .. => return op
 
-  private def Op.mapBlock (f : Expr → Except String Expr) (offset : Nat) :
+  private def Op.mapBlock (f : Expr → Except String Expr) (readers : String → Option Nat) (offset : Nat) :
       List Op → Except (OpSite → String) (List Op)
     | [] => pure []
     | child :: rest => do
-      let linked ← (child.mapExpressions f).mapError fun render site =>
+      let linked ← (child.mapExpressions f readers).mapError fun render site =>
         render (site.children[offset]?.getD default)
-      return linked :: (← mapBlock f (offset + 1) rest)
+      return linked :: (← mapBlock f readers (offset + 1) rest)
 end
 
 end V

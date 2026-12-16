@@ -141,7 +141,7 @@ def check_policy(cli, path):
                 checked = invoke(cli, 'check', path)
                 require('may skip commit of first 4 of report' in checked, checked)
                 event, ledger = trace_event(lines, 'call scanHeartbeats(')
-                status = 'full' if tag == 'Short' else 'ok'
+                status = 'short' if tag == 'Short' else 'ok'
                 require(f'-> {status} reserved={reserve} spent={work} returned={reserve - work}' in event,
                         event)
                 require(fields(ledger)['work'] == work + 1, ledger)

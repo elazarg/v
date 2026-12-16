@@ -1,3 +1,4 @@
+import V.Decimal
 import V
 import V.Experiment
 import V.PipeDriver
@@ -6,7 +7,7 @@ open V
 
 private def sourceResult (path : String) : Except String α → IO α
   | .ok result => pure result
-  | .error message => throw (IO.userError s!"{path}: {message}")
+  | .error message => throw (IO.userError (sourceError path message))
 
 private def readSource (path : String) (process : List Decl × Driver → Except String α) : IO α := do
   sourceResult path (process (← Library.load path))
@@ -40,7 +41,7 @@ private def checkedLibrary (path : String) : IO Borrow.Table := do
     Borrow.link pool
 
 private def readNat (label value : String) : IO Nat :=
-  match value.toNat? with
+  match decimal? value with
   | some number => pure number
   | none => throw (IO.userError s!"{label} must be a natural number: {value}")
 
@@ -384,7 +385,15 @@ def main (args : List String) : IO UInt32 := do
     return 0
   catch error =>
     -- One-line diagnostics let scripts compare results across source layouts.
-    let text := error.toString
+    -- Canonical paths identify modules. Render a relative invocation in
+    -- the caller's vocabulary, including the follow-on diagnostics.
+    let mut text := error.toString
+    if let some raw := args[1]? then
+      let path := System.FilePath.mk raw
+      if path.isRelative && (path.extension == some "vlib" || path.extension == some "v") then
+        if let some resolved ← (IO.FS.realPath path).toBaseIO.map Except.toOption then
+          text := text.replace (resolved.toString ++ ":") (raw ++ ":")
+        text := text.replace ((← IO.currentDir).toString ++ "/") ""
     let short := (← IO.getEnv "V_DIAGNOSTICS") == some "short"
     IO.eprintln (if short then (text.takeWhile (· != '\n')).toString else text)
     return 1

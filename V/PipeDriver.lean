@@ -1,3 +1,4 @@
+import V.Decimal
 import V.PipeSession
 import V.Library
 
@@ -38,7 +39,7 @@ private def options (args : List String) : Except String Options := do
   let fs ← flags args
   let get := fun (key : String) => (fs.find? (·.1 == key)).map Prod.snd
   let num := fun (key : String) => (get key).mapM fun s =>
-    match s.toNat? with
+    match decimal? s with
     | some n => Except.ok n
     | none => Except.error s!"{key} expects a natural number"
   let some width ← num "--width" | throw "pipe requires --width N"
@@ -66,7 +67,7 @@ private def parseReply (line : String) : Except String Reply := do
       | throw "read expects two hex digits"
     return .byte b.toUInt8
   | ["write", value] =>
-    let some n := value.toNat? | throw "write expects a positive allowance"
+    let some n := decimal? value | throw "write expects a positive allowance"
     return .accept n
   | ["end"] => return .eof
   | ["wait"] => return .wait

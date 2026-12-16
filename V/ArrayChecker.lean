@@ -68,7 +68,7 @@ private def compileBody (f : ArrayFn) (item : String) (r : Bool) :=
 private def forwardCall (fs : Table) (f : ArrayFn) (r : Bool) (name array : String)
     (args : List Expr) : Except String (Routine f.params.length r) := do
   checkArray f array
-  let g ← fs.target name
+  let g ← fs.target name f.source
   let input ← prepareCall f g.decl args
   if same : g.decl.returnsWord = r then
     let callee : Routine g.decl.params.length r := same ▸ g.impl
@@ -234,7 +234,7 @@ def compileProgram (rule : LoopRule) (fs : Table) (f : ArrayFn) (r : Bool) :
     | .growing prog => return .growing (.guardReturn test ret prog)
   | .tryCall name array args dest :: rest => do
     checkArray f array
-    let g ← fs.target name
+    let g ← fs.target name f.source
     let input ← prepareCall f g.decl args
     let bind ← callDestination f name g.decl.returnsWord dest
     let tail ← compileTail rule fs f false r rest
@@ -352,7 +352,7 @@ private def batchArm (fs : Table) (scope : ArrayFn) (item : String) :
   | [] => return ⟨false, .finish⟩
   | .call name array args none :: rest => do
     checkArray scope array
-    let g ← fs.target name
+    let g ← fs.target name scope.source
     let ⟨cost, pass⟩ ← arguments (loopWord scope item) g args
     -- The extra immutable slot carries this visit's input item.
     let read := fun vars : Vector Word (scope.params.length + 1) =>
@@ -444,7 +444,7 @@ private def compileStreamCore (fs : Table) (f : ArrayFn) (entry : StreamEntry f.
     checkScan scope item src
     checkArray f dst
     unless f.inputs == [src] do throw "a batch call requires a single read-only input"
-    let g ← fs.target name
+    let g ← fs.target name f.source
     let ⟨cost, pass⟩ ← arguments (loopWord scope item) g args
     if child : g.decl.returnsWord = false then
       let callee : Routine g.decl.params.length false := child ▸ g.impl
@@ -530,7 +530,11 @@ def resolveStream (table : Table) (name array : String) (inputs : List String) (
 
 def resolve (table : Table) (name : String) (args : List Nat) :
     Except String ((f : Function) × Vector Word f.decl.params.length) := do
-  let some f := table.functions.find? (·.decl.name == name) | throw s!"unknown array function '{name}'"
+  let some f := table.functions.find? (·.decl.name == name)
+    | do
+      if let some reader := table.streams.find? (·.decl.name == name) then
+        throw s!"'{name}' expects {reader.decl.inputs.length} read-only arrays, got 0"
+      throw s!"unknown array function '{name}'"
   return ⟨f, ← wordArgs f.decl args⟩
 
 /-- Argument values from the live store are irrelevant to name resolution.
@@ -562,6 +566,26 @@ private def validate (fs : Table) (op : Op) : Except (OpSite → String) Unit :=
 termination_by sizeOf op
 decreasing_by exact Op.child_smaller child.property
 
+/-- During diagnostic recovery only, omit all clients of an unavailable
+    array or owner. Names always refer to earlier declarations. -/
+def independentOwners (owners : List OwnFn) (available : String → Bool) : List OwnFn := Id.run do
+  let mut known : Std.HashSet String := {}
+  let mut found := []
+  for f in owners do
+    if (f.body.flatMap OwnStmt.references).all (fun
+        | .owner _ n => known.contains n
+        | .array n => available n
+        | .typeName _ => true) then
+      known := known.insert f.name
+      found := f :: found
+  return found.reverse
+
+private def ownerErrors (p : Pool) (arrays : Table) (_ : List String) : List String :=
+  let available := fun n => arrays.functions.any (·.decl.name == n) || arrays.streams.any (·.decl.name == n)
+  match Linear.compile p.types (independentOwners p.owners available) arrays with
+  | .ok _ => []
+  | .error msg => [msg]
+
 private def linkUsing (inlineCalls : Bool) (p : Pool) (rule : Option LoopRule)
     (source : Table) : Except String Table := do
   unless (p.functions.map ArrayFn.name).Nodup do throw "duplicate array function"
@@ -573,8 +597,9 @@ private def linkUsing (inlineCalls : Bool) (p : Pool) (rule : Option LoopRule)
   for (name, _) in p.wordPrices do
     if p.functions.any (·.name == name) || p.owners.any (·.name == name) then
       throw s!"duplicate function '{name}'"
-  let mut previous : Table := { types := p.types, words := p.wordPrices, dispatch := if inlineCalls then 0 else 1 }
-  for f in p.functions do
+  let initial : Table := { types := p.types, words := p.wordPrices, dispatch := if inlineCalls then 0 else 1 }
+  let blocked := fun (f : ArrayFn) (bad : List String) => f.calls.any bad.contains
+  let previous ← checkDeclarations initial p.functions ArrayFn.name blocked (onFailure := ownerErrors p) fun previous f => do
     let body := if inlineCalls then { f with budget := none } else f
     let context := fun (msg : String) => f.source.addContext s!"in {f.name}: {msg}"
     if body.inputs.isEmpty && f.contract.isNone then
@@ -585,7 +610,7 @@ private def linkUsing (inlineCalls : Bool) (p : Pool) (rule : Option LoopRule)
         | none => do
           let (impl, visit) ← (compileRoutine previous body rule).mapError context
           pure ⟨body, impl, visit⟩
-      previous := { previous with functions := fn :: previous.functions }
+      return { previous with functions := fn :: previous.functions }
     else
       -- A public alias keeps the source witness. An alternate estimate
       -- can be incomparable to it, even when the target does less work.
@@ -595,7 +620,7 @@ private def linkUsing (inlineCalls : Bool) (p : Pool) (rule : Option LoopRule)
         | some stream, _ => pure stream
         | none, some spec => (compileContract previous f spec).mapError context
         | none, none => (compileStream previous body).mapError context
-      previous := { previous with streams := stream :: previous.streams }
+      return { previous with streams := stream :: previous.streams }
   let arrays := { previous with functions := previous.functions.reverse, streams := previous.streams.reverse }
   -- Alternative array prices do not silently reprice already checked ownership contracts.
   let owners ← Linear.compile p.types p.owners (if inlineCalls || rule.isSome then source else arrays)

@@ -1,3 +1,4 @@
+import V.Decimal
 import V.Pool
 
 namespace V.Experiment
@@ -42,7 +43,7 @@ private def options : List String → Except String (List (Limit × List Nat))
     let limit ← Limit.parse flag
     let value :: tail := rest | throw s!"expected a natural number after {flag}"
     let values ← (value.splitOn ",").mapM fun token => do
-      let some n := token.toNat? | throw s!"expected a natural number after {flag}, got '{token}'"
+      let some n := decimal? token | throw s!"expected a natural number after {flag}, got '{token}'"
       pure n
     let more ← options tail
     if more.any (·.1 == limit) then throw s!"duplicate option {flag}"
@@ -73,7 +74,7 @@ private def observation (e : Pool.AuditEvent) : Option String := do
   | .apply .. | .bindOwner .. =>
     -- An owning wrapper can handle a refusal internally. Only report
     -- `full` when that is the transfer's actual exit to the pool.
-    let status := if e.full then " full" else ""
+    let status := e.refusal.elim "" (fun r => s!" {r}")
     let receipt := s!"{op.label}{status} need={e.need} spent={e.spent} returned={e.returned}"
     if let some a := e.allowance then
       return receipt ++ s!" pool_held={e.held}\n    sufficient grant={a.grant} free_cells={a.freeCells} frames={a.frames}"

@@ -1,3 +1,4 @@
+import V.Refusal
 import V.Borrow
 import V.BoundedVisits
 
@@ -554,6 +555,7 @@ structure StreamFn where
       (Stream.growth limit args b.data.size (markers + Stream.bill emits inputs)) depth decl.returnsWord
   admission : Option (Stream.Admission decl plan limit markers emits depth run) := none
   fixed : Option (Stream.Fixed decl plan limit markers emits depth run) := none
+  refusal : Refusal := .full
   commit : Option (Stream.Commit decl plan limit markers emits depth run) := none
 
 /-- The materialization pass starts from the original frame. A leading
@@ -629,7 +631,8 @@ def StreamFn.summary (f : StreamFn) : String :=
   let params := ("mut array " ++ f.decl.array) :: (f.decl.inputs.map ("array " ++ ·) ++
     f.decl.params.map ("word " ++ ·))
   let ret := if f.decl.returnsWord then " returns word" else ""
-  let signature := s!"{f.decl.name}({String.intercalate ", " params}){ret} steps at_most {f.bound.pretty} frames {1+f.depth} n=sum of lengths"
+  let sizeName := if f.decl.params.contains "n" then "n(arrays)" else "n"
+  let signature := s!"{f.decl.name}({String.intercalate ", " params}){ret} steps at_most {f.bound.prettyAt sizeName} frames {1+f.depth} {sizeName}=sum of lengths"
   let terms := (f.decl.inputs.zip f.emits).filterMap fun (name, count) =>
     match count with
     | 0 => none

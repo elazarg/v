@@ -52,7 +52,16 @@ theorem pass_mono (h : p.dominated q = true) (args : Vector (Operand j) k) :
   unfold pass
   induction List.finRange k with
   | nil => exact coefficients.mpr ⟨a, b, fun _ => Nat.le_refl _⟩
-  | cons i is ih => exact add_mono (scale_mono (c i) _) ih
+  | cons i is ih =>
+    have skipZero (a b : Form j) (n : Nat) :
+        (if n = 0 then b else (a.scale n).add b) = (a.scale n).add b := by
+      split
+      · subst n
+        cases b
+        simp [add, scale]
+      · rfl
+    simp only [List.foldr_cons, skipZero] at ih ⊢
+    exact add_mono (scale_mono (c i) _) ih
 
 /-- If the continuation no longer needs space, the checker drops the
     growth term entirely. In either case the old allowance suffices. -/

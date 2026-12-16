@@ -46,9 +46,10 @@ private def parseWordFn (line : Nat) (tokens : List Token) : Except String (Word
       pure (some cap, rest)
   let (resultCap, resultEq, rest) ← wordPromises rest none none
   let rest ← expect (.symbol '{') rest
+  let identifiers := bodyNames rest
   let (locals, rest) ← parseLocals rest params []
   let (body, rest) ← parseArrayFnBody rest
-  return ({ name, params, budget, body, locals, resultCap, resultEq, source := { line } }, rest)
+  return ({ name, params, budget, body, locals, resultCap, resultEq, source := { line, identifiers } }, rest)
 
 /-- Declarations retain source order within each dependency chain. -/
 private partial def parseDeclarations (tokens : List Token) (acc : Preamble) :
@@ -56,17 +57,17 @@ private partial def parseDeclarations (tokens : List Token) (acc : Preamble) :
   match tokens with
   | ⟨.word "fn", line⟩ :: (rest@(_ :: ⟨.symbol '(', _⟩ :: ⟨.word "word", _⟩ :: _))
   | ⟨.word "fn", line⟩ :: (rest@(_ :: ⟨.symbol '(', _⟩ :: ⟨.symbol ')', _⟩ :: _)) =>
-    let (fn, rest) ← parseWordFn line rest
+    let (fn, rest) ← (parseWordFn line rest).mapError (atLine line "declaration")
     parseDeclarations rest { acc with words := fn :: acc.words }
   | ⟨.word "fn", line⟩ :: rest =>
-    let (fn, rest) ← parseArrayFn rest
-    parseDeclarations rest { acc with functions := { fn with source := { line } } :: acc.functions }
+    let (fn, rest) ← (parseArrayFn rest).mapError (atLine line "declaration")
+    parseDeclarations rest { acc with functions := { fn with source.line := line } :: acc.functions }
   | ⟨.word "contract", line⟩ :: rest =>
-    let (fn, rest) ← parseStreamContract rest
-    parseDeclarations rest { acc with functions := { fn with source := { line } } :: acc.functions }
+    let (fn, rest) ← (parseStreamContract rest).mapError (atLine line "declaration")
+    parseDeclarations rest { acc with functions := { fn with source.line := line } :: acc.functions }
   | ⟨.word "own", line⟩ :: rest =>
-    let (fn, rest) ← parseOwnFn rest
-    parseDeclarations rest { acc with owners := { fn with source := { line } } :: acc.owners }
+    let (fn, rest) ← (parseOwnFn rest).mapError (atLine line "declaration")
+    parseDeclarations rest { acc with owners := { fn with source.line := line } :: acc.owners }
   | ⟨.word "linear", _⟩ :: rest =>
     let (decl, rest) ← parseLinearType rest
     parseDeclarations rest { acc with types := decl :: acc.types }
@@ -113,13 +114,15 @@ private partial def parsePoolInputs (tokens : List Token) (reversed : List Strin
     Except String (List String × List Token) := do
   if startsWordArg tokens then return (reversed.reverse, tokens)
   match tokens with
-  | ⟨.symbol ',', _⟩ :: ⟨.word name, _⟩ :: rest =>
-    parsePoolInputs rest (name :: reversed)
+  | ⟨.symbol ',', _⟩ :: ⟨.word name, _⟩ :: rest@(⟨.symbol c, _⟩ :: _) =>
+    if c == ',' || c == ')' then parsePoolInputs rest (name :: reversed)
+    else return (reversed.reverse, tokens)
   | _ => return (reversed.reverse, tokens)
 
 private def parsePoolArg (tokens : List Token) : Except String (Expr × List Token) :=
   match tokens with
-  | ⟨.word "word", _⟩ :: rest => parseExpr rest .pool
+  | ⟨.word "word", line⟩ :: rest =>
+    if startsWordArg (⟨.symbol ',', line⟩ :: tokens) then parseExpr rest .pool else parseExpr tokens .pool
   | _ => parseExpr tokens .pool
 
 private def parseSimpleOp (tokens : List Token) : Except String (Op × List Token) := do

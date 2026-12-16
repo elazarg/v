@@ -38,8 +38,28 @@ inductive Port where
 -- The checker shares those rows. Avoid rewalking their entire expansion.
 attribute [-instance] instDecidableEqPort
 
-instance Port.same : DecidableEq Port := fun a b =>
-  withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) a b (fun _ => instDecidableEqPort a b)
+private def Port.decEqShared (a b : Port) : Decidable (a = b) :=
+  withPtrEqDecEq withPtrEq (fun _ _ _ _ => rfl) a b fun _ =>
+    match a, b with
+    | .pair l r, .pair u v =>
+      match l.decEqShared u with
+      | .isFalse h => .isFalse (by simp [h])
+      | .isTrue h =>
+        match r.decEqShared v with
+        | .isFalse g => .isFalse (by simp [g])
+        | .isTrue g => .isTrue (by rw [h, g])
+    | .choice n t l r, .choice m s u v =>
+      if e : n = m ∧ t = s then
+        match l.decEqShared u with
+        | .isFalse h => .isFalse (by simp [h])
+        | .isTrue h =>
+          match r.decEqShared v with
+          | .isFalse g => .isFalse (by simp [g])
+          | .isTrue g => .isTrue (by rw [e.1, e.2, h, g])
+      else .isFalse (by simp; grind)
+    | x, y => instDecidableEqPort x y
+
+instance Port.same : DecidableEq Port := Port.decEqShared
 
 def Port.name : Port → String
   | .array => "array"

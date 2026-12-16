@@ -1,3 +1,4 @@
+import V.Diagnostics
 import V.ArrayFrame
 import V.WordContract
 import V.MapExpressions
@@ -103,12 +104,22 @@ theorem guarantees (fn : WordFn) (checked : Certified fn)
     simp [Expr.cost, Expr.argsCost] at bound
     exact Nat.le_trans (checked.val.run xs).paid bound
 
-def extend (imports : WordEnv) (ordinal : Nat) (decls : List WordFn) : Except String WordEnv := do
-  let mut env := imports
-  for fn in decls do
+private def depends (bad : List String) : Expr → Bool
+  | .invoke name args _ => bad.contains name || args.any (depends bad)
+  | .select test a b => depends bad test || depends bad a || depends bad b
+  | .bin _ a b | .compare _ a b | .min a b => depends bad a || depends bad b
+  | .lit _ | .var _ | .length _ => false
+
+private def blocked (fn : WordFn) (bad : List String) : Bool :=
+  let check := fun (e : Expr) => if depends bad e then Except.error "blocked" else .ok e
+  fn.locals.any (fun (_, e) => depends bad e) ||
+    fn.body.any (fun stmt => (stmt.mapExpressions check).toOption.isNone)
+
+def extend (imports : WordEnv) (ordinal : Nat) (decls : List WordFn)
+    (onFailure : WordEnv → List String := fun _ => []) : Except String WordEnv := do
+  checkDeclarations imports decls WordFn.name blocked (onFailure := fun env _ => onFailure env) fun env fn => do
     let code ← (env.compile fn).mapError fun msg => fn.source.addContext s!"in {fn.name}: {msg}"
-    env := env.insert fn.name (ordinal, code.val)
-  return env
+    return env.insert fn.name (ordinal, code.val)
 
 def bindArray (env : WordEnv) (fn : ArrayFn) : Except String ArrayFn :=
   (fn.mapExpressions env.resolve).mapError fun msg => fn.source.addContext s!"in {fn.name}: {msg}"
@@ -120,14 +131,17 @@ def prices (env : WordEnv) : List (String × WordCode) :=
   (env.toList.map fun (name, _, code) => (name, code)).mergeSort (·.1 ≤ ·.1)
 
 /-- Resolve calls before preflight, including in skipped continuations. -/
-def bindPool (imports : WordEnv) (p : Pool) : Except String Pool := do
-  let env ← imports.extend 0 p.words
+def bindPool (imports : WordEnv) (p : Pool) (imported : String → Option Nat := fun _ => none)
+    (onFailure : WordEnv → List String := fun _ => []) : Except String Pool := do
+  let env ← imports.extend 0 p.words onFailure
   for name in p.functions.map ArrayFn.name ++ p.owners.map OwnFn.name do
     if env.contains name then throw s!"duplicate function '{name}'"
   let functions ← p.functions.mapM env.bindArray
   let owners ← p.owners.mapM env.bindOwner
+  let arities := Std.HashMap.ofList (functions.map fun fn => (fn.name, fn.inputs.length))
+  let readers := fun name => arities[name]? <|> imported name
   let body ← p.body.zipIdx.mapM fun (op, i) =>
-    (op.mapExpressions env.resolve).mapError fun render => render (p.sites[i]?.getD default)
+    (op.mapExpressions env.resolve readers).mapError fun render => render (p.sites[i]?.getD default)
   return { p with functions, owners, body, words := [], wordPrices := env.prices }
 
 end WordEnv

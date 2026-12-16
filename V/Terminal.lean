@@ -1,3 +1,4 @@
+import V.Decimal
 import V.Turn
 
 namespace V.Terminal
@@ -140,7 +141,7 @@ def respond (r : Ready t) (s : Session t) (line : String) : Except String (Sessi
   | none, [] => return execute event 0 s.regs
   | none, _ => throw s!"usage: {name}"
   | some p, [value] =>
-    let some a := value.toNat? | throw s!"expected a natural number for '{p}'"
+    let some a := decimal? value | throw s!"expected a natural number for '{p}'"
     return execute event a s.regs
   | some p, _ => throw s!"usage: {name} {p}"
 

@@ -10,7 +10,7 @@ local instance : NeZero radix := ⟨by decide⟩
 
 variable {k : Nat}
 
-private def flag (op : Cmp) (a b : WordTerm k) : WordTerm k :=
+private def flagRight (op : Cmp) (a b : WordTerm k) : WordTerm k :=
   match a, b with
   | .lit x, .lit y => .lit (op.evalWord x y)
   | _, .lit y =>
@@ -27,9 +27,9 @@ private def flag (op : Cmp) (a b : WordTerm k) : WordTerm k :=
     else .cmp op a b
   | _, _ => .cmp op a b
 
-private theorem eval_flag (xs : Vector Word k) (op : Cmp) (a b : WordTerm k) :
-    (flag op a b).eval xs = op.evalWord (a.eval xs) (b.eval xs) := by
-  unfold flag
+private theorem eval_flagRight (xs : Vector Word k) (op : Cmp) (a b : WordTerm k) :
+    (flagRight op a b).eval xs = op.evalWord (a.eval xs) (b.eval xs) := by
+  unfold flagRight
   split
   · rfl
   · split
@@ -43,9 +43,40 @@ private theorem eval_flag (xs : Vector Word k) (op : Cmp) (a b : WordTerm k) :
       · rfl
   · rfl
 
+private def reverseCmp : Cmp → Cmp
+  | .eq => .eq | .ne => .ne
+  | .lt => .gt | .le => .ge
+  | .gt => .lt | .ge => .le
+
+private theorem reverseCmp_eval (op : Cmp) (x y : Word) :
+    (reverseCmp op).evalWord y x = op.evalWord x y := by
+  cases op <;> simp [reverseCmp, Cmp.evalWord, Cmp.test] <;> grind
+
+-- Keep constants on the right for the zero and one rules. Orient the
+-- remaining comparisons so reversed operands have one normal form.
+private def shouldSwap (op : Cmp) (a b : WordTerm k) : Bool :=
+  match a, b with
+    | _, .lit _ => false
+    | .lit _, _ => true
+    | _, _ => match op with
+      | .eq | .ne => compare a b == .gt
+      | .gt | .ge => true
+      | _ => false
+
+def flag (op : Cmp) (a b : WordTerm k) : WordTerm k :=
+  if a = b then .lit (op.evalWord 0 0) else
+  if shouldSwap op a b then flagRight (reverseCmp op) b a else flagRight op a b
+
+theorem eval_flag (xs : Vector Word k) (op : Cmp) (a b : WordTerm k) :
+    (flag op a b).eval xs = op.evalWord (a.eval xs) (b.eval xs) := by
+  unfold flag
+  split
+  · subst b; cases op <;> simp [eval, Cmp.evalWord, Cmp.test]
+  split <;> simp only [eval_flagRight, reverseCmp_eval]
+
 private def chooseLit (w : Word) (a b : WordTerm k) := if w.val != 0 then a else b
 
-private def mux (t a b : WordTerm k) : WordTerm k :=
+private def muxBase (t a b : WordTerm k) : WordTerm k :=
   if a = b then a else
   match t with
   | .lit w => chooseLit w a b
@@ -58,9 +89,9 @@ private theorem eval_chooseLit (xs : Vector Word k) (w : Word) (a b : WordTerm k
   unfold chooseLit Word.select
   split <;> rfl
 
-private theorem eval_mux (xs : Vector Word k) (t a b : WordTerm k) :
-    (mux t a b).eval xs = Word.select (t.eval xs) (a.eval xs) (b.eval xs) := by
-  unfold mux
+private theorem eval_muxBase (xs : Vector Word k) (t a b : WordTerm k) :
+    (muxBase t a b).eval xs = Word.select (t.eval xs) (a.eval xs) (b.eval xs) := by
+  unfold muxBase
   split
   · subst b; simp [Word.select]
   split
@@ -75,15 +106,67 @@ private theorem eval_mux (xs : Vector Word k) (t a b : WordTerm k) :
     · rfl
   · rfl
 
-private def arith (op : Bin) (a b : WordTerm k) : WordTerm k :=
+def onEdge (t : WordTerm k) (take : Bool) (v : WordTerm k) : WordTerm k :=
+  match v with
+  | .choose c y n => if t = c then (if take then y else n) else v
+  | _ => v
+
+theorem eval_onEdge (xs : Vector Word k) (t v : WordTerm k) :
+    (onEdge t ((t.eval xs).val != 0) v).eval xs = v.eval xs := by
+  unfold onEdge
+  split
+  · split
+    · rename_i c y n eq
+      subst t
+      by_cases h : (c.eval xs).val != 0 <;> simp [h, eval, Word.select]
+    · rfl
+  · rfl
+
+private def flatten : WordTerm k → WordTerm k
+  | .choose t a b => .choose t (onEdge t true a) (onEdge t false b)
+  | v => v
+
+private theorem eval_flatten (xs : Vector Word k) (v : WordTerm k) :
+    v.flatten.eval xs = v.eval xs := by
+  unfold flatten
+  split
+  · rename_i t a b
+    have ha := eval_onEdge xs t a
+    have hb := eval_onEdge xs t b
+    simp only [eval, Word.select]
+    cases h : ((t.eval xs).val != 0) <;> simp_all
+  · rfl
+
+/-- Orient complementary guards at the selection, where the arms
+    can be exchanged without assuming that every word is a flag. -/
+def mux (t a b : WordTerm k) : WordTerm k :=
+  flatten <| match t with
+  | .cmp .ne x y => muxBase (.cmp .eq x y) b a
+  | .cmp .ge x y => muxBase (.cmp .lt x y) b a
+  | .cmp .gt x y => muxBase (.cmp .le x y) b a
+  | _ => muxBase t a b
+
+theorem eval_mux (xs : Vector Word k) (t a b : WordTerm k) :
+    (mux t a b).eval xs = Word.select (t.eval xs) (a.eval xs) (b.eval xs) := by
+  unfold mux
+  rw [eval_flatten]
+  split
+  all_goals rw [eval_muxBase]
+  all_goals first | rfl | (simp [eval, Cmp.evalWord, Cmp.test, Word.select]; split <;> simp_all <;> grind)
+
+def arith (op : Bin) (a b : WordTerm k) : WordTerm k :=
   match a, b with
   | .lit x, .lit y => .lit (op.evalWord x y)
   | _, .lit y =>
-    if op = .add ∧ y.val = 0 then a else
+    if y.val = 0 then
+      match op with
+      | .add | .sub | .mod => a
+      | .mul | .div => .lit 0
+    else
     if (op = .mul ∨ op = .div) ∧ y.val = 1 then a else .bin op a b
   | _, _ => .bin op a b
 
-private theorem eval_arith (xs : Vector Word k) (op : Bin) (a b : WordTerm k) :
+theorem eval_arith (xs : Vector Word k) (op : Bin) (a b : WordTerm k) :
     (arith op a b).eval xs = op.evalWord (a.eval xs) (b.eval xs) := by
   unfold arith
   split
@@ -91,7 +174,7 @@ private theorem eval_arith (xs : Vector Word k) (op : Bin) (a b : WordTerm k) :
   · split
     · rename_i h
       apply Fin.ext
-      simp [Bin.evalWord, h.1, h.2, eval, Nat.mod_eq_of_lt (a.eval xs).isLt]
+      cases op <;> simp [Bin.evalWord, h, eval, Nat.mod_eq_of_lt (a.eval xs).isLt, Nat.add_mod_right]
     · split
       · rename_i h
         apply Fin.ext
@@ -100,11 +183,11 @@ private theorem eval_arith (xs : Vector Word k) (op : Bin) (a b : WordTerm k) :
       · rfl
   · rfl
 
-private def meet (a b : WordTerm k) : WordTerm k :=
+def meet (a b : WordTerm k) : WordTerm k :=
   if a = b then a else
   if compare a b == .gt then .minimum b a else .minimum a b
 
-private theorem eval_meet (xs : Vector Word k) (a b : WordTerm k) :
+theorem eval_meet (xs : Vector Word k) (a b : WordTerm k) :
     (meet a b).eval xs = min (a.eval xs) (b.eval xs) := by
   unfold meet
   split

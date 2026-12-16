@@ -255,6 +255,7 @@ def commit (decl : ArrayFn) (void : decl.returnsWord = false) (initial : Nat)
       decl, bound := pub.bound, plan := pub.plan, emits := [], markers := 0, limit := none, depth := 0
       ceiling := pub.ceiling
       run b inputs args space := (checked b inputs args space).val
+      refusal := .short
       commit := some ⟨fields.length, by simpa [List.length_pos_iff] using empty,
         fun b inputs args space => (checked b inputs args space).property⟩
     }

@@ -20,7 +20,7 @@ private def readParsed (path : FilePath) (parseSource : String → Except String
     catch err => throw (IO.userError s!"{path}: {err}")
   match parseSource source with
   | .ok parsed => return parsed
-  | .error msg => throw (IO.userError s!"{path}: {msg}")
+  | .error msg => throw (IO.userError (sourceError path.toString msg))
 
 private def importPath (importer : FilePath) (name : String) : IO FilePath := do
   let relative : FilePath := ⟨name⟩
@@ -33,7 +33,7 @@ private def importPath (importer : FilePath) (name : String) : IO FilePath := do
 private def checked (path : FilePath) (result : Except String α) : IO α :=
   match result with
   | .ok value => pure value
-  | .error msg => throw (IO.userError s!"{path}: {msg}")
+  | .error msg => throw (IO.userError (sourceError path.toString msg))
 
 mutual
   private partial def loadLibrary (path : FilePath) (active : List FilePath)
@@ -42,6 +42,8 @@ mutual
       let cycle := String.intercalate " -> " ((path :: active).reverse.map FilePath.toString)
       throw (IO.userError s!"library import cycle: {cycle}")
     if let some surface := loaded.surfaces[path]? then return (loaded, surface)
+    if active.length ≥ Parser.nestingLimit then
+      throw (IO.userError s!"{path}: import depth exceeds {Parser.nestingLimit} libraries")
     let source ← readParsed path parseModuleSource
     let (loaded, imports) ← loadImports path (path :: active) loaded source.imports
     let scope ← checked path (imports.extend loaded.surfaces.size source)
@@ -113,7 +115,8 @@ def loadWithOrigins (path : FilePath) : IO (List Decl × Driver × List (FilePat
   if pool.imports.isEmpty then return (decls, .pool pool, [])
   let canonical ← IO.FS.realPath path
   let (loaded, root) ← loadImports canonical [] {} pool.imports
-  let pool ← checked path (root.words.bindPool pool)
+  let pool ← checked path (root.words.bindPool pool (fun name => root.arrays[name]?.map (·.readers))
+    (independentErrors pool.types pool.functions pool.owners))
   let (pool, origins) := loaded.linkPool root pool
   return (decls, .pool pool, origins)
 

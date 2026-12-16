@@ -3,6 +3,19 @@ import V.Parser.Tokens
 
 namespace V.Parser
 
+/-- Index identifier tokens in a single body, including nested blocks.
+    Stop at its own closing brace so later declarations cannot interfere. -/
+def bodyNames (tokens : List Token) : List (String × Nat) := Id.run do
+  let mut depth := 0
+  let mut names := []
+  for token in tokens do
+    match token.lexeme with
+    | .symbol '{' => depth := depth + 1
+    | .symbol '}' => if depth == 0 then break else depth := depth - 1
+    | .word name => names := (name, token.line) :: names
+    | _ => pure ()
+  return names.reverse
+
 def parseWordRef (tokens : List Token) : Except String (String × List Token) := do
   let (name, rest) ← parseName tokens "a word name"
   match rest with

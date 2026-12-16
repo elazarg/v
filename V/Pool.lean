@@ -198,7 +198,7 @@ structure AuditEvent where
   need : Nat
   spent : Nat
   returned : Nat
-  full : Bool
+  refusal : Option Refusal
   allowance : Option CallAllowance
   held : Nat
   /-- Retain structured observations only on the audit path. A later
@@ -248,7 +248,7 @@ private def Plan.commit (record : Bool) (plan : Plan p) (t : Transfer plan.state
       let overlap := if t.scratch == 0 then "" else s!" during={t.after.cells + t.scratch}"
       let ledger := s!"work={event.spent} host={s.host} free={s.free + extra} held={s.store.held} cells={s.store.cells}{overlap} slots={s.store.slots} burned={s.burned}"
       let row : AuditEvent := ⟨event.message, ledger, op, t.need, event.spent, t.give + event.extra,
-        t.full, t.allowance, s.store.held, t.after, t.result, event.scalar⟩
+        (if t.full then some t.refusal else none), t.allowance, s.store.held, t.after, t.result, event.scalar⟩
       ⟨prior.spent + event.spent, extra, row :: prior.events, by
         have h := next.property.1
         have ha := prior.exactSum
@@ -260,13 +260,14 @@ private def Plan.commit (record : Bool) (plan : Plan p) (t : Transfer plan.state
 
 /-- Resolve the exit separately from executing either continuation. The
     transfer for a delivered word starts after settling the entire loan. -/
-private def route (env : List Entry) (op : Op) (s : Store) (full : Bool)
+private def route (env : List Entry) (op : Op) (s : Store) (full : Bool) (reason : Refusal)
     (result : Option Word) : Except String (Bool × Option (Transfer s)) := do
   if full then
     match op with
     | .apply _ _ _ _ _ _ (some _) =>
       return (true, none)
     | .apply fn _ _ _ _ _ none =>
+      if reason = .short then throw s!"'{fn}' destination too short for commit, missing else block"
       throw s!"'{fn}' could not reserve space, missing else block"
     | _ => throw "unhandled allocation failure"
   match op with
@@ -280,9 +281,9 @@ private def route (env : List Entry) (op : Op) (s : Store) (full : Bool)
   | _ => return (false, none)
 
 private def Plan.continueWith (record : Bool) (env : List Entry) (op : Op)
-    (next : Plan p) (full : Bool) (result : Option Word) :
+    (next : Plan p) (full : Bool) (reason : Refusal) (result : Option Word) :
     Except String (Plan p × Bool) := do
-  let (alternate, delivery) ← route env op next.state.store full result
+  let (alternate, delivery) ← route env op next.state.store full reason result
   match delivery with
   | none => return (next, alternate)
   | some t => return (← next.commit record t, alternate)
@@ -304,7 +305,7 @@ private def Plan.advance (record : Bool) (plan : Plan p) (env : List Entry) (op 
   let space := p.cells - plan.state.store.cells
   let t ← quote env plan.state.store op plan.functions space plan.state.preflightCall
   let next ← plan.commit record t (some op)
-  next.continueWith record env op t.full t.result
+  next.continueWith record env op t.full t.refusal t.result
 
 @[simp] private theorem Plan.withoutTrace_state (plan : Plan p) :
     plan.withoutTrace.state = plan.state := rfl
@@ -322,12 +323,12 @@ private def forgetStep (r : Plan p × Bool) : Plan p × Bool :=
   (r.1.withoutTrace, r.2)
 
 private theorem Plan.continueWith_withoutTrace (env : List Entry) (op : Op)
-    (next : Plan p) (full : Bool) (result : Option Word) :
-    next.withoutTrace.continueWith false env op full result =
-      (next.continueWith true env op full result).map forgetStep := by
+    (next : Plan p) (full : Bool) (reason : Refusal) (result : Option Word) :
+    next.withoutTrace.continueWith false env op full reason result =
+      (next.continueWith true env op full reason result).map forgetStep := by
   unfold Plan.continueWith
   simp only [Plan.withoutTrace_state]
-  cases route env op next.state.store full result with
+  cases route env op next.state.store full reason result with
   | error => rfl
   | ok pair =>
     obtain ⟨alternate, delivery⟩ := pair
@@ -352,7 +353,7 @@ private theorem Plan.advance_withoutTrace (plan : Plan p) (env : List Entry) (op
     rw [Plan.commit_withoutTrace]
     cases plan.commit true t (some op) with
     | error => rfl
-    | ok next => exact next.continueWith_withoutTrace env op t.full t.result
+    | ok next => exact next.continueWith_withoutTrace env op t.full t.refusal t.result
 
 /-- Look up source lines only on failure. A nested operation is indexed
     within the combined children of both continuations. -/

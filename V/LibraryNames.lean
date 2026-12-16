@@ -90,6 +90,7 @@ private def renameArrayStmt (names : Names) (stmt : ArrayStmt) : ArrayStmt :=
 def renameArray (names : Names) (fn : ArrayFn) : ArrayFn :=
   { fn with
     name := names.array fn.name
+    source.calls := fn.source.calls.map fun (name, line) => (names.array name, line)
     contract := fn.contract.map fun c => { c with target := names.array c.target }
     body := fn.body.map names.renameArrayStmt }
 

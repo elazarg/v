@@ -56,7 +56,7 @@ def check_commit(cli, path, short):
     lines = invoke(cli, 'trace', path).splitlines()
     call, ledger = trace_event(lines, 'call tally(dst, word, right, 4294967295, 4294967295) -> ')
     status = call.split(' -> ', 1)[1].split()[0]
-    require(status == ('full' if short else 'ok'), call)
+    require(status == ('short' if short else 'ok'), call)
     expected = [99] if short else [1, 4294967294, 98]
     require(array_words(call) == expected and fields(call)['capacity'] == 4, call)
     require(fields(call)['reads'] == 1 and fields(ledger)['work'] == fields(call)['spent'] + 2,
@@ -143,7 +143,7 @@ def check_reservation(cli, path):
     require('commit first 2 of dst on short unchanged' in checked and
             'if len(dst) < 2 then 2 else' in checked and 'pool work<=11 ' in checked, checked)
     trace = invoke(cli, 'trace', path)
-    require('full reserved=2 spent=2 returned=0' in trace and 'free=0 work=11' in trace, trace)
+    require('short reserved=2 spent=2 returned=0' in trace and 'free=0 work=11' in trace, trace)
     path.write_text(source.replace('draw 8;', 'draw 7;'))
     error = invoke(cli, 'check', path, accept=False)
     require('need 4 free steps, only 3 guaranteed' in error, error)

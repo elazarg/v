@@ -10,13 +10,34 @@ def atLine (line : Nat) (label msg : String) : String :=
 structure SourceLocation where
   line : Nat := 0
   path : String := ""
+  calls : List (String × Nat) := []
+  identifiers : List (String × Nat) := []
   deriving Repr, Inhabited
 
+/-- A lookup failure applies to every use of this name. Report the first
+    such call in source order and retain the declaration as context. -/
+def SourceLocation.atCall (loc : SourceLocation) (name msg : String) : String :=
+  match loc.calls.lookup name with
+  | some line => atLine line s!"call {name}" msg
+  | none => msg
+
+/-- While lookup errors still carry text, narrow the location only when
+    one quoted identifier has an unambiguous line. Keep existing call
+    sites, explicit labels and declaration-level proof errors intact. -/
+private def SourceLocation.errorLine (loc : SourceLocation) (msg : String) : Nat := Id.run do
+  if msg.contains "\n" then return loc.line
+  let [reason, name, _] := msg.splitOn "'" | return loc.line
+  unless reason.contains "unknown " || reason.contains "cannot assign" do return loc.line
+  let some line := loc.identifiers.lookup name | return loc.line
+  if loc.identifiers.any (fun (n,l) => n == name && l != line) then return loc.line
+  return line
+
 def SourceLocation.addContext (loc : SourceLocation) (msg : String) : String :=
-  if loc.line == 0 then
+  let line := loc.errorLine msg
+  if line == 0 then
     if loc.path.isEmpty then msg else s!"{loc.path}: {msg}"
-  else if loc.path.isEmpty then s!"{msg}\n  at line {loc.line}"
-  else s!"{msg}\n  at {loc.path}:{loc.line}"
+  else if loc.path.isEmpty then s!"{msg}\n  at line {line}"
+  else s!"{msg}\n  at {loc.path}:{line}"
 
 /-- An evaluated value and the work spent under a static allowance. -/
 structure Timed (α : Type) (cost : Nat) where

@@ -24,25 +24,52 @@ inductive Stages (k : Nat) : Port → Port → Type where
   | last {a b} (code : Elaborated k a b) : Stages k a b
   | cut {a b c} (code : Elaborated k a b) (goals : List (MeasureGoal k)) (rest : Stages k b c) : Stages k a c
 
+-- Reject oversized coefficients before another composition or rendering.
+def coefficientBits := 4096
+
+def coefficientFits (n : Nat) : Bool := n.log2 < coefficientBits
+
+def Form.fits (a : Form k) : Bool :=
+  coefficientFits a.base && coefficientFits a.cap && a.weights.toArray.all coefficientFits
+
 namespace Stages
 open Code (Responsive)
 variable {k : Nat} {a b c d : Port}
 
 abbrev Result (k : Nat) (a : Port) := (b : Port) × Stages k a b
 
+private def timeFits (a : Time k) : Bool :=
+  a.linear.fits && a.terms.all (fun (_, n) => coefficientFits n)
+
+private def upperFits (a : Upper k) : Bool := timeFits a.head && a.tail.all timeFits
+
+private def checkSize (u : Elaborated k a b) : Except String Unit := do
+  unless u.requiredSpace.fits && u.code.flow.edges.all (fun (_, e) =>
+    e.growth.fits && timeFits e.debit && upperFits e.peak && upperFits e.grant) do
+    throw s!"ownership bound exceeds the {coefficientBits}-bit coefficient limit"
+
+def checkHead : Stages k a b → Except String Unit
+  | .last u => checkSize u
+  | .cut u _ _ => checkSize u
+
 /-- Check each goal against the accumulated prefix. No new fact is
     inserted into the continuation, even when the check succeeds. -/
 private def finishWith {b : Port} (head : Elaborated k a b) :
     Stages k b c → Except String (Elaborated k a c)
-  | .last u => pure (head.seq u)
+  | .last u => do
+    let done := head.seq u
+    checkSize done
+    return done
   | .cut u goals us => do
     let done := head.seq u
+    checkSize done
     checkGoals done.code.flow goals
     finishWith done us
 
 def finish : Stages k a b → Except String (Elaborated k a b)
-  | .last u => pure u
+  | .last u => do checkSize u; return u
   | .cut u goals us => do
+    checkSize u
     checkGoals u.code.flow goals
     us.finishWith u
 

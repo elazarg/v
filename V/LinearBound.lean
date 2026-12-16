@@ -130,7 +130,8 @@ def after (a extra : Form k) : Form k := a.add (extra.scale a.cap)
 
 def pass (a : Form j) (args : Vector (Operand k) j) : Form k :=
   (List.finRange j).foldr (fun i acc =>
-    ((operand args[i.val]).scale a.weights[i.val]).add acc)
+    if a.weights[i.val] = 0 then acc else
+      ((operand args[i.val]).scale a.weights[i.val]).add acc)
     ⟨a.base, a.cap, Vector.replicate k 0⟩
 
 @[simp] theorem eval_pass (a : Form j) (args : Vector (Operand k) j)
@@ -145,6 +146,9 @@ def pass (a : Form j) (args : Vector (Operand k) j) : Form k :=
     induction List.finRange k <;> simp_all
   | cons i is ih =>
     simp only [List.foldr_cons]
+    split
+    · rename_i zero
+      simp [ih, dot, zero]
     rw [eval_add, eval_scale, eval_operand, ih]
     simp [dot, Nat.add_left_comm]
 

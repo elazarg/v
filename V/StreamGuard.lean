@@ -47,6 +47,7 @@ def StreamFn.guard (f : StreamFn) (stmt : ArrayStmt) (budget : Option Cost)
         by rw [ite_eq_right hit] at paid; exact Nat.le_trans (Nat.add_le_add_left out.paid _) paid,
         out.fits, out.length, out.peak, out.unchanged⟩
   return {
+    refusal := f.refusal
     decl, bound, plan, limit := f.limit, depth := f.depth, markers := f.markers, emits := f.emits
     ceiling b inputs := by
       unfold plan
@@ -85,6 +86,7 @@ def StreamFn.withFrame (f : StreamFn) (decl : ArrayFn) (initial : Nat)
   let some proof := estimate.proveBound bound | throw (estimate.boundFailure bound)
   if ret : f.decl.returnsWord = decl.returnsWord then
     return {
+      refusal := f.refusal
       decl, bound, plan := .uniform bound, ceiling _ _ := Nat.le_refl _
       emits := f.emits, markers := f.markers, depth := f.depth
       run b inputs args space := by

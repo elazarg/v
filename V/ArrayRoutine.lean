@@ -148,23 +148,23 @@ theorem Function.entryCost_le (f : Function) (len capacity : Nat)
   · simpa [entryCost, code, Routine.code, Program.entryCost, Program.plain] using p.quote_le len words
   · exact Nat.le_refl _
 
-private def Routine.effect (names : List String) : Routine k r → String
+private def Routine.effect (names : List String) (sizeName : String) : Routine k r → String
   | .fixed p =>
-    let fixed := "length n capacity unchanged"
+    let fixed := s!"length {sizeName} capacity unchanged"
     match p.wordBound with
     | none => fixed
     | some price =>
-      let sizeName := if names.contains "n" then "n(array)" else "n"
       s!"{fixed} with_words steps at_most {price.val.prettyWith names sizeName}"
-  | .growing p => s!"length n..n+1 may reserve when_spare steps at_most {p.spareBound.pretty}"
+  | .growing p => s!"length {sizeName}..{sizeName}+1 may reserve when_spare steps at_most {p.spareBound.prettyAt sizeName}"
 
 def Function.summary (f : Function) : String :=
+  let sizeName := if f.decl.params.contains "n" then "n(array)" else "n"
   let params := ("mut array " ++ f.decl.array) :: f.decl.params.map ("word " ++ ·)
   let result := if f.decl.returnsWord then " returns word" else ""
   let visit := match f.visit with
     | none => ""
     | some v => s!" append only below {f.decl.params[v.index.val]}"
-  s!"{f.decl.name}({String.intercalate ", " params}){result} steps at_most {f.code.bound.pretty} frames {1 + f.code.depth} {f.impl.effect f.decl.params}{visit}"
+  s!"{f.decl.name}({String.intercalate ", " params}){result} steps at_most {f.code.bound.prettyAt sizeName} frames {1 + f.code.depth} {f.impl.effect f.decl.params sizeName}{visit}"
 
 private def typeSummary (d : LinearType) : String :=
   if d.publicCases then

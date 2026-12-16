@@ -164,7 +164,7 @@ private theorem Coeffs.eval_horner (xs : Coeffs) (n : Nat) :
     | add a b => by_cases hk : k = 0 <;> simp [Cost.eval, hk]
     | mul a b => by_cases hk : k = 0 <;> simp [Cost.eval, hk]
 
-private def Coeffs.terms : Coeffs → Nat → List String → List String
+private def Coeffs.terms (size : String) : Coeffs → Nat → List String → List String
   | [], _, terms => terms
   | coefficient :: rest, degree, terms =>
     let nextTerms :=
@@ -172,10 +172,10 @@ private def Coeffs.terms : Coeffs → Nat → List String → List String
       | 0, _ => terms
       | k, 0 => toString k :: terms
       | k, d + 1 =>
-        let power := String.intercalate "*" (List.replicate (d + 1) "n")
+        let power := String.intercalate "*" (List.replicate (d + 1) size)
         let term := if k == 1 then power else toString k ++ "*" ++ power
         term :: terms
-    Coeffs.terms rest (degree + 1) nextTerms
+    Coeffs.terms size rest (degree + 1) nextTerms
 
 /- A sparse outer polynomial indexes the ordinary size polynomials by
    products of bit lengths. Each key is a sorted list of size offsets.
@@ -435,14 +435,16 @@ theorem Cost.le_join_right (a b : Cost) (n : Nat) : b.eval n ≤ (a.join b).eval
   rw [Cost.join, Terms.eval_contract, ← Terms.value_expand b n]
   exact (Terms.join_sound n _ _).2
 
-def Cost.pretty (c : Cost) : String :=
+def Cost.prettyAt (c : Cost) (size : String) : String :=
   let terms := ((Terms.expand c).mergeSort fun a b => a.1.degree ≥ b.1.degree).flatMap fun (key, xs) =>
-    let suffix := key.offsets.map fun k => if k == 0 then "bits(n)" else s!"bits(n + {k})"
-    (xs.terms 0 []).map fun term =>
+    let suffix := key.offsets.map fun k => if k == 0 then s!"bits({size})" else s!"bits({size} + {k})"
+    (xs.terms size 0 []).map fun term =>
       String.intercalate "*" ((if term == "1" && !suffix.isEmpty then [] else [term]) ++ suffix)
   match terms with
   | [] => "0"
   | _ => String.intercalate " + " terms
+
+def Cost.pretty (c : Cost) : String := c.prettyAt "n"
 
 #guard (Cost.mul (.add .param (.lit 1)) (.add .param (.lit 2))).pretty ==
   "n*n + 3*n + 2"
@@ -454,5 +456,6 @@ example : (Cost.mul (.lit 0) .param).normalize = .lit 0 := rfl
 example : (Cost.add .param (.lit 0)).normalize = .param := rfl
 example : (Cost.mul (.add .param (.lit 1)) (.add .param (.lit 2))).normalize =
     .add (.lit 2) (.mul .param (.add (.lit 3) .param)) := rfl
+
 
 end V

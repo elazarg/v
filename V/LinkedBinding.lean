@@ -82,7 +82,7 @@ theorem allowance (b : Bool) (w : Word) (x : Buffer) :
   cases b <;> with_unfolding_all
     refine ⟨Form.eval_const 2 (Owned.cells x - 1) #v[w], ?_, rfl⟩
     -- Specializing the grant to a literal sample leaves a zero coefficient.
-    change (Upper.single (.const (0 * w.val + 8))).eval (Owned.cells x - 1) #v[w] = 8
+    change (Upper.single (.const 8)).eval (Owned.cells x - 1) #v[w] = 8
     simp
 
 /-- Both links settle at any funded prefix with a valid array binding.

@@ -90,7 +90,31 @@ inductive Action where
   | muladd (name : String) | move (name dest : String) | drop (name : String)
   | spawn (name fn : String) (source : Option String)
   | grant (name : String) | dispatch (name : String) | cancel (name : String)
-  deriving DecidableEq, Repr
+  deriving DecidableEq
+
+private def Action.describe : Action → String
+  | .delivery => "result delivery"
+  | .branch => "if"
+  | .draw => "draw"
+  | .release => "release"
+  | .burn => "burn"
+  | .word n => s!"word {n}"
+  | .assign n => s!"set {n}"
+  | .apply f a inputs => s!"call {f}({String.intercalate ", " (a :: inputs)})"
+  | .owner f src dst => s!"let {String.intercalate ", " dst} = call {f}({String.intercalate ", " src})"
+  | .queue n => s!"queue {n}"
+  | .array n => s!"array {n}"
+  | .push n => s!"push {n}"
+  | .pop n => s!"pop {n}"
+  | .read n i => s!"read {n} {i}"
+  | .write n i => s!"write {n} {i}"
+  | .muladd n => s!"muladd {n}"
+  | .move n m => s!"move {n} {m}"
+  | .drop n => s!"drop {n}"
+  | .spawn n f src => s!"spawn {n} {f}" ++ src.elim "" (fun q => s!" from {q}")
+  | .grant n => s!"grant {n}"
+  | .dispatch n => s!"dispatch {n}"
+  | .cancel n => s!"cancel {n}"
 
 def action : Option Op → Action
   | none => .delivery
@@ -120,14 +144,14 @@ def action : Option Op → Action
 
 structure Observation where
   action : Action
-  full : Bool
+  refusal : Option Refusal
   result : Option Word
   scalar : Option Nat
   live : List (String × Value)
   deriving DecidableEq
 
 def AuditEvent.observe (e : AuditEvent) : Observation :=
-  ⟨action e.op, e.full, e.result, e.scalar, e.after.live.map fun (n, v) => (n, assetValue v)⟩
+  ⟨action e.op, e.refusal, e.result, e.scalar, e.after.live.map fun (n, v) => (n, assetValue v)⟩
 
 private def firstWord (a b : Array Word) : String := Id.run do
   for h : i in [:min a.size b.size] do
@@ -159,8 +183,8 @@ private def difference : Value → Value → String
   | _, _ => "value kinds differ"
 
 private def describeDiff (a b : Observation) : String := Id.run do
-  if a.action ≠ b.action then return s!"action {repr a.action} vs {repr b.action}"
-  if a.full != b.full then return s!"full {a.full} vs {b.full}"
+  if a.action ≠ b.action then return s!"action {a.action.describe} vs {b.action.describe}"
+  if a.refusal ≠ b.refusal then return s!"exit {a.refusal.elim "ok" toString} vs {b.refusal.elim "ok" toString}"
   if a.result != b.result then return s!"result {a.result.map Fin.val} vs {b.result.map Fin.val}"
   if a.scalar != b.scalar then return s!"scalar {a.scalar} vs {b.scalar}"
   for (n, x) in a.live, (m, y) in b.live do
