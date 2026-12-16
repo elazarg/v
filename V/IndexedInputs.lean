@@ -54,6 +54,9 @@ def before (scan : Scan k) (rest : Edit k r) : Edit k r :=
 
 private def instruction (fs : Table) (f : ArrayFn) (r : Bool) :
     ArrayStmt → Except String (Edit f.params.length r → Edit f.params.length r)
+  | .indexed cursor name divisor ops => do
+    let body : RepeatStmt := ops.foldr PathStmt.step .done
+    return before (← compileRepeat fs f (.counted cursor name divisor) body)
   | .bounded limit body => do
     return before (← compileRepeat fs f limit body)
   | .atIndex cursor array offset hit miss => do

@@ -130,6 +130,23 @@ def reserved_slot(cli, path):
         check_array(lines, 'drop a ', words, len(words))
 
 
+def counted_calls(cli, path):
+    fixture(path, """
+      fn put(mut array a, word x) steps infer {
+        if index i = 0 in a { store a[i] x; }
+      }
+      fn edit(mut array dst) steps infer {
+        for i in 0 .. len(dst) {
+          call put(dst, 3);
+          store dst[i] 1;
+        }
+      }
+    """, "array dst; push dst 0; push dst 0; call edit(dst); drop dst;", frames=2)
+    check_summary(cli, path, 4, 2)
+    lines = trace(cli, path, ['store 0', 'store 0', 'store 0', 'store 1'])
+    check_array(lines, 'call edit(dst)', [3, 1], 2)
+
+
 def invalid_calls(cli, path):
     helpers = '''
       fn put(mut array a, word x) steps infer {}
@@ -158,7 +175,6 @@ def invalid_calls(cli, path):
     reject(cli, path, 'read-only')
 
     for loop, reason in [
-        ('for i in 0 .. len(dst) { call put(dst, 0); }', 'fixed calls require a checked'),
         ('descend i in dst { call put(dst, 0); break; }', 'fixed calls require a checked'),
         ('repeat len(dst) prove { amortize x by 1; } { call put(dst, 0); next; }',
          'found no advancing path'),
@@ -173,5 +189,6 @@ if __name__ == '__main__':
         libraries(checker, client)
         unequal_lengths(checker, client)
         reserved_slot(checker, client)
+        counted_calls(checker, client)
         invalid_calls(checker, client)
     print('Checked calls respected private helpers, word scope and shared readers.')

@@ -45,6 +45,8 @@ Each load costs two steps, each assignment four and each store three. A successf
 
 For **variable-price bodies**, `Counted.compiled_scan` relates every successful [counted block compilation](../V/IndexChecker.lean) to a fold over the cursor list. Each [instruction model](../V/IndexModel.lean) uses the resolved address and price and evaluates word programs through the core interpreter. The theorem covers state, actual work and the public rate bound. The [scoring test](../TestSuite/Core.lean) runs both interpreters on an array whose elements take different numbers of visits. This comparison assumes address resolution and begins at the indexed block. It excludes surrounding calls, other traversal forms and machine instructions.
 
+The [scoped traversal proof](../V/CountedPath.lean) covers nested and branching counted bodies. `Scan.work_le` lifts a per-visit inequality through early termination. `Path.counted_paid` uses it for the actual range and `Cost.group_paid` lifts the range charge into the public polynomial. These results prove upper bounds. The independent source equality below covers straight-line counted blocks only. [Differential tests](../tests/counted_paths.py) separately predict data, index events and charges for representative nested programs.
+
 ### Compare the compiler with linked source
 
 [WordSource.eval](../V/WordSource.lean) reads the expression tree directly. It looks up slots in a named frame, evaluates every argument and both alternatives of `select`, and asks each resolved callee’s reference interpreter for its result and actual steps. It builds no core program or timed receipt. `WordSource.adequate` proves two equalities for every successful `WordCore.expression` compilation. The core ceiling equals the syntactic price. The value and actual charge agree with source evaluation on every argument vector. The proof also covers the special elaboration of division by a positive literal.
@@ -100,7 +102,7 @@ For a helper priced at `p`, the reserved scan cost is `3 + n*(7 + p)`. The seven
 
 For the five words in [scan.v](../examples/exact-words/scan.v), both links return 17 and leave `[14, 8, 8, 0, 17]`. The [tests](../tests/scan_relink.py) independently calculate charges, refunds and data, replace one helper at a time in nested branches, and exercise refusal, spare capacity and growth after a delegated call.
 
-The comparison uses the ordinary program compiler’s first-visit estimate for both bodies before any public padding or alternative price search. It changes word calls inside counted index loops in the named routine. A global change of imports can also affect local initializers, other scans in callees and statements outside those loops. Read the [command scope](Modularity.md#checking-word-replacements-inside-array-code) before applying a result to a library.
+The comparison uses the ordinary program compiler’s first-visit estimate for both bodies before any public padding or alternative price search. It changes word calls inside straight-line counted loops in the named routine. A scoped counted loop anywhere in the body prevents certification. A global change of imports can also affect local initializers, other scans in callees and statements outside those loops. Read the [command scope](Modularity.md#checking-word-replacements-inside-array-code) before applying a result to a library.
 
 ### From a fixed scan to an owner
 

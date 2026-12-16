@@ -97,6 +97,7 @@ inductive IndexStmt where
   deriving Repr, Inhabited
 
 inductive RepeatBound where
+  | counted (cursor array : String) (divisor : Nat)
   | fixed (visits : Nat)
   | length (array : String)
   | bits (array : String)

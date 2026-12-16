@@ -97,11 +97,7 @@ def rate (body : Block k d) := (body.cost + 2 + d - 1) / d
 theorem scan_paid (body : Block k d) (pos : 0 < d) (s : State k n) :
     (body.scan s).2 ≤ 3 + n * body.rate := by
   apply Nat.le_trans (scan_work body s)
-  have large : body.cost + 2 ≤ d * body.rate := by
-    unfold rate
-    have := Nat.div_add_mod (body.cost + 2 + d - 1) d
-    have := Nat.mod_lt (body.cost + 2 + d - 1) pos
-    omega
+  have large : body.cost + 2 ≤ d * body.rate := Cost.round_up _ pos
   have bound := Nat.mul_le_mul_left (n / d) large
   rw [← Nat.mul_assoc] at bound
   exact Nat.add_le_add_left (Nat.le_trans bound

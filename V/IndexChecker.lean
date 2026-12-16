@@ -1,3 +1,4 @@
+import V.CountedPath
 import V.IndexModel
 import V.PathControl
 import V.IndexCall
@@ -125,16 +126,48 @@ private def domain (f : ArrayFn) (array : String) : Except String Indexed.Domain
   if f.inputs.isEmpty then throw s!"'{array}' is not the borrowed array '{f.array}'"
   throw s!"unknown array '{array}', expected '{f.array}' or a declared reader"
 
-/-- The check is static, even when the reader and destination happen to
-    have the same initialized length at the call site. -/
+private def cursorIn : IndexExpr → Option String
+  | .var name => some name
+  | .add a b | .sub a b | .mul a b => cursorIn a <|> cursorIn b
+  | .div a _ => cursorIn a
+  | .lit _ | .length _ => none
+
+/-- An expression such as len(a)-1 has no free cursor. A live group
+    proves a lower bound on len(a). Use the strongest available one. -/
+private def witnessFor (names : Addresses) (d : Indexed.Domain) : Option String :=
+  let best := names.foldl (fun (acc : Nat × Option String) entry =>
+    match entry with
+    | (name, .groups base width) =>
+      if base == d && acc.1 < width then (width, some name) else acc
+    | _ => acc) (0, none)
+  best.2
+
+private structure Position (names : Addresses) (d : Indexed.Domain) where
+  cost : Nat
+  read : {n : Nat} → (ctx : Indexed.Scope Indexed.bounded (domains names) n) →
+    Fin (d.length n ctx.base)
+
+/-- A successful probe proves one position. A counted cursor proves
+    a whole group and admits the same affine arithmetic as a flat scan.
+    Buffer identity is checked even if two lengths happen to agree. -/
 private def checkedPosition (names : Addresses) (array : String) (d : Indexed.Domain)
-    (expr : IndexExpr) : Except String
-      ({n : Nat} → (ctx : Indexed.Scope Indexed.bounded (domains names) n) →
-        Fin (d.length n ctx.base)) := do
-  let .var name := expr | throw "a checked address must be a name bound by 'if index'"
+    (expr : IndexExpr) : Except String (Position names d) := do
+  let some name := cursorIn expr <|> witnessFor names d
+    | throw "a checked address needs a live cursor or a name bound by 'if index'"
   let index ← binding names name "an index"
   if same : (domains names)[index] = d then
-    return fun {n} ctx => (ctx.bindings index).cast (congrArg (Indexed.Domain.length n ctx.base) same)
+    let .var _ := expr | throw "a checked address must be a name bound by 'if index'"
+    return ⟨1, fun {n} ctx =>
+      (ctx.bindings index).cast (congrArg (Indexed.Domain.length n ctx.base) same)⟩
+  match h : (domains names)[index] with
+  | .groups base width =>
+    if eq : base = d then
+      if pos : 0 < width then
+        let a ← Indexed.compileAddress name array width pos expr
+        have group : (domains names)[index] = .groups d width := by rw [h, eq]
+        return ⟨a.cost, fun {n} ctx => a.read (n := d.length n ctx.base)
+          ((ctx.bindings index).cast (congrArg (Indexed.Domain.length n ctx.base) group))⟩
+  | _ => pure ()
   throw s!"index '{name}' was checked for a different array, expected '{array}'"
 
 private def checkedAction (f : ArrayFn) (names : Addresses) (op : IndexStmt) :
@@ -144,20 +177,20 @@ private def checkedAction (f : ArrayFn) (names : Addresses) (op : IndexStmt) :
   match op with
   | .load array expr dest =>
     if let .reader i ← domain f array then
-      let read ← checkedPosition names array (.reader i) expr
+      let loc ← checkedPosition names array (.reader i) expr
       let target ← wordIndex f dest
-      return ⟨⟨2, fun ctx s =>
-        let pos := read ctx
+      return ⟨⟨loc.cost + 1, fun ctx s =>
+        let pos := loc.read ctx
         let v := (Indexed.readerAt ctx.base i).data[pos.val]'pos.isLt
         let v := if f.traceIndex then dbgTrace s!"load {array} {pos.val}" (fun _ => v) else v
-        Timed.full ({ s with vars := s.vars.set target.val v target.isLt } : Indexed.State _ _) 2⟩, some target,
+        Timed.full ({ s with vars := s.vars.set target.val v target.isLt } : Indexed.State _ _) (loc.cost + 1)⟩, some target,
         fun i h _ _ s => Indexed.untouched target i s.vars _ h⟩
   | .store array .. => writable array
   | .swap left _ right _ => writable left; writable right
   | .set .. | .call .. => pure ()
   return (← instruction f (fun expr => do
-    let read ← checkedPosition names f.array .destination expr
-    return ⟨1, fun ctx => read ctx⟩) op).instruction
+    let loc ← checkedPosition names f.array .destination expr
+    return ⟨loc.cost, fun ctx => loc.read ctx⟩) op).instruction
 
 private def wordProbe (f : ArrayFn) (d : Indexed.Domain) (expr : Expr) :
     Except String (Indexed.Probe Indexed.bounded f.params.length d) := do
@@ -186,6 +219,7 @@ def compileGuard (fs : Table) (f : ArrayFn) (cursor : String) (offset : Expr) (h
   return .once (← compilePath (checkCursor f) rules [] (.ok Indexed.Guard.finish) body)
 
 private def visitLimit (f : ArrayFn) : RepeatBound → Except String Indexed.Limit
+  | .counted .. => throw "a counted range binds its own cursor"
   | .amortized .. => throw "an amortized repeat must be a top-level visit loop"
   | .fixed n => return ⟨.destination, .lit n⟩
   | .length array => return ⟨← domain f array, .param⟩
@@ -277,6 +311,16 @@ def compileRepeat (fs : Table) (f : ArrayFn) (limit : RepeatBound) (body : Repea
     return ← compileAmortized fs f bound name stride body
   let rules := { wordRules fs f (id (α := Unit)) true with
     nest := fun bound inner rest => do return .nested (← visitLimit f bound) inner rest }
-  return .uniform (← visitLimit f limit) (← compileVisit (checkCursor f) (rules.lower f) body)
+  let lower := { rules.lower f with
+    counted := fun array divisor => do
+      if pos : 0 < divisor then
+        let d ← domain f array
+        return ⟨.groups d divisor, .advance (fun _ => ()), fun inner => inner.counted pos⟩
+      throw "index loop divisor must be positive" }
+  if let .counted .. := limit then
+    let loop := PathStmt.nested limit body .done
+    discard <| PathControl.fallsThrough loop
+    return .once (← compilePath (checkCursor f) lower [] (.ok Indexed.Guard.finish) loop)
+  return .uniform (← visitLimit f limit) (← compileVisit (checkCursor f) lower body)
 
 end V.Borrow

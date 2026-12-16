@@ -124,12 +124,6 @@ private partial def parseIndexBody (tokens : List Token) (reversed : List IndexS
     let (stmt, rest) ← parseIndexStmt tokens
     parseIndexBody rest (stmt :: reversed) finalCall
 
-private def parseIndexBlock (tokens : List Token) :
-    Except String (List IndexStmt × List Token) := do
-  let rest ← expect (.symbol '{') tokens
-  let (body, rest) ← parseIndexBody rest []
-  return (body, ← expect (.symbol '}') rest)
-
 private def parseRangeStart (lo : Nat) (tokens : List Token) : Except String (List Token) := do
   let rest ← expect (.number lo) tokens
   let rest ← expect (.symbol '.') rest
@@ -152,14 +146,13 @@ private def parsePrefixes (cursor : String) (tokens : List Token) :
   let rest ← expect (.symbol ';') rest
   return (.prefixes cursor array body fn, ← expect (.symbol '}') rest)
 
-private def parseIndexLoop (cursor : String) (tokens : List Token) :
-    Except String (ArrayStmt × List Token) := do
+private def parseRange (tokens : List Token) :
+    Except String (String × Nat × List Token) := do
   let (array, rest) ← parseArrayLength (← parseRangeStart 0 tokens)
   let (divisor, rest) ← match rest with
     | ⟨.symbol '/', _⟩ :: rest => parseNat rest
     | _ => pure (1, rest)
-  let (body, rest) ← parseIndexBlock rest
-  return (.indexed cursor array divisor body, rest)
+  return (array, divisor, rest)
 
 private def parseVisitLimit (tokens : List Token) : Except String (RepeatBound × List Token) := do
   match tokens with
@@ -223,6 +216,11 @@ mutual
       let (yes, no, rest) ← parsePathArms syntaxFor rest
       let (tail, rest) ← parsePathBody syntaxFor rest
       return (.branch test yes no tail, rest)
+    | ⟨.word "for", _⟩ :: ⟨.word cursor, _⟩ :: ⟨.word "in", _⟩ :: rest =>
+      let (array, divisor, rest) ← parseRange rest
+      let (body, rest) ← parsePathBlock syntaxFor rest
+      let (tail, rest) ← parsePathBody syntaxFor rest
+      return (.nested (.counted cursor array divisor) body tail, rest)
     | ⟨.word "repeat", _⟩ :: rest =>
       let (limit, rest) ← parseRepeatBound rest
       let (body, rest) ← parsePathBlock syntaxFor rest
@@ -238,6 +236,22 @@ mutual
       let (body, rest) ← parsePathBody syntaxFor rest
       return (.step op body, rest)
 end
+
+/-- Preserve the straight-line specialization for its exact grouped
+    address proof, per-word price and relinking certificate. Every other
+    body keeps its ordinary path representation, including fixed calls. -/
+private def straight : RepeatStmt → Option (List IndexStmt)
+  | .done => some []
+  | .step (.call ..) _ => none
+  | .step op rest => (straight rest).map (op :: ·)
+  | _ => none
+
+private def parseIndexLoop (cursor : String) (tokens : List Token) :
+    Except String (ArrayStmt × List Token) := do
+  let (array, divisor, rest) ← parseRange tokens
+  let (body, rest) ← parsePathBlock ⟨parseWordProbe, fun ts => .ok ((), ts)⟩ rest
+  if let some ops := straight body then return (.indexed cursor array divisor ops, rest)
+  return (.bounded (.counted cursor array divisor) body, rest)
 
 private def parseWalk (up : Bool) (tokens : List Token) : Except String (ArrayStmt × List Token) := do
   let (cursor, rest) ← parseName tokens "a traversal cursor name"

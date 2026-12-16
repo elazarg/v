@@ -36,6 +36,14 @@ private structure Rewrite (env : WordEnv) (f : ArrayFn) (body : List ArrayStmt) 
   count : Nat
   source : Rebound env f body linked count
 
+private def hasCounted : RepeatStmt → Bool
+  | .step _ rest => hasCounted rest
+  | .branch _ l r rest | .probe _ _ l r rest =>
+    hasCounted l || hasCounted r || hasCounted rest
+  | .nested (.counted ..) .. => true
+  | .nested _ body rest => hasCounted body || hasCounted rest
+  | .done | .stop | .next _ => false
+
 private def rewriteScans (env : WordEnv) (f : ArrayFn) :
     (body : List ArrayStmt) → Except String (Rewrite env f body)
   | [] => return ⟨[], 0, .done⟩
@@ -52,6 +60,9 @@ private def rewriteScans (env : WordEnv) (f : ArrayFn) :
     return ⟨.branch test l.linked r.linked :: t.linked, l.count + r.count + t.count,
       .branch test l.source r.source t.source⟩
   | s :: rest => do
+    if let .bounded limit body := s then
+      if (limit matches .counted ..) || hasCounted body then
+        throw "--scan requires straight-line counted bodies throughout the client"
     if h : context s then
       let t ← rewriteScans env f rest
       return ⟨s :: t.linked, t.count, .step s h t.source⟩

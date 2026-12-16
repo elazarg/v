@@ -7,12 +7,14 @@ namespace V.Borrow.Indexed
 inductive Domain where
   | destination
   | reader (slot : Nat)
+  | groups (base : Domain) (width : Nat)
   deriving DecidableEq, Repr
 
 def readerAt (inputs : List Buffer) (slot : Nat) : Buffer :=
   inputs[slot]?.getD Buffer.empty
 
 def Domain.length (n : Nat) (inputs : List Buffer) : Domain → Nat
+  | .groups base width => base.length n inputs / width
   | .destination => n
   | .reader slot => (readerAt inputs slot).data.size
 
@@ -21,7 +23,8 @@ def extent (n : Nat) (inputs : List Buffer) : Nat :=
 
 theorem Domain.length_le (d : Domain) (n : Nat) (inputs : List Buffer) :
     d.length n inputs ≤ extent n inputs := by
-  cases d with
+  induction d with
+  | groups base width ih => exact Nat.le_trans (Nat.div_le_self ..) ih
   | destination => exact Nat.le_add_right ..
   | reader slot =>
     apply Nat.le_trans _ (Nat.le_add_left _ _)

@@ -332,6 +332,15 @@ def controls(cli, tmp):
     ref = tmp / 'scan.vlib'
     ref.write_text(client.read_text())
     lib = (EXAMPLE / 'reference.vlib').read_text()
+    # A certified flat scan must never hide an unverified sibling,
+    # even when it occurs under a repeat or an untaken branch.
+    (tmp / 'reference.vlib').write_text(lib)
+    for extra in ['for k in 0 .. len(data) { if cursor { store data[k] 0; } }',
+                  'repeat 1 { for k in 0 .. len(data) { store data[k] 0; } next; }']:
+        ref.write_text(client.read_text().replace('return cursor;', extra + ' return cursor;'))
+        invoke(cli, 'check', ref)
+        reject(source, 'requires straight-line counted bodies', ref)
+    ref.write_text(client.read_text())
     (tmp / 'reference.vlib').write_text(lib.replace('ensures result == (x != 0)', ''))
     reject(source, "reference word 'active' has no exact result contract", ref)
     (tmp / 'reference.vlib').write_text(source)

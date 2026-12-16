@@ -87,9 +87,12 @@ private theorem visit_ok (path : RepeatStmt) {tail src} (next : Visits ctx tail 
     exact (condition_ok ctx ht).branch (l (ih next) a ha) (r (ih next) b hb)
   | nested bound inner rest l ih =>
     intro v h
-    simp only [VisitCode, PathControl.compilePath, bind_ok] at h
-    obtain ⟨a, ha, b, hb, hv⟩ := h
-    cases bound <;> try contradiction
+    cases bound
+    case counted => simp [VisitCode, PathControl.compilePath, visitRules, bind, Except.bind] at h
+    all_goals
+      simp only [VisitCode, PathControl.compilePath, bind_ok] at h
+      obtain ⟨a, ha, b, hb, hv⟩ := h
+      try contradiction
     cases hv
     exact ((l (finish ctx) a ha).loop _).seq (ih next b hb)
 

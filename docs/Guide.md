@@ -500,7 +500,7 @@ Declare array functions in a library or inside the pool before its operations. A
 | `emit dst expr;` | Append in a function with read-only inputs. A scan can guard the emit with `if x == 0 { ... }`. [Planning and charges](Resources.md#variable-length-output) |
 | `try reserve a else return;` | Ensure space for one append. Pay 1 and, if growing, one per copied word. On failure pay 2 including the return. Reserve at most once, before edits. |
 | `for digit in a { ... }` | Visit initialized words from low index to high. Pay 1 for setup and 1 plus the body cost per visit. A loop borrows one element at a time and may return early. |
-| `for i in 0 .. len(a) / 2 { ... }` | Visit indices below half the length. Omit the divisor to visit all indices. Pay 3 once, then the body cost plus 2 per visit. [Address rules](Resources.md#walking-an-array-by-index) |
+| `for i in 0 .. len(a) / 2 { ... }` | Visit indices below half the length. Omit the divisor to visit all indices. Nest counted loops and bounded visits in either order. Pay 3 once, then the body cost plus 2 per visit including advance or break. [Address rules](Resources.md#walking-an-array-by-index) |
 | `load a[i] into x;` or `store a[i] x;` | Inside an indexed loop, pay one per address expression node and one for access. A store also pays for its word expression. |
 | `swap a[2*i] a[2*i+1];` | Exchange two initialized words in an indexed loop. Pay for both addresses plus four steps. |
 | `repeat len(a) prove { amortize pos by 2; } { ... }` | [Charge for cursor progress](Resources.md#amortized-visits) in a loop without nested visits. |
@@ -621,7 +621,7 @@ wordref     ::= name ("." name)?
 child       ::= "call" name "(" name ("," wordexpr)* ")"
 emit        ::= "emit" name wordexpr ";"
 arraystmt   ::= "try" "reserve" name "else" "return" ";"
-              | "repeat" visitlimit visitproof? visitblock
+              | counted | "repeat" visitlimit visitproof? visitblock
               | "partition" name "in" name "while" wordexpr "into" wordref ";"
               | "if" wordprobe editblock ("else" editblock)?
               | "try" child ("into" wordref)? "else" "return" ";"
@@ -637,13 +637,17 @@ visitlimit  ::= natural | "len" "(" name ")" | "bits" "(" "len" "(" name ")" ")"
 wordprobe   ::= "index" name "=" wordexpr "in" name
 editblock   ::= "{" (slotstmt | "if" (wordexpr | wordprobe) editblock ("else" editblock)?)* "}"
 visitproof  ::= "prove" "{" "amortize" wordref "by" natural ";" "}"
-visitblock  ::= "{" (slotstmt | "repeat" visitlimit visitblock
+counted     ::= "for" name "in" "0" ".." "len" "(" name ")" ("/" natural)? visitblock
+visitblock  ::= "{" (slotstmt | counted | "repeat" visitlimit visitblock
                   | "if" (wordexpr | wordprobe) visitblock ("else" visitblock)?)*
                 ("break" ";" | "next" ";")? "}"
 assign      ::= "set" wordref "=" wordexpr ";"
-slot        ::= name "[" name "]"
+slot        ::= name "[" address "]"
+address     ::= indexterm (("+" | "-") indexterm)*
+indexterm   ::= indexatom ("*" indexatom)*
+indexatom   ::= name | natural | "len" "(" name ")" | "(" address ")"
 slotstmt    ::= assign | "load" slot "into" wordref ";" | "store" slot wordexpr ";"
-              | "swap" slot slot ";"
+              | "swap" slot slot ";" | child ("into" wordref)? ";"
 wordexpr    ::= wordsum (("==" | "!=" | "<" | "<=" | ">" | ">=") wordsum)?
 wordsum     ::= wordproduct (("+" | "-") wordproduct)*
 wordproduct ::= wordatom (("*" | "/" | "%") wordatom)*

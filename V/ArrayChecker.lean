@@ -491,7 +491,7 @@ private def compileStream (fs : Table) (f : ArrayFn) : Except String StreamFn :=
   -- A fixed edit makes no planning pass. All its conditions, even a
   -- leading literal guard, run on the same initialized frame.
   if f.body.all (fun
-      | .atIndex .. | .bounded .. | .branch .. | .set .. | .guardEq .. | .ret .. | .call .. => true
+      | .atIndex .. | .indexed .. | .bounded .. | .branch .. | .set .. | .guardEq .. | .ret .. | .call .. => true
       | _ => false) then
     return ← Indexed.Edit.compile fs f
   let rec needsFrame : List ArrayStmt → Bool

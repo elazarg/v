@@ -346,6 +346,40 @@ private theorem eval_contract (ts : Terms) (n : Nat) : (contract ts).eval n = va
 
 end Terms
 
+/-- One group of width d can be funded by charging the rounded-up
+    per-element price at each of its d positions. -/
+theorem Cost.round_up (c : Nat) {d : Nat} (pos : 0 < d) :
+    c ≤ d * ((c + d - 1) / d) := by
+  have := Nat.div_add_mod (c + d - 1) d
+  have := Nat.mod_lt (c + d - 1) pos
+  omega
+
+/-- Round once per coefficient after collecting like terms. This works
+    for nested scans with a size-dependent visit price, including bits. -/
+def Cost.groupRate (c : Cost) (d : Nat) : Cost :=
+  Terms.contract ((Terms.expand c).map fun (key, xs) =>
+    (key, xs.map fun x => (x + d - 1) / d))
+
+theorem Cost.group_paid (c : Cost) {d : Nat} (pos : 0 < d) (n : Nat) :
+    n / d * c.eval n ≤ n * (c.groupRate d).eval n := by
+  have large : c.eval n ≤ d * (c.groupRate d).eval n := by
+    have coeff (xs : Coeffs) :
+        xs.eval n ≤ d * Coeffs.eval n (xs.map fun x => (x + d - 1) / d) := by
+      induction xs with
+      | nil => simp [Coeffs.eval]
+      | cons x xs ih =>
+        simp only [List.map_cons, Coeffs.eval, Nat.mul_add, Nat.mul_left_comm d n]
+        exact Nat.add_le_add (round_up x pos) (Nat.mul_le_mul_left _ ih)
+    rw [groupRate, Terms.eval_contract, ← Terms.value_expand c n]
+    induction Terms.expand c with
+    | nil => simp [Terms.value]
+    | cons pair rest ih =>
+      obtain ⟨k, xs⟩ := pair
+      simp only [List.map_cons, Terms.value, Nat.mul_add, Nat.mul_left_comm d (Terms.factor n k)]
+      exact Nat.add_le_add (Nat.mul_le_mul_left _ (coeff xs)) ih
+  exact Nat.le_trans (Nat.mul_le_mul_left (n / d) large)
+    (by rw [← Nat.mul_assoc]; exact Nat.mul_le_mul_right _ (Nat.div_mul_le_self ..))
+
 open Terms in
 def Cost.normalize (c : Cost) := contract (expand c)
 

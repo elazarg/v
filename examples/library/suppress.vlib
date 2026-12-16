@@ -1,0 +1,17 @@
+// Keep the first appearance of each nonzero key in its original slot.
+// The inner scan clears all matches, including the saved key itself.
+// Restoring that key leaves only later duplicates marked as holes.
+fn suppressDuplicates(mut array data) steps infer {
+  let key = 0;
+  let candidate = 0;
+  for i in 0 .. len(data) {
+    load data[i] into key;
+    if key {
+      for j in 0 .. len(data) {
+        load data[j] into candidate;
+        if candidate == key { store data[j] 0; }
+      }
+      store data[i] key;
+    }
+  }
+}
