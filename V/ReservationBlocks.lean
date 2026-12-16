@@ -1,4 +1,5 @@
-import V.LinearElaboration
+import V.LinearLocalPrice
+import V.ReservationInputs
 
 namespace V.Linear.ReservationSemantics.Source
 
@@ -39,44 +40,52 @@ def pick (test : Operand k) (zero nonzero : Model k) : Model k := fun xs =>
 def decideArm (test : Operand k) (onZero : Bool) (yes no : Model k) : Model k :=
   if onZero then pick test yes no else pick test no yes
 
-/-- Syntax only. No assumption about ownership, names, arity, funding,
-    or success of the two arms. The ordinary compiler checks all of these. -/
-inductive Fragment : List OwnStmt → Prop where
-  | done : Fragment []
-  | reserve : Fragment rest → Fragment (.reserve count :: rest)
-  | fill : Fragment rest → Fragment (.fill value :: rest)
-  | cancel : Fragment rest → Fragment (.cancel :: rest)
-  | select : Fragment yes → Fragment no → Fragment rest →
-      Fragment (.cases none (arms order yes no) :: rest)
-  | branch : Test expr arg zero → Fragment yes → Fragment no → Fragment rest →
-      Fragment (.branch expr yes no :: rest)
-  | call : Fragment rest → Fragment (.call mode name args :: rest)
+/-- Restrict the syntax and loan kind. The ordinary compiler checks
+    ownership, argument resolution and the two arms of each match. -/
+inductive Fragment (arrays : Borrow.Table) : List OwnStmt → Prop where
+  | done : Fragment arrays []
+  | reserve : Fragment arrays rest → Fragment arrays (.reserve count :: rest)
+  | fill : Fragment arrays rest → Fragment arrays (.fill value :: rest)
+  | cancel : Fragment arrays rest → Fragment arrays (.cancel :: rest)
+  | select : Fragment arrays yes → Fragment arrays no → Fragment arrays rest →
+      Fragment arrays (.cases none (arms order yes no) :: rest)
+  | branch : Test expr arg zero → Fragment arrays yes → Fragment arrays no → Fragment arrays rest →
+      Fragment arrays (.branch expr yes no :: rest)
+  | word : Scalar expr → Fragment arrays rest → Fragment arrays (.word name expr :: rest)
+  | borrow : Fixed arrays name → Fragment arrays rest → Fragment arrays (.borrow name args :: rest)
+  | call : Fragment arrays rest → Fragment arrays (.call mode name args :: rest)
 
 /-- The source judgment uses the shared operand resolver. It describes
     calls by the callee's source, never its code, grant or inferred flow. -/
-inductive Meaning (decls : List OwnFn) : (names : List String) → List OwnStmt → Model names.length → Prop where
-  | done {names : List String} : Meaning decls names [] Model.skip
+inductive Meaning (arrays : Borrow.Table) (decls : List OwnFn) : (names : List String) → List OwnStmt → Model names.length → Prop where
+  | done {names : List String} : Meaning arrays decls names [] Model.skip
   | reserve {names : List String} {op : Operand names.length} {n : Model names.length} :
-      Operand.compile names count = .ok op → Meaning decls names rest n →
-      Meaning decls names (.reserve count :: rest) ((Model.reserve op).seq n)
+      Operand.compile names count = .ok op → Meaning arrays decls names rest n →
+      Meaning arrays decls names (.reserve count :: rest) ((Model.reserve op).seq n)
   | fill {names : List String} {op : Operand names.length} {n : Model names.length} :
-      Operand.compile names value = .ok op → Meaning decls names rest n →
-      Meaning decls names (.fill value :: rest) ((Model.close (some op)).seq n)
-  | cancel {names : List String} {n : Model names.length} : Meaning decls names rest n →
-      Meaning decls names (.cancel :: rest) ((Model.close none).seq n)
+      Operand.compile names value = .ok op → Meaning arrays decls names rest n →
+      Meaning arrays decls names (.fill value :: rest) ((Model.close (some op)).seq n)
+  | cancel {names : List String} {n : Model names.length} : Meaning arrays decls names rest n →
+      Meaning arrays decls names (.cancel :: rest) ((Model.close none).seq n)
   | select {names : List String} {m p n : Model names.length} :
-      Meaning decls names yes m → Meaning decls names no p → Meaning decls names rest n →
-      Meaning decls names (.cases none (arms order yes no) :: rest) (((m.select p).charge 0).seq n)
+      Meaning arrays decls names yes m → Meaning arrays decls names no p → Meaning arrays decls names rest n →
+      Meaning arrays decls names (.cases none (arms order yes no) :: rest) (((m.select p).charge 0).seq n)
   | branch {names : List String} {op : Operand names.length} {m p n : Model names.length} :
       Test expr arg zero → Operand.compile names arg = .ok op →
-      Meaning decls names yes m → Meaning decls names no p → Meaning decls names rest n →
-      Meaning decls names (.branch expr yes no :: rest) (((decideArm op zero m p).charge 0).seq n)
+      Meaning arrays decls names yes m → Meaning arrays decls names no p → Meaning arrays decls names rest n →
+      Meaning arrays decls names (.branch expr yes no :: rest) (((decideArm op zero m p).charge 0).seq n)
+  | word {names : List String} {m : Model (names.length+1)} :
+      Scalar expr → Meaning arrays decls (name :: names) rest m →
+      Meaning arrays decls names (.word name expr :: rest) (localValue names expr m)
+  | borrow {names : List String} {m n : Model names.length} :
+      Loan arrays names name args m → Meaning arrays decls names rest n →
+      Meaning arrays decls names (.borrow name args :: rest) (m.seq n)
   | call {names : List String} {f : OwnFn} {args : List OwnArg} {actual : List (Operand names.length)}
       {pass : Vector (Operand names.length) f.params.length} {m : Model f.params.length} {n : Model names.length} :
       f ∈ decls → f.name = name → args.mapM (Operand.compile names) = .ok actual →
       Elaborated.arguments name f.params.length actual = .ok pass →
-      Meaning decls f.params f.body m → Meaning decls names rest n →
-      Meaning decls names (.call mode name args :: rest) ((m.call pass).seq n)
+      Meaning arrays decls f.params f.body m → Meaning arrays decls names rest n →
+      Meaning arrays decls names (.call mode name args :: rest) ((m.call pass).seq n)
 
 variable {k : Nat} {a b c : Port} {m n : Model k}
 
@@ -218,6 +227,27 @@ theorem contract {g : Function} {model : Model g.decl.params.length} (h : Models
   rw [body, spec.run_link]
   simp only [provider, Code.withArgs]
   cases (g.body.charge 1).run (args.map (Operand.read xs)) x s gate <;> rfl
+
+theorem localWord {ns : List String} {v : LocalWord ns.length a} {e : Expr}
+    {wide : Operand ns.length → Bool} (scalar : Scalar e)
+    (built : LocalWord.compile ns a e wide = .ok v)
+    {u : Elaborated (ns.length+1) a b} {model : Model (ns.length+1)}
+    (h : Models u.code model) (mode : Code.ExtentBound) :
+    Models (v.bind mode (e.cost + 1) u).code (localValue ns e model) := by
+  obtain ⟨i,o,run⟩ := h
+  refine ⟨i,o,?_⟩
+  intro xs x space gate
+  have length : ∀ reader, lengthAt a [] = .ok reader → reader x = (i.view.image x).data.size := by
+    cases i <;> intro reader ok <;> cases ok
+    rfl
+  have val := Scalar.adequate (xs := xs) scalar length built
+  specialize run (extend (v.read xs x) xs) x space (fun n => gate (e.cost + 1 + n))
+  simp only [localValue, Model.charge, val, ← run, observe]
+  unfold LocalWord.bind
+  cases mode <;> cases rate : v.rate <;> simp only [Elaborated.bindRange, Elaborated.map, Code.bindPrice, Code.bindRange,
+    Code.charge] <;>
+    cases gate (e.cost + 1) <;> simp only [Bind.bind, Except.bind] <;>
+    cases u.code.run (extend (v.read xs x) xs) x space (fun n => gate (e.cost + 1 + n)) <;> rfl
 
 end Models
 end V.Linear.ReservationSemantics.Source

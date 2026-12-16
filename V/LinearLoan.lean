@@ -71,10 +71,10 @@ theorem borrowFixed_receipt
       u.out = out.after ∧ u.need = 1 + j + p.quote b.data.size (args.map (Operand.read xs)) ∧
       u.work = 1 + j + out.work ∧ u.give = p.quote b.data.size (args.map (Operand.read xs)) - out.work ∧
       u.frames = 1 + p.depth ∧ u.peak = 0 ∧ u.out.data.size = b.data.size ∧
-      u.out.capacity = b.capacity ∧ room u.out = room b := by
+      u.out.capacity = b.capacity ∧ room u.out = room b ∧ u.extra = 0 := by
   obtain ⟨len, cap⟩ := (Borrow.Routine.fixed_receipt p b (args.map (Operand.read xs)) space).2.2
   simp only [borrowFixed, WithResult.discard, fixedLoan, runLoan, allowed]
-  refine ⟨_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, len, cap, ?_⟩
+  refine ⟨_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, len, cap, ?_, rfl⟩
   funext total
   simp only [Borrow.Routine.code, Borrow.Program.plain] at len cap
   simp [loanReceipt, room, available, len, cap]

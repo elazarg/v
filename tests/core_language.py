@@ -123,6 +123,33 @@ def checks(cli, folder):
     invoke('check', leaf + '''own fn old(array, word n) returns array
       prove { grant <= capacity + 4294967304, frames <= 2; } { call f0(n+1); }''')
 
+    # A fixed edit precedes a separate reservation. A refusal must keep
+    # both the edit and the local's charge, including the temporary for %.
+    stamp = '''pool steps 120 cells 6 slots 0 frames 3 {
+fn mark(mut array a, word n) steps infer {
+  for x in a limit n { set x = 23; }
+}
+own fn stamp(array, word n) returns array {
+  word count = min(n + 1, len(self));
+  borrow mark(count);
+  reserve (n % 4);
+  match { ready { fill count; } refused {} }
+}
+draw 120;
+array a; push a 10;
+let a = call stamp(a, 3);
+drop a;
+}
+'''
+    for cells, need, spent, draw, words in [(5, 24, 21, 27, [23]), (6, 25, 25, 29, [23, 1, 1, 1])]:
+        src = stamp.replace('cells 6', f'cells {cells}').replace('120', str(draw))
+        lines = invoke('trace', src, library=False).splitlines()
+        call, _ = trace_event(lines, 'call stamp')
+        drop, _ = trace_event(lines, 'drop a')
+        require(fields(call) == dict(need=need, spent=spent, returned=need-spent, held=0), call)
+        require(array_words(drop) == words, drop)
+        error(src.replace(f'draw {draw}', f'draw {draw-1}'), 'free steps', library=False)
+
     # The same potential survives moving the sibling into either side of
     # the sum, filling the pending buffer and permuting the outputs.
     for side in ['first', 'second']:

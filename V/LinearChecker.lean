@@ -133,11 +133,11 @@ structure Scope where
   fullRange : Fin params.length → Bool
   extentBound : Code.ExtentBound
 
-private def Scope.uninformative (f : Scope) : Operand f.params.length → Bool
+def Scope.uninformative (f : Scope) : Operand f.params.length → Bool
   | .lit w => w.val == radix - 1
   | .param i => f.fullRange i
 
-private def Scope.bind (f : Scope) (name : String) (wide : Bool) : Scope :=
+def Scope.bind (f : Scope) (name : String) (wide : Bool) : Scope :=
   ⟨f.origin, name :: f.params, atExtended wide f.fullRange, f.extentBound⟩
 
 /-- A word test sends the same owner down either path. This internal

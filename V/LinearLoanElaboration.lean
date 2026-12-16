@@ -9,7 +9,7 @@ import V.LoanPrice
 namespace V.Linear.Elaborated
 open Code (Responsive Ready)
 
-private def loanOperands (params : List String) (name : String) (args : List OwnArg)
+def loanOperands (params : List String) (name : String) (args : List OwnArg)
     (arity : Nat) : Except String (Vector (Operand params.length) arity) := do
   arguments name arity (← args.mapM (Operand.compile params))
 
@@ -19,7 +19,7 @@ private def priceLoan (k : Nat) (name : String) (c : Cost) :=
 /-- Symbolic flow carries a single debit expression. A linked capacity
     retry can use the length ceiling even when a private limit loses all
     precision at scope exit. The concrete gate retains both prices. -/
-private def priceFixed (bound : Code.ExtentBound) (name : String) (p : Borrow.Tail j false r) (args : Vector (Operand k) j) :
+def priceFixed (bound : Code.ExtentBound) (name : String) (p : Borrow.Tail j false r) (args : Vector (Operand k) j) :
     Except String {cost : Time k // ∀ n xs, p.quote n (args.map (Operand.read xs)) ≤ cost.eval n xs} := do
   let ⟨general, paid⟩ ← priceLoan k name p.bound
   match bound, h : p.wordBound with
@@ -35,7 +35,7 @@ private def priceFixed (bound : Code.ExtentBound) (name : String) (p : Borrow.Ta
 
 /-- A fixed edit can change every word while preserving the stock of
     the buffer. Its gate must be payable from the arguments alone. -/
-private def fixedEstimate (p : Borrow.Tail j false r) (args : Vector (Operand k) j)
+def fixedEstimate (p : Borrow.Tail j false r) (args : Vector (Operand k) j)
     (price : Time k) (sound : ∀ n xs, p.quote n (args.map (Operand.read xs)) ≤ price.eval n xs) :
     Option (Potential.Estimate (a := .array) (b := .array) (Code.borrowFixed p args price sound)) :=
   if h : price.linear.cap = 0 ∧ price.terms = [] then

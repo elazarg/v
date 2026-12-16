@@ -6,7 +6,7 @@ namespace V.Linear
 
 /-- A length projection follows only explicit pairs. A named sum has to be
     opened by a visible match before its payload can supply a length. -/
-private def lengthAt (p : Port) : List String → Except String (p.El → Nat)
+def lengthAt (p : Port) : List String → Except String (p.El → Nat)
   | [] => match p with
     | .array => .ok fun b => b.data.size
     | _ => .error s!"len requires an array, found '{p.name}'"
@@ -22,14 +22,14 @@ private def lengthAt (p : Port) : List String → Except String (p.El → Nat)
       | _ => throw s!"unknown owner component '{part}', expected first or second"
     | _ => .error s!"cannot project '{part}' from '{p.name}'"
 
-private structure Count (k : Nat) (p : Port) where
+structure Count (k : Nat) (p : Port) where
   read : Vector Word k → p.El → Nat
   floor : Operand k
   lower : ∀ xs x, (floor.read xs).val ≤ read xs x
   ceiling : Option { cap : Operand k // ∀ xs x, read xs x ≤ (cap.read xs).val }
   rate : Option { f : Form k // ∀ xs x, read xs x ≤ f.eval 0 xs }
 
-private def Count.operand (op : Operand k) : Count k p :=
+def Count.operand (op : Operand k) : Count k p :=
   ⟨fun xs _ => (op.read xs).val, op, fun _ _ => Nat.le_refl _, some ⟨op, fun _ _ => Nat.le_refl _⟩, none⟩
 
 private def Count.zero : Operand k := .lit ⟨0, by decide⟩
@@ -60,14 +60,14 @@ structure LocalWord (k : Nat) (p : Port) where
 
 /-- A count is safe as a word operand only when it has a ceiling. This
     check happens before arithmetic, even inside a surrounding minimum. -/
-private def Count.asWord (c : Count k p) (role := "word operand") :
+def Count.asWord (c : Count k p) (role := "word operand") :
     Except String (LocalWord k p) := do
   let some ⟨cap, bound⟩ := c.ceiling
     | throw s!"{role} needs a word bound, use min with a word parameter or literal"
   return ⟨fun xs x => ⟨c.read xs x, Nat.lt_of_le_of_lt (bound xs x) (cap.read xs).isLt⟩,
     c.floor, cap, c.lower, bound, c.rate⟩
 
-private def Count.word (read : Vector Word k → p.El → Word) (cap : Operand k := Code.wordLimit)
+def Count.word (read : Vector Word k → p.El → Word) (cap : Operand k := Code.wordLimit)
     (high : ∀ xs x, (read xs x).val ≤ (cap.read xs).val := by
       intro xs x; exact Code.withinLimit _ _) : Count k p :=
   ⟨fun xs x => (read xs x).val, zero, fun _ _ => Nat.zero_le _, some ⟨cap, high⟩, none⟩
@@ -84,7 +84,7 @@ private theorem LocalWord.priced (w : LocalWord k p) (xs : Vector Word k) (x : p
   · rename_i r _; exact r.property xs x
   · rw [Form.eval_operand]; exact w.bound xs x
 
-private def Count.priced (read : Vector Word k → p.El → Word) (rate : Form k)
+def Count.priced (read : Vector Word k → p.El → Word) (rate : Form k)
     (ok : ∀ xs x, (read xs x).val ≤ rate.eval 0 xs) : Count k p :=
   if rate.base ≥ radix - 1 then .word read
   else { Count.word read with rate := some ⟨rate, ok⟩ }
@@ -100,7 +100,7 @@ private def LocalWord.factor (w : LocalWord k p) :
     else none
   | _ => none
 
-private def Count.binary (op : Bin) (l r : LocalWord k p) : Count k p :=
+def Count.binary (op : Bin) (l r : LocalWord k p) : Count k p :=
   let apply := fun (o : Bin) xs x => o.evalWord (l.read xs x) (r.read xs x)
   match op with
   | .add =>
@@ -143,7 +143,7 @@ private def Count.binary (op : Bin) (l r : LocalWord k p) : Count k p :=
 
 /-- A selection can use either arm's ceiling if it also bounds the
     other arm. Incomparable parameters still fit a word. -/
-private def Count.select (c y n : LocalWord k p) : Count k p :=
+def Count.select (c y n : LocalWord k p) : Count k p :=
   let read := fun xs x => Word.select (c.read xs x) (y.read xs x) (n.read xs x)
   if h : y.cap.endpoint.le n.cap.endpoint then
     .word read n.cap (fun xs x => by
@@ -159,7 +159,7 @@ private def Count.select (c y n : LocalWord k p) : Count k p :=
       · exact Nat.le_trans (n.bound xs x) (read_le h xs))
   else .word read
 
-private def ownerContext (params : List String) (p : Port)
+def ownerContext (params : List String) (p : Port)
     (fullRange : Operand params.length → Bool) :
     ScalarContext (Count params.length p) (LocalWord params.length p) where
   variableRef name := return .operand (← Operand.compile params (.var name))

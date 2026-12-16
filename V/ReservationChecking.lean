@@ -10,40 +10,40 @@ theorem fromBind {x : Except String α} {f : α → Except String β} {r : β}
   | error => contradiction
   | ok v => exact ⟨v,rfl,ok⟩
 
-def Represents (decls : List OwnFn) (f : Function) : Prop :=
-  f.decl ∈ decls ∧ ∃ m, Meaning decls f.decl.params f.decl.body m ∧ Models f.body m
+def Represents (arrays : Borrow.Table) (decls : List OwnFn) (f : Function) : Prop :=
+  f.decl ∈ decls ∧ ∃ m, Meaning arrays decls f.decl.params f.decl.body m ∧ Models f.body m
 
-def Linked (decls : List OwnFn) (fs : List Derivations) : Prop :=
+def Linked (arrays : Borrow.Table) (decls : List OwnFn) (fs : List Derivations) : Prop :=
   ∀ d ∈ fs, ∀ mode bound,
-    (d.select mode bound).fn.decl = d.primary.fn.decl ∧ Represents decls (d.select mode bound).fn
+    (d.select mode bound).fn.decl = d.primary.fn.decl ∧ Represents arrays decls (d.select mode bound).fn
 
 variable {decls : List OwnFn} {arrays : Borrow.Table} {ts : TypeEnv} {fs : List Derivations}
   {scope : Scope} {a b : Port} {rest : List OwnStmt}
 
 /-- There are no checkpoints in this fragment. The complete block is a
     single stage, with its inferred or improved price and its own proof. -/
-def Correct (decls : List OwnFn) (scope : Scope) (body : List OwnStmt)
+def Correct (arrays : Borrow.Table) (decls : List OwnFn) (scope : Scope) (body : List OwnStmt)
     (out : Stages.Result scope.params.length a) : Prop :=
   ∃ u : Elaborated scope.params.length a out.1, ∃ m, out.2 = .last u ∧
-    Meaning decls scope.params body m ∧ Models u.code m
+    Meaning arrays decls scope.params body m ∧ Models u.code m
 
 def ValidBlock (decls : List OwnFn) (arrays : Borrow.Table) (ts : TypeEnv)
     (fs : List Derivations) (scope : Scope) (body : List OwnStmt) : Prop :=
   ∀ {a : Port}, Single a → ∀ {out},
-    compileBlock arrays ts fs scope a body = .ok out → Correct decls scope body out
+    compileBlock arrays ts fs scope a body = .ok out → Correct arrays decls scope body out
 
 private theorem cons {stmt : OwnStmt} {m : Model scope.params.length}
     (ih : ValidBlock decls arrays ts fs scope rest)
     {step : Elaborated scope.params.length a b} (model : Models step.code m)
-    (meaning : ∀ {n}, Meaning decls scope.params rest n →
-      Meaning decls scope.params (stmt :: rest) (m.seq n))
+    (meaning : ∀ {n}, Meaning arrays decls scope.params rest n →
+      Meaning arrays decls scope.params (stmt :: rest) (m.seq n))
     {out : Stages.Result scope.params.length a}
     (ok : (do
       let ⟨c, tail⟩ ← compileBlock arrays ts fs scope b rest
       let result := (Stages.last step).seq tail
       result.checkHead
       return ⟨c, result⟩) = (.ok out : Except String _)) :
-    Correct decls scope (stmt :: rest) out := by
+    Correct arrays decls scope (stmt :: rest) out := by
   obtain ⟨⟨c,tail⟩,run,ok⟩ := fromBind ok
   obtain ⟨v,n,eq,source,proof⟩ := ih model.output run
   dsimp only at eq ok
@@ -124,7 +124,7 @@ private theorem routed {yes no : List OwnStmt} {order : Bool} {p q dest : Port}
       let result := (step.prepend (.proved Code.Responsive.skip (some .skip))).charge.seq tail
       result.checkHead
       return ⟨c, result⟩) = (.ok out : Except String _)) :
-    Correct decls scope (.cases none (arms order yes no) :: rest) out := by
+    Correct arrays decls scope (.cases none (arms order yes no) :: rest) out := by
   obtain ⟨⟨eq⟩,_,route⟩ := fromBind route
   subst p
   obtain ⟨⟨eq⟩,_,route⟩ := fromBind route
@@ -171,7 +171,7 @@ private theorem select_ok {yes no : List OwnStmt} {order : Bool}
     exact routed iy ino ih left right ((assemble true l r p).symm.trans route) ok
 
 private theorem call_ok {mode : CallMode} {name : String} {args : List OwnArg}
-    (linked : Linked decls fs) (ih : ValidBlock decls arrays ts fs scope rest) :
+    (linked : Linked arrays decls fs) (ih : ValidBlock decls arrays ts fs scope rest) :
     ValidBlock decls arrays ts fs scope (.call mode name args :: rest) := by
   intro a _ out ok
   rw [compileBlock] at ok
@@ -236,9 +236,45 @@ private theorem test_ok {expr : Expr} {arg : OwnArg} {zero : Bool} {yes no : Lis
     exact cons ih (step := (predicate.pricedSeq (choose u v)).charge 0) (run.charge 0)
       (fun h => .branch test read sy sn h) ok
 
-theorem block_adequate {body : List OwnStmt} (source : Fragment body) (linked : Linked decls fs) :
+private theorem word_ok {expr : Expr} {name : String} (scalar : Scalar expr)
+    (ih : ∀ s, ValidBlock decls arrays ts fs s rest) :
+    ValidBlock decls arrays ts fs scope (.word name expr :: rest) := by
+  intro a single out ok
+  rw [compileBlock] at ok
+  obtain ⟨_,_,ok⟩ := fromBind ok
+  simp only [scalar.fixed, Bool.false_eq_true, ↓reduceIte] at ok
+  obtain ⟨value,compiled,ok⟩ := fromBind ok
+  obtain ⟨⟨b,code⟩,tail,ok⟩ := fromBind ok
+  obtain ⟨u,m,eq,source,model⟩ := ih _ single tail
+  dsimp only at eq ok
+  rw [eq] at ok
+  obtain ⟨v,finish,ok⟩ := fromBind ok
+  obtain ⟨_,_,done⟩ := fromBind finish
+  rw [← Except.ok.inj done] at ok
+  rw [← Except.ok.inj ok]
+  exact ⟨_,_,rfl,.word scalar source,Models.localWord scalar compiled model scope.extentBound⟩
+
+private theorem borrow_ok {name : String} {args : List OwnArg} (loan : Fixed arrays name)
+    (ih : ValidBlock decls arrays ts fs scope rest) :
+    ValidBlock decls arrays ts fs scope (.borrow name args :: rest) := by
+  intro a _ out ok
+  rw [compileBlock] at ok
+  obtain ⟨g,found,p,fixed⟩ := loan
+  obtain ⟨step,checked,ok⟩ := fromBind ok
+  simp only [Elaborated.loan, found] at checked
+  obtain ⟨⟨rfl⟩,_,checked⟩ := fromBind checked
+  obtain ⟨pass,arity,checked⟩ := fromBind checked
+  simp only [fixed] at checked
+  obtain ⟨⟨price,sound⟩,_,checked⟩ := fromBind checked
+  rw [← Except.ok.inj checked] at ok
+  let u := Elaborated.proved (Code.Responsive.borrowFixed p pass price sound)
+    (Elaborated.fixedEstimate p pass price sound)
+  exact cons ih (step := u) ⟨.array, .array, edit_adequate p pass price sound⟩
+    (fun h => .borrow (.fixed found fixed arity) h) ok
+
+theorem block_adequate {body : List OwnStmt} (source : Fragment arrays body) (linked : Linked arrays decls fs) :
     ValidBlock decls arrays ts fs scope body := by
-  induction source with
+  induction source generalizing scope with
   | done =>
     intro a single out ok
     rw [compileBlock.eq_def] at ok
@@ -250,6 +286,8 @@ theorem block_adequate {body : List OwnStmt} (source : Fragment body) (linked : 
   | cancel _ ih => exact cancel_ok ih
   | select _ _ _ iy ino ih => exact select_ok iy ino ih
   | branch t _ _ _ iy ino ih => exact test_ok t iy ino ih
+  | word expr _ ih => exact word_ok expr (@ih)
+  | borrow loan _ ih => exact borrow_ok loan ih
   | call _ ih => exact call_ok linked ih
 
 end V.Linear.ReservationSemantics.Source

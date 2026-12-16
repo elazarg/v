@@ -42,8 +42,8 @@ def OwnerBinding.Agrees (m : Model f.decl.params.length) : Prop :=
     ((∃ result, predicted = .ok result) ↔ c.Admitted plan env xs f.body) ∧
     (∀ result, predicted = .ok result → c.Installed plan env xs o result)
 
-private theorem binding {decls : List OwnFn}
-    (source : Meaning decls f.decl.params f.decl.body m)
+private theorem binding {arrays : Borrow.Table} {decls : List OwnFn}
+    (source : Meaning arrays decls f.decl.params f.decl.body m)
     (model : Models (a := f.input) (b := f.output) (f.body.charge 1) (m.charge 1))
     (lookup : Linear.resolve plan.functions.owners c.fn c.values = .ok ⟨f, xs⟩) :
     c.Agrees plan env xs m := by
@@ -90,12 +90,12 @@ private theorem binding {decls : List OwnFn}
 theorem Plan.reservation_binding {types : List LinearType} {ts : TypeEnv}
     {decls : List OwnFn} {arrays : Borrow.Table}
     (resolve : TypeEnv.build types = .ok ts)
-    (supported : ∀ fn ∈ decls, Supported ts fn)
+    (supported : ∀ fn ∈ decls, Supported arrays ts fn)
     (compiled : Linear.compile types decls arrays = .ok plan.functions.owners)
     (found : plan.functions.owners.find? (·.decl.name == c.fn) = some f)
     (args : c.values = xs.toList.map Fin.val) :
-    ∃ model, Meaning decls f.decl.params f.decl.body model ∧
-      (∀ other, Meaning decls f.decl.params f.decl.body other → model = other) ∧
+    ∃ model, Meaning arrays decls f.decl.params f.decl.body model ∧
+      (∀ other, Meaning arrays decls f.decl.params f.decl.body other → model = other) ∧
       c.Agrees plan env xs model := by
   obtain ⟨_, all⟩ := library_adequate resolve supported compiled
   obtain ⟨model, source, unique, proof⟩ := all f (List.mem_of_find?_eq_some found)

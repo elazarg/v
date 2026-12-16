@@ -7,14 +7,14 @@ open Checker
 variable {decls : List OwnFn} {arrays : Borrow.Table} {ts : TypeEnv} {fs : List Derivations}
   {f : OwnFn} {bound : Code.ExtentBound}
 
-/-- A source restriction only. In particular there is no output shape
+/-- A restriction on source and the linked loan kind. In particular there is no output shape
     hypothesis. The checker must derive one from the actual body. -/
-def Supported (ts : TypeEnv) (f : OwnFn) : Prop :=
-  (∀ a, ts.resolveShape f.input = .ok a → Single a) ∧ Fragment f.body
+def Supported (arrays : Borrow.Table) (ts : TypeEnv) (f : OwnFn) : Prop :=
+  (∀ a, ts.resolveShape f.input = .ok a → Single a) ∧ Fragment arrays f.body
 
-private theorem elaborate_ok {impl : Checker.Checked} (code : Supported ts f) (mem : f ∈ decls)
-    (linked : Linked decls fs) (ok : elaborate arrays ts fs f bound = .ok impl) :
-    impl.fn.decl = f ∧ Represents decls impl.fn := by
+private theorem elaborate_ok {impl : Checker.Checked} (code : Supported arrays ts f) (mem : f ∈ decls)
+    (linked : Linked arrays decls fs) (ok : elaborate arrays ts fs f bound = .ok impl) :
+    impl.fn.decl = f ∧ Represents arrays decls impl.fn := by
   unfold elaborate at ok
   dsimp only at ok
   split at ok <;> try contradiction
@@ -64,9 +64,9 @@ private theorem selected {build : Code.ExtentBound → Except String Checker.Che
     cases ok
     cases mode <;> cases price <;> exact ⟨.capacity,c⟩
 
-private theorem insert {next : List Derivations} (mem : f ∈ decls) (code : Supported ts f)
-    (linked : Linked decls fs) (ok : checkNext arrays ts fs f = .ok next) :
-    Linked decls next ∧ next.map (·.primary.fn.decl) = f :: fs.map (·.primary.fn.decl) := by
+private theorem insert {next : List Derivations} (mem : f ∈ decls) (code : Supported arrays ts f)
+    (linked : Linked arrays decls fs) (ok : checkNext arrays ts fs f = .ok next) :
+    Linked arrays decls next ∧ next.map (·.primary.fn.decl) = f :: fs.map (·.primary.fn.decl) := by
   obtain ⟨d, checked, ok⟩ := fromBind ok
   rw [← Except.ok.inj ok]
   have built : choose f (elaborate arrays ts fs f) = .ok d := by
@@ -74,7 +74,7 @@ private theorem insert {next : List Derivations} (mem : f ∈ decls) (code : Sup
     · contradiction
     · exact checked
   have all (mode : CallMode) (price : Code.ExtentBound) :
-      (d.select mode price).fn.decl = f ∧ Represents decls (d.select mode price).fn := by
+      (d.select mode price).fn.decl = f ∧ Represents arrays decls (d.select mode price).fn := by
     obtain ⟨_, run⟩ := selected built mode price
     exact elaborate_ok code mem linked run
   have same : d.primary.fn.decl = f := (all .linked .width).1
@@ -85,9 +85,9 @@ private theorem insert {next : List Derivations} (mem : f ∈ decls) (code : Sup
   · exact linked x old mode price
 
 private theorem fold {pending : List OwnFn} {final : List Derivations}
-    (supported : ∀ f ∈ decls, Supported ts f) (inside : ∀ f ∈ pending, f ∈ decls)
-    (linked : Linked decls fs) (ok : pending.foldlM (checkNext arrays ts) fs = .ok final) :
-    Linked decls final ∧ final.map (·.primary.fn.decl) =
+    (supported : ∀ f ∈ decls, Supported arrays ts f) (inside : ∀ f ∈ pending, f ∈ decls)
+    (linked : Linked arrays decls fs) (ok : pending.foldlM (checkNext arrays ts) fs = .ok final) :
+    Linked arrays decls final ∧ final.map (·.primary.fn.decl) =
       pending.reverse ++ fs.map (·.primary.fn.decl) := by
   induction pending generalizing fs with
   | nil => cases ok; exact ⟨linked, rfl⟩
@@ -123,8 +123,8 @@ theorem Test.unique {expr : Expr} {a b : OwnArg} {z w : Bool}
 /-- A declaration name identifies just one source body. Even a different
     derivation of the same program must predict the same gate outcome. -/
 theorem Meaning.unique {names : List String} {body : List OwnStmt} {m n : Model names.length}
-    (distinct : (decls.map OwnFn.name).Nodup) (hm : Meaning decls names body m)
-    (hn : Meaning decls names body n) : m = n := by
+    (distinct : (decls.map OwnFn.name).Nodup) (hm : Meaning arrays decls names body m)
+    (hn : Meaning arrays decls names body n) : m = n := by
   induction hm with
   | done => cases hn; rfl
   | reserve op _ ih =>
@@ -158,6 +158,12 @@ theorem Meaning.unique {names : List String} {body : List OwnStmt} {m n : Model 
       rw [read] at read'
       cases read'
       rw [iy l,ino r,ir t]
+  | word _ _ ih =>
+    cases hn with
+    | word _ next => rw [ih next]
+  | borrow loan _ ih =>
+    cases hn with
+    | borrow other next => rw [loan.unique other, ih next]
   | call mem name args pass _ _ ip ir =>
     cases hn with
     | call mem' name' args' pass' body rest =>
@@ -173,11 +179,11 @@ theorem Meaning.unique {names : List String} {body : List OwnStmt} {m n : Model 
     Each dispatch includes its own frame and its entry gate. -/
 theorem library_adequate {types : List LinearType} {table : List Function}
     (resolve : TypeEnv.build types = .ok ts)
-    (supported : ∀ f ∈ decls, Supported ts f)
+    (supported : ∀ f ∈ decls, Supported arrays ts f)
     (accepted : Linear.compile types decls arrays = .ok table) :
     table.map Function.decl = decls ∧
-      ∀ g ∈ table, ∃ m, Meaning decls g.decl.params g.decl.body m ∧
-        (∀ other, Meaning decls g.decl.params g.decl.body other → m = other) ∧
+      ∀ g ∈ table, ∃ m, Meaning arrays decls g.decl.params g.decl.body m ∧
+        (∀ other, Meaning arrays decls g.decl.params g.decl.body other → m = other) ∧
         Models (a := g.input) (b := g.output) (g.body.charge 1) (m.charge 1) := by
   unfold Linear.compile at accepted
   rw [resolve] at accepted

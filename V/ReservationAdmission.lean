@@ -75,14 +75,32 @@ theorem call (h : Gated m) (pass : Vector (Operand j) k) : Gated (m.call pass) :
 
 end Gated
 
-theorem Meaning.gated {decls : List OwnFn} {names : List String} {body : List OwnStmt}
-    {m : Model names.length} (h : Meaning decls names body m) : Gated m := by
+theorem Meaning.gated {arrays : Borrow.Table} {decls : List OwnFn} {names : List String} {body : List OwnStmt}
+    {m : Model names.length} (h : Meaning arrays decls names body m) : Gated m := by
   induction h with
   | done => exact .skip
   | reserve _ _ next => exact (Gated.reserve _).seq next
   | fill _ _ next | cancel _ next => exact (Gated.close _).seq next
   | select _ _ _ l r next => exact ((l.select r).charge 0).seq next
   | branch _ _ _ _ _ l r next => exact ((Gated.branch _ _ l r).charge 0).seq next
+  | @word expr _ _ _ _ _ _ next =>
+    intro xs i space gate o _ ok
+    obtain ⟨⟨⟩,paid,rest⟩ := fromBind ok
+    obtain ⟨r,run,done⟩ := fromBind rest
+    cases done
+    refine next _ i space (fun n => gate (expr.cost + 1 + n)) r ?_ run
+    exact paid
+  | borrow loan _ next =>
+    cases loan with
+    | fixed =>
+      apply Gated.seq _ next
+      intro xs i space gate o _ ok
+      unfold edit at ok
+      split at ok
+      · obtain ⟨⟨⟩,paid,done⟩ := fromBind ok
+        cases done
+        exact paid
+      · contradiction
   | call _ _ _ _ _ _ inside next => exact (inside.call _).seq next
 
 end V.Linear.ReservationSemantics.Source
