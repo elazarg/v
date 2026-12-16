@@ -51,8 +51,8 @@ def main : IO Unit := do
     IO.print result.stdout
     IO.eprint result.stderr
     unless result.exitCode == 0 do throw (IO.userError s!"{file} tests failed")
-  for file in ["source.py", "contracts.py", "owners.py", "library.py", "insert.py",
-      "extents.py", "named.py", "log.py", "pop.py", "graph.py",
+  for file in ["source.py", "contracts.py", "owners.py", "library.py", "insert.py", "stack.py",
+      "extents.py", "drain.py", "named.py", "log.py", "pop.py", "graph.py",
       "profile.py", "scalar_review.py", "loan_review.py", "quote_review.py", "review.py", "project_review.py", "laws.py"] do
     let result ← IO.Process.output {cmd := "python3", args := #["-B", s!"tests/{file}"]}
     IO.print result.stdout

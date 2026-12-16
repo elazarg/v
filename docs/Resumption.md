@@ -9,13 +9,62 @@ The [drain library](../examples/lib/drain.vlib) removes one word at a time
 from the end of an array.
 
 ```v
-linear Drain = array resume takeLast cancel stop;
+linear Drain = array measure remaining = length resume takeLast cancel stop;
 ```
 
 The `takeLast` procedure consumes one `Drain` and returns
 `((saved, Drain) | array)`. The left arm yields a word and a successor.
 The right arm returns the empty array and finishes. Calling `stop`
 returns the unconsumed prefix. No call frame stays live between turns.
+
+## Prove two yields
+
+The public measure `remaining` counts initialized words. A client can use
+it in contracts while the array stays sealed. The clause
+`ensures data.remaining == data.length` on `start` fixes its initial value.
+Each resume then promises
+
+```v
+ensures job.left when job.remaining >= 1
+ensures job.right when job.remaining <= 0
+ensures job.left.second.remaining == job.remaining - 1
+ensures job.right.length >= job.remaining
+ensures job.right.length <= 0
+```
+
+With at least two words on entry, the first turn must yield. The second
+field of that yield is a successor with exactly one fewer word. It has
+at least one word, so its next turn must yield too. At zero the drain
+must finish with an empty array. A caller starting with one word therefore
+gets one yield and then completion, provided it funds both turns.
+
+The [two-turn client](../examples/lib/drain-two.vlib) appends each yield to `seen`
+and tags it left after the second yield. It cancels the successor to
+recover the prefix. If a turn finishes early, the client tags `seen`
+right and keeps the array returned by that turn. The checker proves
+
+```v
+ensures seen.left when job.remaining >= 2
+ensures seen.right when job.remaining <= 1
+ensures seen.left.length == seen.length + 2
+ensures seen.right.length >= seen.length
+ensures seen.right.length <= seen.length + 1
+ensures job.length == job.remaining - 2
+```
+
+The last clause fixes the prefix length on every exit. Subtraction
+stops at zero, so an early completion leaves no words. The proof uses
+the completion bounds and the promise that cancellation returns exactly
+the remaining length. Weakening the successor's lower bound to
+`job.remaining - 2` breaks the two-yield proof. Dropping its upper bound
+would let the provider put the popped word back and repeat it each turn.
+The completion guard also matters. Without it, a provider could yield a
+dummy word forever at zero while meeting both successor bounds.
+
+Run `python3 -B tests/drain.py` to check these dependencies and verify the
+actual words and prefix for input lengths zero through three. The test
+also tries a provider that yields zeros. It satisfies all the length and
+progress clauses, but fails the check on the delivered words.
 
 ## Inspect a turn
 

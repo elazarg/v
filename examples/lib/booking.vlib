@@ -1,7 +1,16 @@
 export Booking, orderSlots, releaseSlots;
-linear Booking = pending;
+linear Booking = pending
+    measure count = width
+    measure prefix = length
+    measure room = spare;
 
-proc orderSlots(array log, word count) returns ((Booking | array) log) {
+proc orderSlots(array log, word count) returns ((Booking | array) log)
+    ensures log.left.count == count
+    ensures log.left.count <= 8
+    ensures log.left.prefix == log.length
+    ensures log.left.room >= log.spare
+    ensures log.right.spare == log.spare
+    ensures log.right.length == log.length {
   issue log count upto 8;
   match log {
     left  { seal log as Booking; left log array; }
@@ -10,7 +19,10 @@ proc orderSlots(array log, word count) returns ((Booking | array) log) {
 }
 
 // Read the width before consuming the right to write the reserved suffix.
-proc releaseSlots(Booking ticket, saved width) returns (array ticket, saved width) {
+proc releaseSlots(Booking ticket, saved width) returns (array ticket, saved width)
+    ensures ticket.length == ticket.prefix
+    ensures ticket.spare == ticket.room
+    ensures ticket.spare >= ticket.count {
   open ticket;
   set width = ticket.width;
   cancel ticket;

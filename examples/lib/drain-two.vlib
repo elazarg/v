@@ -1,0 +1,40 @@
+use "drain.vlib";
+export drainTwo;
+
+proc takeTwo(Drain job, array seen) returns ((array | array) seen, array job)
+    ensures seen.left when job.remaining >= 2
+    ensures seen.right when job.remaining <= 1
+    ensures seen.left.length == seen.length + 2
+    ensures seen.right.length >= seen.length
+    ensures seen.right.length <= seen.length + 1
+    ensures job.length == job.remaining - 2 {
+  resume(job);
+  match job {
+    left {
+      unpack job as first job;
+      push seen first;
+      drop first;
+      resume(job);
+      match job {
+        left {
+          unpack job as second job;
+          push seen second;
+          drop second;
+          cancel(job);
+          left seen array;
+        }
+        right { right seen array; }
+      }
+    }
+    right { right seen array; }
+  }
+}
+
+proc drainTwo(array job, array seen) returns ((array | array) seen, array job)
+    ensures seen.left when job.length >= 2
+    ensures seen.right when job.length <= 1
+    ensures seen.left.length == seen.length + 2
+    ensures job.length == job.length - 2 {
+  call start(job);
+  call takeTwo(job, seen);
+}

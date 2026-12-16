@@ -1,0 +1,50 @@
+export Stack, asStack, stackItems, stackPush, stackPop;
+
+linear Stack = array measure depth = length measure room = spare;
+
+// Transfer the existing allocation. The last initialized word is the top.
+proc asStack(array s) returns (Stack s)
+    ensures s.depth == s.length
+    ensures s.room == s.spare {
+  seal s as Stack;
+}
+
+proc stackItems(Stack s) returns (array s)
+    ensures s.length == s.depth
+    ensures s.spare == s.room {
+  open s;
+}
+
+// A refused push returns the same stack on the right.
+proc stackPush(Stack s, word value) returns ((Stack | Stack) s)
+    ensures s.left when s.room >= 1
+    ensures s.left.depth == s.depth + 1
+    ensures s.left.room >= s.room - 1
+    ensures s.right.depth == s.depth
+    ensures s.right.room == s.room {
+  open s;
+  issue s 1;
+  match s {
+    left  { fill s value; seal s as Stack; left s Stack; }
+    right { seal s as Stack; right s Stack; }
+  }
+}
+
+// Reuse a caller-owned result cell. An empty pop leaves it untouched.
+proc stackPop(Stack s, saved item) returns ((Stack | Stack) s, saved item)
+    ensures s.left when s.depth >= 1
+    ensures s.right when s.depth <= 0
+    ensures s.left.depth == s.depth - 1
+    ensures s.left.room == s.room + 1
+    ensures s.right.depth == s.depth
+    ensures s.right.room == s.room {
+  open s;
+  if pop top = s {
+    set item = top;
+    seal s as Stack;
+    left s Stack;
+  } else {
+    seal s as Stack;
+    right s Stack;
+  }
+}

@@ -16,6 +16,10 @@ MAX = (1 << 32) - 1
 def boundary():
     contract = invoke("check", LIB)
     expect("ensures xs.left when xs.spare >= 1", contract)
+    expect("ensures xs.left.length >= xs.length + 1", contract)
+    expect("ensures xs.left.length <= xs.length + 1", contract)
+    expect("ensures xs.left.spare >= xs.spare - 1", contract)
+    expect("ensures xs.right.length >= xs.length", contract)
     expect("ensures xs.right.spare >= xs.spare", contract)
     expect("size=2 steps<=47 cells<=7 frames<=2", invoke("price", LIB, "insort_right", 2))
     expect("verified steps=54 cells>=7 frames=2", invoke("check", EXAMPLE))

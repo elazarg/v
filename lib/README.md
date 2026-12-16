@@ -1,7 +1,9 @@
-# V array libraries
+# V libraries
 
 Each `.vlib` is ordinary V source. Its first line lists the public names.
-Use a path relative to the client. You can import these eleven modules together.
+Use a path relative to the client. All 12 modules can be imported together.
+They export 19 fixed-length functions, three streams and five owning
+procedures, plus the opaque `Stack` type.
 
 ## Sort and search
 
@@ -81,11 +83,42 @@ cannot alias a reader. Two readers can share an array.
 [insert](insert.vlib) exports `insort_right`. It takes ownership of an
 ascending array and a word. The left exit returns the extended array
 with the value inserted after its equals. A caller with at least one
-spare slot is guaranteed the left exit. On refusal the right exit returns
-the original array. For input length `s`, the public contract includes
+spare slot is guaranteed the left exit. Success adds exactly one
+initialized word and leaves at least the old spare minus one. Refusal
+preserves both measures and returns the original array. For input length `s`, the public contract includes
 dispatch and allows `12s+23` steps, `2s+3` extra cells, two frames and
 growth of one word. See the [client](../examples/insert.v) and
 [boundary tests](../tests/insert.py).
+
+## Stacks
+
+[stack](stack.vlib) seals an array and exposes two measures, `depth`
+and `room`. The top is the last initialized word. The following published
+ceilings include dispatch and use one frame. Here `s` bounds the depth on
+entry. A caller-supplied `saved` word has logical size zero.
+
+| Operation | On return | Steps | Extra cells |
+| --- | --- | --- | --- |
+| `asStack`, `stackItems` | Transfer the allocation with both measures unchanged | `s+1` | `2s` |
+| `stackPush` | Left adds one word. Right preserves depth and room. One spare slot guarantees left. | `s+7` | `2s+3` |
+| `stackPop` | Left removes one word and frees one slot. An empty stack takes the right exit. | `s+8` | `2s` |
+
+The [exchange client](../examples/lib/stack-replace.vlib) uses the slot
+freed by a pop to guarantee the next push. It cannot open `Stack`.
+The [pool](../examples/stack.v) replaces 8 with 31 and reports the
+previous top. Four cells cover the full stack and the caller's saved word
+during the exchange.
+
+```sh
+"$v" check examples/lib/stack-replace.vlib
+"$v" check examples/stack.v
+"$v" portable examples/stack.v 42 14 2
+```
+
+The linked pool delivers `[4,31]` and `[8]` in 35 steps and two frames
+with any allowance of at least four cells. The portable estimate covers
+admission under replacement. See the [contract derivation](../docs/Postconditions.md#reusing-a-slot)
+and [provider and value tests](../tests/stack.py).
 
 ## Append streams
 
@@ -100,6 +133,7 @@ destination keeps its previous contents and capacity.
 | [gather](gather.vlib) | `gather` appends the words at valid indices in request order and returns the miss count | `8n+5` | `n` |
 | [merge](merge.vlib) | `mergeSorted` merges two ascending readers, choosing the left on ties | `14n+1` | `2n` |
 
-The checker proves resource bounds. The [library tests](../tests/library.py)
-check the exported prices and specific data results. The
-algorithm descriptions above are behavioral specifications.
+The checker proves the declared resource and owner contracts. The
+[library tests](../tests/library.py) check prices and concrete data.
+Algorithm descriptions such as sortedness and the returned top word
+are specifications that need a separate argument for arbitrary inputs.

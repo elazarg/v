@@ -1,7 +1,12 @@
 use "lib/booking.vlib";
 
 proc prepare(array log, word count, saved width)
-    returns ((array | array) log, saved width) {
+    returns ((array | array) log, saved width)
+    ensures log.left.spare >= count
+    ensures log.left.spare >= log.spare
+    ensures log.left.length == log.length
+    ensures log.right.spare == log.spare
+    ensures log.right.length == log.length {
   call orderSlots(log, count);
   match log {
     left {

@@ -1,6 +1,7 @@
 """Check source parsing, ownership and both ways of admitting the same program."""
 
 from pathlib import Path
+import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -18,6 +19,17 @@ def invoke(*args, reject=False):
     if reject and result.stdout:
         raise AssertionError(f"failed command leaked output for {args}: {result.stdout}")
     return (result.stderr if reject else result.stdout).strip()
+
+
+def expanded(library, copy):
+    """Check both directions of == expansion before mutating just one side."""
+    text = re.sub(r"^( *ensures [\w.]+) == ([^\n{]+?)(?= *\{?$)",
+                  r"\1 >= \2\n\1 <= \2", library.read_text(), flags=re.MULTILINE)
+    assert text != library.read_text()
+    copy.write_text(text)
+    invoke("check", library, "--against", copy)
+    invoke("check", copy, "--against", library)
+    return text
 
 
 def expect(part, text):

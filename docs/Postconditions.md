@@ -1,7 +1,7 @@
 # Procedure postconditions
 
-A procedure can promise **which exit it takes** and **how much room
-it returns**. The checker proves each `ensures` clause for all typed
+A procedure can promise **which exit it takes** and **how its owners
+change**. The checker proves each `ensures` clause for all typed
 arguments and every free-cell allowance, including zero. These proofs
 are separate from the [budget for running the call](Pool.md#procedure-ceilings).
 
@@ -41,11 +41,18 @@ linear Batch = (Ticket, Ticket)
   measure offsets = second.room;
 ```
 
-Use `first` and `second` to navigate pairs, `spare` for unused array
-capacity and `width` for pending slots. At a sealed type, use only its
-published names. A client can write `job.offsets`. The private path
+Use `first` and `second` to navigate pairs. Each storage owner exposes
+the following natural numbers in contracts.
+
+| Owner | `length` | `spare` | `width` |
+| --- | --- | --- | --- |
+| `array` | Initialized words | Capacity minus length | Unavailable |
+| `pending` | Initialized prefix | Capacity minus prefix length, including the reservation | Slots to fill or cancel |
+
+At a sealed type, use only its published names. A client can write `job.offsets`. The private path
 `job.second.room` is inaccessible. Named measures are available in
-contracts only. They add no word expressions or storage. Choose a unique
+contracts only. They add no word expressions or storage. A sealed type
+can publish a measure named `length` explicitly. Choose a unique
 name per type. The selectors `first`, `second`, `left`, `right`, `spare`,
 `width` and the keywords `measure`, `ensures` are reserved.
 
@@ -61,21 +68,55 @@ right arm means refusal.
 | `ensures a.left.room >= n` | If the result takes the left arm, its ticket covers at least the input word `n`. A refusal still satisfies this clause. |
 | `ensures a.left` | The result always takes the left arm. A provider that always refuses fails this check. |
 | `ensures a.left when a.spare >= 2` | The left arm is required whenever the input array has at least two spare slots. Either exit is allowed below the threshold. |
-| `ensures a.right.spare >= a.spare` | On refusal, the returned array has at least as much spare room as the original input array. |
+| `ensures a.right.spare == a.spare` | On refusal, the returned array has exactly as much spare room as the input. |
+| `ensures a.left.room <= 8` | On success, the ticket requires at most eight slots. |
 
 A path ending in `left` or `right` requires **all** its selected tags.
-An optional `when` on a tag compares one input owner measure with an
-unsigned 32-bit literal. It describes space already owned on entry.
-A caller can use the guarantee if it knows at least that amount.
-There is no obligation on the caller to supply it. A call with less
-room still has to meet the other clauses and the resource ceiling.
+An optional `when` compares an input owner measure to an unsigned
+32-bit literal with `>=` or `<=`. A caller can use the promise whenever
+it can establish the guard. For example, `ensures s.right when s.depth <= 0`
+promises that an empty stack takes the right exit. Every call must meet
+the resource ceiling, even if a guard is false.
 
-A path ending in a measure requires the lower bound **only when all
+A path ending in a measure constrains the amount **only when all
 selected tags occur**. With no tags, the bound holds unconditionally.
-Sum selectors are allowed only on results. A lower bound can be an
-unsigned 32-bit literal, a by-value `word` parameter or an input measure.
-Amounts compare as natural numbers. The syntax excludes arithmetic,
-`saved` values and array contents.
+Sum selectors are allowed only on results. Use `>=` for a lower bound,
+`<=` for an upper bound or `==` for both. The checker expands an equality
+into its two inequalities and prints them separately.
+
+The right side can be an unsigned 32-bit literal, a by-value `word`
+parameter or an input measure. A word or measure can have one offset
+`+ k` or `- k` with an unsigned 32-bit literal `k`. Calculations use
+natural numbers. Subtraction stops at zero and addition can exceed
+4294967295 without wrapping. The language of bounds excludes `saved`
+values, word computations and array contents.
+
+## Reusing a slot
+
+The [stack](../lib/stack.vlib) exposes `depth` and `room`. The
+[exchange procedure](../examples/lib/stack-replace.vlib) calls
+`stackPop`, then `stackPush` only on the successful exit.
+
+| After the call | Guaranteed by the interface |
+| --- | --- |
+| Pop from a nonempty stack | Left exit, depth `d - 1`, room `r + 1` |
+| Push to that successor | Left exit, depth `(d - 1) + 1`, room at least `(r + 1) - 1` |
+| Pop from an empty stack | Right exit, both measures unchanged |
+
+The first success guarantees room for the second call even when the
+pool has zero free cells. The exchange publishes both exit guards and
+lower bounds on the returned depth and room. Its client separately
+checks the old and new top words.
+
+```sh
+"$v" check lib/stack.vlib
+"$v" check examples/lib/stack-replace.vlib
+"$v" check examples/stack.v
+```
+
+The [drain](Resumption.md#prove-two-yields) uses the same rules to
+promise completion at zero and a successor with one fewer word on
+every yield.
 
 ## Proving a retry
 
@@ -119,25 +160,36 @@ to require specific data across pool sizes.
 
 ## What the checker tracks
 
-For this proof, a call contributes its result types and declared clauses,
-even within the same file. Publish each fact the next caller needs.
-The analysis tracks possible tags and a lower bound per amount. It can
-compare literals and recognize the same input reference. It may lose
-precision when two bounds on a result are incomparable.
+A call contributes its result types and declared clauses, even within
+the same file. The checker substitutes the caller's bounds into each
+promise. Multiple lower bounds on a result combine by pointwise maximum.
+An upper bound must follow from a known ceiling. A ticket covering at
+least three writes might require more. To prove that a fill leaves at
+least the old spare minus three, the caller needs an **upper** bound of
+three on the width.
 
-The checker follows known variants through `match`. It considers both
-arms of a word test, forgets facts across a positive `repeat`, and can
-lose track of arithmetic or size reads converted to 32-bit words.
-It can exclude a reservation refusal when both the request limit and
-the known spare capacity cover the request.
+The analysis follows tags through `match`, tracks both outcomes of an
+unknown word test and refines the length on each arm of `if pop`.
+A fixed-length loan preserves length and spare. A counted `repeat`
+passes the possible outcomes of one iteration to the next. For example,
+`push a 1; trim a;` preserves length and leaves at least the original
+spare. A lone `trim` on a possibly empty array cannot promise a new slot.
+
+A bound can mention only one input per clause. The checker can retain
+separate bounds from several inputs, but cannot express the sum of
+two unknown lengths. It can also lose information after converting an
+owner size to a word, or when a proof needs a relationship between an
+exit tag and an earlier input that has already gone out of scope.
 
 Each type can declare up to 64 measures. Each procedure can declare
-up to 64 clauses. A projection can contain up to 64 selectors. The
-analysis caps alternatives at 128 and starts with an allowance of
-131,072 units per input alternative and distinct guard. Clauses with
-the same guard share an analysis. Exceeding a limit during analysis
-replaces information with an unknown. An unknown arm remains possible.
-An error saying `cannot prove ensures` can mean insufficient information.
+up to 64 inequalities and tags after expanding equalities. A projection
+can contain up to 64 selectors. The analysis caps alternatives and
+lists of upper bounds at 128. It starts with 131,072 units per input
+alternative and distinct guard. Clauses with the same guard share an
+analysis. Loops divide the allowance among visits and live alternatives.
+Exceeding a limit during analysis discards information. An unknown arm
+remains possible. A `cannot prove ensures` error can mean insufficient
+information.
 
 [Clause.Holds](../V/Post/Path.lean) defines the meanings of the clauses.
 [Fact.check_sound](../V/Post/Shape.lean) and

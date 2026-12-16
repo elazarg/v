@@ -48,7 +48,18 @@ with the built checker.
 
 [Sorted insertion](examples/insert.v) shows an owning procedure that
 can refuse growth. When the input has spare capacity its contract
-guarantees the success exit.
+guarantees the success exit. Its result length is exactly the original
+length plus one.
+
+The [stack client](examples/lib/stack-replace.vlib) proves that a pop
+from a nonempty stack makes room for the next push. It can reason
+about the sealed stack through its two public measures. The
+[pool](examples/stack.v) checks the values separately.
+
+```sh
+"$v" check lib/stack.vlib
+"$v" check examples/stack.v
+```
 
 ## Write and replace a library
 
@@ -101,7 +112,7 @@ The last command checks delivery using the actual implementation.
 | Guide | Examples |
 |---|---|
 | [Named pools, linear types and procedures](docs/Pool.md) | [Preparing storage](examples/prepare.v), [transferring a ticket](examples/ticket.v), [resumable delta encoding](examples/segmented-delta.v) |
-| [Resuming and cancelling suspended work](docs/Resumption.md) | [A yield that changes the next price](examples/drain.v) |
+| [Resuming and cancelling suspended work](docs/Resumption.md) | [A yield that changes the next price](examples/drain.v), [proving two turns](examples/lib/drain-two.vlib) |
 | [Procedure postconditions](docs/Postconditions.md) | [Opaque batches and guarded retries](examples/batch/recover.vlib) |
 | [Portable admission](docs/Modules.md#portable-admission) | [Replacing a dependency inside a wrapper](tests/Imports.lean) |
 | [Word helpers and exact result promises](docs/Scalar.md) | [Digit scores](examples/words.v) |
@@ -271,8 +282,8 @@ These limits give no wall-clock or host memory guarantee. Use trusted
 source trees.
 
 The named language supports exact word formulas, procedure ceilings,
-public owner measures and required exits, including progress conditional
-on an input owner's capacity or reservation width. [Portable admission](V/Portable.lean)
+exact or bounded changes to public owner measures and exits conditional
+on input length, spare capacity or reservation width. [Portable admission](V/Portable.lean)
 uses the procedure contracts at every call in the compiled client.
 [Import.substitute](V/Imports.lean) also supports hand-written Lean
 proofs against abstract imports. General predicates on arbitrary data

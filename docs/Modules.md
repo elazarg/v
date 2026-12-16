@@ -97,11 +97,15 @@ declaring module can seal or open it.
 
 The checker also compares [procedure clauses](../V/Post/Compare.lean).
 Each old `ensures` needs a matching declaration on the same named
-result path. The replacement can raise a literal lower bound, reorder
-clauses and add guarantees. It must keep required tags and references
-to named inputs. A conditional amount alone cannot replace a required
-exit. A replacement can lower a progress threshold on the same named
-input measure, or remove the guard to promise the exit unconditionally.
+result path. A replacement can raise a lower bound, reduce an upper
+bound, reorder clauses and add guarantees. An equality requires both
+directions. Symbolic comparisons preserve the input path and public name.
+For example, `ensures a.length >= a.length + 2` implies
+`ensures a.length >= a.length + 1`. Upper bounds have the reverse order.
+
+A replacement must keep required tags. It may broaden a guard on the
+same named input measure by lowering a `>=` threshold or raising a `<=`
+threshold. It may also promise the exit unconditionally.
 For instance, `ensures a.left.width >= 3` allows refusal while
 `ensures a.left` requires the left arm.
 

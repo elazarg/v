@@ -1,0 +1,19 @@
+use "../../lib/stack.vlib";
+export Stack, asStack, stackItems, replaceTop;
+
+// Exchange the top value for another, or leave an empty stack alone.
+// The successful pop makes room for the subsequent push.
+proc replaceTop(Stack s, saved item, word value)
+    returns ((Stack | Stack) s, saved item)
+    ensures s.left when s.depth >= 1
+    ensures s.right when s.depth <= 0
+    ensures s.left.depth >= s.depth
+    ensures s.left.room >= s.room
+    ensures s.right.depth == s.depth
+    ensures s.right.room == s.room {
+  call stackPop(s, item);
+  match s {
+    left  { call stackPush(s, value); }
+    right { right s Stack; }
+  }
+}

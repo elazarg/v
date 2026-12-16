@@ -1,13 +1,19 @@
 export Drain, start, takeLast, stop;
 
-linear Drain = array resume takeLast cancel stop;
+linear Drain = array measure remaining = length resume takeLast cancel stop;
 
-proc start(array data) returns (Drain data) {
+proc start(array data) returns (Drain data)
+    ensures data.remaining == data.length {
   seal data as Drain;
 }
 
 // Yield the last word and the next owner, or return the empty array.
-proc takeLast(Drain job) returns (((saved, Drain) | array) job) {
+proc takeLast(Drain job) returns (((saved, Drain) | array) job)
+    ensures job.left when job.remaining >= 1
+    ensures job.right when job.remaining <= 0
+    ensures job.left.second.remaining == job.remaining - 1
+    ensures job.right.length >= job.remaining
+    ensures job.right.length <= 0 {
   open job;
   if pop item = job {
     word value = item;
@@ -20,6 +26,7 @@ proc takeLast(Drain job) returns (((saved, Drain) | array) job) {
 }
 
 // The caller recovers the unconsumed prefix.
-proc stop(Drain job) returns (array job) {
+proc stop(Drain job) returns (array job)
+    ensures job.length == job.remaining {
   open job;
 }

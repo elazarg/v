@@ -173,11 +173,16 @@ replacement must currently use the same named representation. The
 show how to transfer the obligation without exposing a fill operation.
 [Prepare](../examples/prepare.v) uses a computed request, reads the granted
 width inside the library, cancels the ticket and reuses the spare space.
+Its contract proves that either exit preserves the initialized length.
+On success it recovers at least the requested width and at least the old
+spare capacity. The [booking provider](../examples/lib/booking.vlib)
+publishes the width, prefix length and pre-fill spare on its sealed ticket.
 
 To let clients reason about that space, declare
 `linear Ticket = pending measure room = width;`. A procedure returning
 `(Ticket | array) a` can promise `ensures a.left.room >= n` on success.
-Add `ensures a.left` to require success on every call. See
+Use `==` for an exact amount or `<=` for a ceiling. Add `ensures a.left`
+to require success on every call. See
 [procedure postconditions](Postconditions.md) for a checked retry that
 uses spare capacity after cancellation.
 

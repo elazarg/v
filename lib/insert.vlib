@@ -18,7 +18,10 @@ fn place(mut array xs, word carry) steps infer {
 proc insort_right(array xs, word value) returns ((array | array) xs)
     budget steps s + 11*n + 12 cells 2*s + 3 frames 2 growth 1
     ensures xs.left when xs.spare >= 1
-    ensures xs.right.spare >= xs.spare {
+    ensures xs.left.length == xs.length + 1
+    ensures xs.left.spare >= xs.spare - 1
+    ensures xs.right.length == xs.length
+    ensures xs.right.spare == xs.spare {
   issue xs 1;
   match xs {
     left {

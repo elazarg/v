@@ -8,6 +8,7 @@ from source import ROOT, expect, invoke
 
 
 # At n = 4 (three bits). Stream prices are (one pass, maximum width).
+# Owning procedures publish (steps, extra cells, frames) at size 4.
 PRICES = {
     "codec": dict(encode=37, decode=29, encodeTwice=78, decodeTwice=62),
     "distance": dict(editDistance=695),
@@ -15,30 +16,36 @@ PRICES = {
     "framing": dict(stuffFrame=(49, 10)),
     "gather": dict(gather=(37, 4)),
     "heap": dict(smallest=899, largest=899, leaf_path_sum=46),
+    "insert": dict(insort_right=(71, 11, 2)),
     "matrix": dict(multiplySquare=659),
     "merge": dict(mergeSorted=(57, 8)),
     "search": dict(bisect_left=18, bisect_right=18, closed_interval_count=53,
                    contains_key=48, has_exactly=62),
     "selection-sort": dict(selectionSort=519),
+    "stack": dict(asStack=(5, 8, 1), stackItems=(5, 8, 1),
+                  stackPush=(11, 11, 1), stackPop=(12, 8, 1)),
 }
 
 
 def check_prices(library):
     # Import everything into a single namespace, catching ambiguous exports.
-    modules = [*PRICES, "insert"]
+    modules = sorted(path.stem for path in (ROOT / "lib").glob("*.vlib"))
+    assert modules == sorted(PRICES), modules
     library.write_text("".join(f'use "lib/{name}.vlib";\n' for name in modules))
     names = {line.split()[1] for line in invoke("check", library).splitlines()
              if line.startswith(("loan ", "stream ", "proc "))}
-    assert names == {"insort_right"}.union(*PRICES.values()), names
-    expect("proc insort_right size=4 steps<=71 cells<=11 frames<=2",
-           invoke("price", library, "insort_right", 4))
+    assert names == set().union(*PRICES.values()), names
     for exports in PRICES.values():
         for name, price in exports.items():
-            if isinstance(price, tuple):
+            got = invoke("price", library, name, 4)
+            if isinstance(price, tuple) and len(price) == 3:
+                got = got.splitlines()[0]
+                steps, cells, frames = price
+                expected = f"proc {name} size=4 steps<={steps} cells<={cells} frames<={frames}"
+            elif isinstance(price, tuple):
                 expected = f"stream {name} n=4 pass_steps={price[0]} width={price[1]}"
             else:
                 expected = f"loan {name} n=4 steps={price}"
-            got = invoke("price", library, name, 4)
             assert got == expected, (got, expected)
 
 

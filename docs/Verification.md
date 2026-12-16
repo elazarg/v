@@ -68,6 +68,18 @@ Both frontends use the same typed block and receipt checks.
 | `check NEW --against OLD` | [`Compatible`](../V/SourceClaims.lean) includes nominal types, public measure paths and methods, procedure conformance and a successful library check. [`Modules.against_sound`](../V/Replace.lean) and [`Named.conforms_sound`](../V/Provider.lean) give matching exports with the checked bounds, word formulas and procedure clauses. |
 | `relink` | [`relinkGraphs`](../Main.lean) returns evidence of [`Relinked`](../V/SourceClaims.lean) for the loaded graphs and chosen path. The replacement is compatible and both registries have the same client path and pool tokens. `Parsed.relink_sound` proves both satisfy the original header, including any exact drops, at every covered size. A headerless client has no delivery guarantee. |
 
+[Amount.le_iff](../V/Amount.lean) characterizes comparison for independent
+natural observations. `eval_join` proves pointwise maximum and `shift_ref`
+connects successive changes to the resource algebra. The
+[interval rules](../V/Interval.lean) and [storage proofs](../V/Extent.lean)
+cover changes to length, width and spare.
+[Analysis.loop_sound](../V/Iteration.lean) relates repeated analysis to
+the interpreter, including loss of precision when its allowance runs out.
+[Fact.check_sound](../V/Post/Shape.lean) checks the provider's clauses.
+[Fact.publish_sound](../V/Post.lean) justifies the caller's deductions.
+These theorems concern resolved observations. Equality is elaborated
+into a lower and an upper bound before checking.
+
 ## Demonstrations
 
 Run `v demo --help` for the commands below. Lean clients importing
@@ -94,8 +106,10 @@ execute separate Lean programs.
   reviewed as code. There is no independent text semantics or theorem
   about printed output. A valid proof about a resolved path would
   survive a bug selecting the wrong path. [Generated parser tests](../tests/Measures.lean)
-  cover products and sums up to three selectors deep around six terminal
-  forms, including forwarded measures and exit tags.
+  cover products and sums up to three selectors deep around eleven terminal
+  forms. The 935 paths include forwarded measures and exit tags.
+  Five fixed declarations also have checked field equalities for every
+  array or pending value.
 - **Provider selection (L1).** [`Parsed.substitute`](../V/Portable.lean)
   requires `CoversCalls` for the compiled client. Each direct call
   selects the supplied implementation. [Completeness](../V/Static.lean)

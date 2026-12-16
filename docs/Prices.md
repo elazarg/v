@@ -126,10 +126,12 @@ output. These figures are for the primitive alone.
   131,072-unit expansion limit. A source ceiling beyond this limit can
   fail before the comparison.
 - The [procedure fact checker](Postconditions.md) allows up to 64
-  clauses and 128 alternative shapes. For each distinct entry guard and
-  input alternative it divides 131,072 analysis units among subterms and
-  branches. A call uses its published facts in one unit. Losing precision
-  can leave an exit or a lower bound unproved.
+  normalized clauses, 128 alternative shapes and 128 candidate upper
+  bounds per observation. An equality counts as two clauses. For each
+  distinct entry guard and input alternative the checker divides 131,072
+  analysis units among subterms, branches and loop visits. A call uses
+  its published facts in one unit. Losing precision can leave an exit
+  or amount unproved.
 - A compiled procedure carries a [checked summary](../V/Static.lean).
   When a linked core tree exceeds 65,536 nodes counting repeated calls,
   the static checker uses its amortized summary and `price` for a procedure
