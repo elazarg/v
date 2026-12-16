@@ -1,89 +1,59 @@
-# A call transfers a machine state
+# How V checks a library
 
-V asks what a caller must know to hand over control safely. Start with an instruction. Give it one register and a balance of steps. Its contract says when it can finish, how it changes the register, and how much of the balance comes back. Use exactly the same contract for a whole function. An instruction is then the smallest implementation whose specification we trust or prove.
+Start with a call such as `call pick(dst, src) else { ... };`. What can the callee change? How much must the caller supply before the first read? What remains available to the next operation if the call succeeds or refuses? V answers those questions at a function boundary. A client can review a published contract without redoing the provider's analysis.
 
-This document distinguishes the implemented experiment from the proposed language. [The README](../README.md) has runnable examples. [Research notes](Research.md) explain the choice of proof techniques and the next experiments.
+The [language reference](Language.md) covers syntax and the [verification guide](Verification.md) identifies each theorem's assumptions. The [register machine](RegisterMachine.md) is a separate experiment in exact spending and target prices. Pools can still dispatch register jobs.
 
-## Two levels of execution
+## Three kinds of library function
 
-The function machine below proves register behavior, steps and frames. The [resource pool](Resources.md) owns persistent queues and pending jobs. Its checker tracks cells, slots, host transfers, stored credits and cleanup across operations. Dispatch connects the two levels by reserving the checked function’s entry price and frame requirement, then returning unused credits after execution.
+| Function | Access | Evidence a caller can use |
+| --- | --- | --- |
+| Word | Immutable 32-bit arguments and a private frame | Work bound, optional result ceiling and optional exact formula. The checked result also holds in a source interpreter. |
+| Array | One exclusive destination, optional shared readers and word arguments | Step and frame bounds, and the permitted length, capacity and exit behavior of this operation. The caller retains the handles. |
+| Owning | A consumed product or tagged sum, plus word arguments | The type of each returned owner, bounds on grant, debit, extra cells and frames, and any published progress or exit guarantees. |
 
-## What crosses the function boundary
+The [linker](../V/Library.lean) checks each imported unit against its visible declarations before flattening the program. Array calls in a pool use the visible signature to separate reader handles from scalar expressions. A reader can occur twice. Passing the destination as a reader would let a write change a subsequent read, so the linker rejects it. An owning call instead consumes a binding pattern and installs a new one.
 
-The machine has an immutable natural parameter `n`, a mutable natural register `x`, natural fuel `k`, and a limit on simultaneous call frames. A successful action returns a pair of register and remaining fuel. Failure is `none`. The language has no operation for reading the balance, duplicating it, or catching exhaustion. This matters for reasoning about extra fuel.
+## One loop from source to receipt
 
-For a fixed `n`, [Action.Exact](../V/Machine.lean) relates an action to its cost `w` and register transformer `f`.
-
-```text
-run(x, k) = some(f(x), k − w(x))    when k ≥ w(x)
-run(x, k) = none                    when k < w(x)
+```v
+fn pick(mut array dst, array src) steps infer {
+  for x in src {
+    if x % 2 == 0 { emit dst x; }
+  }
+}
 ```
 
-This equation assumes sufficient frame capacity. The interpreter charges one tick at a time. A tick applies its state change only if it can pay. The accounting function `Code.work` and the unmetered register function `Code.effect` are independent structural definitions. `Code.run_exact` proves the equation for every resolved program, input, and initial balance. Termination here also follows from finite syntax, acyclic linkage, and bounded repetition. A future language with arbitrary recursion would need an argument that rules out infinite zero-cost execution.
+The [array checker](../V/ArrayChecker.lean) resolves the loop item and checks each arm. The [resolved block](../V/StreamBlock.lean) contains assignment, emission, sequence, branch and the empty operation. Lowering gives each block an executable step, a preview, and proofs that bound its growth, peak and work. Sequencing adds the bounds. A branch adds the guard and takes the larger arm bound. The run pays for the chosen arm. The continuation occurs once, outside the arms.
 
-### Composition and local reasoning
+The test reads three operands, computes remainder and equality, then transfers control. That costs six ticks in each pass. Emitting a single variable adds at most seven across both passes after charging the change in buffer potential. Two advances give a visit rate of `2 + 12 + 7 = 21`. The signature uses `21*n + 4`, where `n` includes both entry lengths. A direct call can use the separate lengths and destination capacity.
 
-Define `{P} a {Q}` to mean that for every owned state satisfying `P(x,k)` and every reserve `r`, executing `a(x,k+r)` succeeds with some `(y,l+r)` satisfying `Q(y,l)`. This lets the physical call transfer all fuel while the caller's proof keeps a reserve. In the current language the machine equation also proves that additional fuel cannot change a successful result.
+With an empty destination and input `[1, 2, 4]` stored in four slots, the two final arrays occupy eight cells including their headers. The old destination stays live during the second append, so the peak is nine. The [receipt test](../tests/core_language.py) checks both sides of that boundary. Pool dispatch adds one tick outside the table.
 
-[Triple](../V/Hoare.lean) has rules for a tick, an empty action, sequencing, a call, a charged branch, an indexed loop invariant, consequence, and framing extra credits. For instance, write `P * $1` for `P` with one extra credit.
+| Pool cells | Exit | Reserved | Spent | Returned | Destination |
+| ---: | --- | ---: | ---: | ---: | --- |
+| 8 | `full` | 67 | 28 | 39 | `[]` |
+| 9 | `ok` | 67 | 56 | 11 | `[2, 4]` |
 
-```text
-{P}  a  {Q}       {Q}  b  {R}        {P}  body  {Q}
-─────────────────────────────        ───────────────────────
-       {P}  a ; b  {R}               {P * $1}  call body  {Q}
-```
+At eight cells the forecast refuses before writing. A short report destination on a cursor commit has its own `short` exit. Both refusals select the pool fallback.
 
-A loop pays once for setup, then once before each iteration. [Examples.addN](../V/Examples.lean) proves that repeating a call to increment sends `x` to `x+n` with exactly `1+3*n` credits. After setup and `i` iterations, the register is `x+i` and the owned balance is `3*(n-i)`. The proof composes the rules without unfolding the interpreter.
+[Block.scan_adequate and Block.forecast_adequate](../V/StreamBlock.lean) compare both passes with a fold over plain arrays and counters. The model computes capacity growth, temporary overlap and the two charges independently. It shares the resolved word evaluators. Other array forms, including indexed edits and cursor merging, still have their own lowering and evidence.
 
-## What inference promises
+## Grants, refunds and owner layout
 
-Each [Summary](../V/Summary.lean) carries code, two entry prices, a precision flag, a frame limit, an inferred postcondition and an optional result-dependent price. Lean proofs bind these fields to the same code. A call links the executable body and composes the summary without analyzing that body again.
+A caller must fund the next gate before consuming its refund. If the first step needs `a` and guarantees `b` back, a continuation that needs `c` raises the initial request to `a + max(0, c - b)`. A saving discovered during execution is available at settlement. It cannot retroactively admit the continuation. [Credit](../V/Credit.lean) proves the composition rule. [Resource flow](ResourceFlow.md) works through actual calls.
 
-### Three places to test zero
+The [ownership checker](../V/LinearChecker.lean) keeps distinct effects for possible input and output paths. Composition carries forward the possible increase in capacity and the remaining liquid cost. For [repeated reservations](Ownership.md#funding-repeated-reservations), an additional proof tracks logical length and potential across linked calls and [explicit amortized contracts](Modularity.md#repeating-a-call-through-a-contract). It can tighten individual bounds without changing execution. Scratch and live storage can overlap. [Ownership](Ownership.md) explains why a maximum extra allocation can exceed the final growth, why unfinished work can own credits, and when labels survive a call. The checker limits the width of the path relation. It also rejects inferred coefficients beyond its representation budget before publishing or reusing them.
 
-| Form | Register being tested | Meaning |
-| --- | --- | --- |
-| `steps at_most ifzero(Z, P)` | Entry | Reserve Z for zero and P for positive |
-| `ifzero { ... } else { ... }` | Current | Pay one step, then run the selected arm |
-| `spent ifzero(Z, P)` | Return | The exact debit was Z for zero and P for positive |
+## What a pool establishes
 
-The two contract tests are logical observations and have no execution charge. A plain polynomial in a step contract assigns the same price to both entry classes. All prices may depend on `n`.
+A pool describes a closed scenario with specific inputs, grants, cells, slots and frames. Linking checks declarations and call signatures even in skipped code. Preflight follows the selected path, including actual refusal decisions. A successful check establishes closure and accounting for this linked scenario. Changing one input or substituting a provider with a different data result can change the path. Recheck the scenario. [Provider comparison](Verification.md#audit-one-replacement) and [portable clients](CoreLanguage.md#independent-meanings-for-owners-and-pools) address different questions.
 
-[Cases.lean](../V/Cases.lean) partitions the inputs into zero and positive. For each class the checker tracks whether the returned register must be zero, must be positive, or could be either. Increment guarantees positive. Saturating decrement preserves zero, but positive inputs 1 and 2 give different output classes. An unknown intermediate class forces a conservative coefficientwise maximum of the two downstream polynomials unless a stronger proof applies. When the two polynomials agree the analysis can retain exactness. These output facts form part of the Lean summary used by callers. The CLI prints them after the step, frame and receipt fields, even for an opaque cost declaration. They are inferred afresh at each build and currently have no surface annotation to pin them across library versions.
+## Proof boundaries
 
-### Work and capacity
+[Core.Code](../V/Core.lean) connects a typed pure program to its evaluator. Word functions and some array operations use it. Stream steps also need a dry run and an allocation model. Owning operations need exclusive inputs, possible exits and private credit. The production checker still has distinct representations for these obligations. The [core language study](CoreLanguage.md) describes which rules can be shared and what evidence a replacement must preserve.
 
-| Form | Work at execution | Additional frames reserved by inference |
-| --- | --- | --- |
-| Empty body | 0 | 0 |
-| Increment or decrement | 1 | 0 |
-| Sequence A then B | Work of A plus work of B at A's result | Maximum of both limits |
-| Call A | 1 plus work of A | 1 plus the exported limit of A |
-| Repeat A | 1 plus the sum of 1 and the current body cost at each iteration | Limit of A |
-| Zero test | 1 plus work of the selected arm | Maximum of both limits |
-
-Only a call reserves a frame. Direct entry uses zero frames. Every return restores its slot, so subsequent calls and loop iterations can reuse it. The static bound considers both arms and the loop body even at zero iterations. A declared `frames K` is checked and published, allowing a callee to keep spare capacity in its interface. [Stack.lean](../V/Stack.lean) enforces the actual limit locally. `Code.runStack_eq` proves sufficiency of the structural bound and `Code.runStack_success` proves that any successful run agrees with the fuel-only interpreter, including runs below the bound.
-
-In a loop the runtime evaluates the work function at each new register. The checker uses an inductive invariant for each entry class. If the body preserves that class, every iteration can use its price. Otherwise the invariant admits both classes. [The conditional example](../examples/conditional.v) needs at most `1+3*n` steps from zero and `1+2*n` from positive. From zero the first increment can change the costs of all later iterations. The global precision flag is conservative whenever even one entry class loses exactness.
-
-### Exact spending and refunds
-
-- `infer` exports the synthesized budget and any derived receipt. Normalizing at each declaration keeps repeated calls from duplicating ever larger expressions.
-- `exact C` requires a precise entry price equal to C in both classes.
-- `at_most C` checks the upper bound and hides exact spending unless a separate `spent` clause requests it. The interpreter always returns unused fuel.
-
-A [Receipt](../V/Receipt.lean) proves `work(n,x) = receipt(n,effect(n,x))`. Its balance theorem gives `fuel left + receipt(n,result) = initial fuel` for every successful execution. Fixed costs, exact prices for class-preserving operations, prepending a fixed charge, and calls are supported derivations. An assertion the checker cannot derive fails. For example, `ifzero { inc; } else {}` can return 1 after either one or two steps. A zero-versus-positive receipt would be unsound.
-
-[The receipt example](../examples/receipt.v) shows why a caller cares. In `balance` the first component is a call and the second is a branch. Each tests the same intermediate value in its specification.
-
-| Intermediate result | Call including dispatch | Continuation including test | Total |
-| --- | ---: | ---: | ---: |
-| Zero | 3 | 3 | 6 |
-| Positive | 5 | 1 | 6 |
-
-Adding independent maxima would reserve eight. `Summary.seq` keeps exact forward prices. Otherwise it adds the receipt to the continuation price separately for each intermediate class, then applies the prefix postcondition to restrict the reachable totals for each entry. Equal reachable totals and an exact continuation recover exact spending. For an upper bound, the checker takes a coefficientwise maximum across reachable alternatives and uses the result when it fits the existing forward estimate.
-
-In `unequal`, the zero branch costs two and the positive branch costs one. The corresponding totals are five and six. Zero entry can reach only the first total. Positive entry can reach either. This yields `at_most ifzero(5, 6)`. A declaration of `exact 6` fails. This proof establishes a use for returned fuel without exposing a fuel-reading instruction.
+V counts operations of an abstract machine. A result such as 56 steps makes a prediction about that machine. It provides no latency or memory-in-bytes guarantee for a host executable.
 
 ## Searching for a bound proof
 
@@ -96,43 +66,6 @@ The default proposals are 0, 1, 2, 4 and 8. Each successful `Cost.Certificate` c
 [ArrayRoutine](../V/ArrayRoutine.lean) tries two ways of pricing a loop that always returns on the first visit. A uniform constant can be better for long inputs and worse at zero. The ordinary loop rule remains available to prove an explicit length-dependent budget. Both derivations use the same statement compiler and evaluator. Callers continue to pay the published contract.
 
 An unproved inequality can also be discharged by hand in Lean. [Examples.quadraticBudget](../V/Examples.lean) gives a manual derivation of a bound now proved automatically with a cut of one. The surface syntax has no proof hints yet.
-
-## How far the proof reaches
-
-1. `inferCmd` returns a proof of `Resolves` relating every parsed command to executable code in an environment. In particular, every call refers to the body returned by the name lookup.
-2. `checkDecl` proves freshness, name agreement, resolution, and contract agreement. `check_sound` combines a derivation for the declaration list in source order with a total resource triple for each returned entry.
-3. `Summary.stackTriple` combines the step guarantee with the frame cap and register postcondition. `Summary.guarantee` says the resulting fuel equals the reserve plus the slack, where slack plus actual work equals the advertised bound. For an exact signature the slack is zero. `Code.run_exact` covers the underfunded case too.
-4. [Backend.lower](../V/Lowering.lean) returns a target summary with a proof of equality of register transformers. `Backend.compile` then checks a separate target contract. `Backend.compile_sound` gives the source result and target accounting on success.
-
-The proofs start at Lean syntax trees. The hand-written parser, source rendering, command-line plumbing, Lean's native compiler, operating system and physical hardware are outside the proof. No user-defined functional postcondition is parsed yet. Functional specifications such as `addN` live in Lean. Steps count abstract events only. In particular, arbitrary-precision arithmetic, stack usage and the work of the verifier have no physical cost guarantee.
-
-## Inferring costs back from a target
-
-Treat a source contract, a choice of lowering, and a target contract as three separate inputs. This avoids silently changing what an exact source promise means when an optimizer removes work.
-
-```text
-source tree  ──source checking──▶  resolved body + source summary
-                                          │
-                                 choose implementations
-                                          ▼
-                              target body + effect proof
-                                          │
-                             compose target summaries
-                                          ▼
-                              inferred target polynomial
-                                          │
-                           check requested target budget
-```
-
-In the prototype both languages use the same abstract machine. The backend can replace a primitive by any certified implementation with the same register transformer. It can retain a call or substitute its body. The example backend in [V/Examples.lean](../V/Examples.lean) implements a primitive indirectly. The two CLI backends differ only in call dispatch.
-
-For `nested` there are `n*n` calls. Keeping them costs `3*n*n + 2*n + 1`. Inlining costs `2*n*n + 2*n + 1`. The target budget can therefore rule out a correct translation. At `n = 2` the witness is 17 steps versus 13. The CLI shows both prices without modifying the original signature. `run` executes the source machine.
-
-Source checking respects opaque interfaces. The pricing experiment has the entire resolved implementation, so it may infer a tighter target price even for a source function declared `at_most`. This price is specific to the linked bodies. [The CLI pricing pass](../V/Sharing.lean) maintains aligned source and target environments. The source is checked once. Each declaration is lowered once per candidate. A call reuses its callee’s target summary and shared code, including in inline mode. The target proof uses the source resolution derivation to justify the lookup. `PricedEntry.guarantee` connects the source result to target execution under the target fuel and frame limits, including any result receipt. The regression suite prices a chain of 40 doublings in both modes. Name lookup is still linear in the number of earlier declarations. The standalone `Backend.lower` API on anonymous code can still traverse the entire expanded tree.
-
-[Sharing.search](../V/Sharing.lean) accepts an ordered list of backends. The CLI's `price auto` tries direct calls first and then inlining. Its `CertifiedPrice` retains both the inferred price and the certified target with proofs of register equivalence, the requested contract and the frame limit. A target can be cheaper than the caller's budget. The selected mode is the first that fits. Failure says only that none of the tried candidates was certified.
-
-A next step is to have each instruction implementation expose an event vector. For the nested program, keeping calls gives `n²` increments, `n²` dispatches, `1+n` loop setups, and `n+n²` iteration ticks. Pair those counts with a target price vector to obtain a parametric polynomial. This works for independent additive prices. A stateful target such as a cache needs a transition specification or conservative bounds. For each fixed target, verify the resulting annotation against the lowered program. Preserve both the inferred expression and the reason for any failed budget check.
 
 ## Pricing array libraries
 

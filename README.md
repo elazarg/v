@@ -110,6 +110,7 @@ Why cancel? The array keeps the extra capacity. On `Reserved`, the caller can ap
 Lean proofs connect the checker to V's abstract machine. Steps measure work on that machine. Bounds can be conservative, and resource proofs alone don't establish that an algorithm computes the right answer.
 
 - [Language reference](docs/Language.md) · [Programming guide](docs/Guide.md) · [Resource accounting](docs/Resources.md) · [Ownership](docs/Ownership.md)
+- [How V checks a library](docs/Design.md) · [Core language study and implementation record](docs/CoreLanguage.md)
 - [Stream binary input](docs/Pipes.md) · [Run an indicator controller](docs/Indicator.md) · [Compile for RV32](experimental/rv32/README.md) · [Algorithms under a budget](examples/Algorithms.md) · [Online median](examples/library/median.vlib) · [Streaming Kruskal](examples/library/kruskal.vlib)
 - [Gather through two readers](examples/library/gather.vlib) · [Partition two arrays in place](examples/library/split-runs.vlib)
 - [Resume an encoder in a full pool](examples/library/delta-block.v) · [Search a sorted array](examples/library/search.vlib) · [Play a terminal game](docs/Guide.md#play-a-game-or-try-an-algorithm)

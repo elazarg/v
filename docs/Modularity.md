@@ -41,6 +41,7 @@ The retry costs at most `width + 2` and takes no further cells. The dispatch, tw
 | Facts about input words on return | Inferred path tests | Published implications on the selected exit |
 | Spare slots and named measures | Inferred if no such clauses are given, otherwise limited to published minima | Published minima only |
 | Net debit and retained growth | Separate inferred bounds | Optional explicit bounds, defaulting to the selected grant and peak |
+| Amortized steps and slots | Inferred when supported | Only the published pair, including dispatch |
 | Preservation of incoming ownership observations | Inferred when supported | Only declared lower bounds such as `spare >= input.width` survive |
 
 The three unconditional caps `grant`, `extra_cells` and `frames` are required. A missing field yields a diagnostic even if the provider is cheap. Input-specific `when` proofs still check the supplier but do not cross this boundary. A provider can publish `net_debit` and `growth` independently. Write at most one budget line for an exit, with any subset of the five caps.
@@ -52,6 +53,53 @@ on Full implies width > 0;
 
 These two clauses make independent promises. A refusal can spend credits even though it acquires no cells. A refusal also rules out a zero-width request. The second promise lets the client prove that an expensive recovery path guarded by `width == 0` is unreachable. The [delivery example](../examples/library/portable-retry.vlib) uses the same rule for empty orders without any reservation. Currently the accepted comparisons are a word parameter equal to zero or greater than zero. A provider must prove each claim on **every compatible path**. If the checker finds no compatible path, it rejects the clause. A compatible path alone does not prove that an exit is reachable.
 
+## Repeating a call through a contract
+
+A grant based on entry capacity pays for one call. Using the maximum possible capacity after each call can charge for the same prefix again and again. If a helper repeatedly reserves slots on an owner, it can publish two additional bounds that add across calls.
+
+The [direct provider](../examples/library/batch.vlib) allows six fixed steps per attempt. It needs only four. The [second provider](../examples/library/batch-ticket.vlib) spends the other two on a private ticket when the reservation succeeds. Both implement this declaration.
+
+```v
+own fn batch(array, word width) returns array
+prove {
+  progress with 0 free_cells;
+  grant <= capacity + width + 6, extra_cells <= 2*capacity + width, frames <= 1;
+  amortized steps <= 3*width + 6, slots <= width;
+} {
+  reserve width;
+  match {
+    ready { fill 7; }
+    refused {}
+  }
+}
+```
+
+Write `amortized steps <= P, slots <= W;` once as an unconditional clause. Use nonnegative affine expressions in the word parameters. Both terms are required. The checker rejects a nonzero `capacity` coefficient because each call already accounts for its owner's state. The ordinary grant, additional cells and frame clauses remain necessary for a contract call. Publish progress for replacement.
+
+- `P` includes dispatch. It bounds the charge after accounting for how much of the owner's prefix may need copying later. Use the ordinary grant to fund an individual call.
+- `W` accounts for requested slots, even on a refusal or cancellation. It bounds the increase in logical length, which includes pending slots. A promise of `slots <= width` gives no minimum number of words appended.
+- The [five inequalities](CoreLanguage.md#the-invariant-behind-the-grant) tie both terms to the same incoming and returned owner. They cover the gate before a refusal, immediate refunds, retained cells and copy overlap. Potential cannot be drawn or spent as pool credit.
+
+The [wrapper library](../examples/library/portable-batches.vlib) calls each layer twice using `call contract` and publishes the result again. For every pair of calls, add their two step expressions and one tick for the wrapper's dispatch. Add their slot expressions. With entry capacity `C` and width `w`, the checker derives these prices.
+
+| Attempts | Amortized steps | Slots | Grant | Extra cells |
+| ---: | --- | --- | --- | --- |
+| 2 | `6*w + 13` | `2*w` | `4*C + 3*w + 13` | `8*C + 4*w` |
+| 4 | `12*w + 27` | `4*w` | `C + 12*w + 27` | `2*C + 12*w` |
+| 8 | `24*w + 55` | `8*w` | `C + 24*w + 55` | `2*C + 24*w` |
+
+For two attempts, the ordinary grant has a smaller coefficient on width. The summary also prints the independently proved `C + 6*w + 13` for that implementation. The wrapper can publish the amortized pair separately. At four and eight attempts the checker can prove that the new grant is no larger than the ordinary one.
+
+```sh
+.lake/build/bin/v check examples/library/batch-ticket.vlib --against examples/library/batch.vlib batch
+.lake/build/bin/v check examples/library/portable-batches.vlib
+.lake/build/bin/v trace examples/library/portable-batches.v
+```
+
+The [pool](../examples/library/portable-batches.v) starts with one word and 15 cells. Its draw of 108 covers setup (3), the eight-call grant (104) and cleanup (1). Two appends succeed. The direct implementation needs 53 steps at the call and returns six. With the ticket provider it needs 57 and returns six. The [replacement test](../tests/modular.py) checks both bills at five cell limits and compares the wrappers' public contracts.
+
+Removing the clause from the provider leaves ordinary contract calls available. A wrapper that promises its own amortized pair can then fail to check. A linked call can still use the private derivation. To keep clients interchangeable, publish the same pair from both providers, even if one implementation can prove a smaller value. A private ticket can change freely inside the provider. Exposing that ticket in the signature would also subject it to the [port compatibility checks](#checking-a-replacement).
+
 ## How a measure crosses an opaque boundary
 
 In the [booking example](Ownership.md#named-measures-on-opaque-owners), the caller learns one inequality when it gets a ticket and another when it releases the ticket. The same [proof checker](../V/LinearMeasure.lean) handles ordinary array spare bounds and named measures. It checks every compatible edge. A word bound uses the argument vector. An input bound places a fresh symbolic amount at just the specified [projection](../V/LinearMeasurePath.lean) and leaves argument words unknown. This prevents an unrelated word at index zero from standing in for the amount.
@@ -60,7 +108,7 @@ In the [booking example](Ownership.md#named-measures-on-opaque-owners), the call
 
 In [paired booking](../examples/library/paired-booking.vlib), `Bundle.data` and `Bundle.index` forward `Ticket.width` on different components. Both [ticket providers](../tests/paired_booking.py) support the same client after recompilation. A [checkpoint](Ownership.md#checkpoints) in the caller can check a published guarantee locally. It grants no access to the linked body.
 
-A public name hides the field from V clients. The compiler still resolves that name against the type definition, and the Lean interface contains the resolved path. The substitution theorem still fixes the port representation. It does not establish representation independence for two different implementations of the opaque type. Arbitrary invariants, equations between sums of measures and exact functional behavior remain outside this rule.
+A public name hides the field from V clients. The compiler still resolves that name against the type definition, and the Lean interface contains the resolved path. Ordinary substitution fixes the port representation. The [opaque check](#choosing-a-boundary-when-a-representation-changes) resolves the public name in each implementation. Arbitrary invariants, equations between sums of measures and exact functional behavior remain outside this rule.
 
 ## What remains available after a call?
 
@@ -85,7 +133,7 @@ For each exit the checker first selects its grant, peak and frame caps. It start
 * `Interface.substitute` proves equality of the call flows for any two implementations accepted by the same interface with the same typed ports and argument substitution. This includes the path transformations used by later proofs.
 * `Interface.run_link` preserves the chosen implementation's receipt or failure under the same runtime gate. A pool can still require more frame capacity when the modular estimate is larger.
 
-A mixed caller’s summary lists its direct contract and linked dependencies. A hidden dependency appears as `<private>` with its call mode and any reliance on linked progress. Follow helper calls to audit transitive dependencies. The ordinary linked analysis remains available by removing the modifier. Neither mode proves equality of returned data across providers. Allocation policy, ordering and data semantics require separate specifications or tests. The compiler still loads provider source to check conformance. There is no separately compiled interface file, and the substitution theorem fixes the Lean port types.
+A mixed caller’s summary lists its direct contract and linked dependencies. A hidden dependency appears as `<private>` with its call mode and any reliance on linked progress. Follow helper calls to audit transitive dependencies. The ordinary linked analysis remains available by removing the modifier. Neither mode proves equality of returned data across providers. Allocation policy, ordering and data semantics require separate specifications or tests. The compiler still loads provider source to check conformance. There is no separately compiled interface file.
 
 [Two negative controls](../trials/07-intake/CONTROL.md) and [the intake comparison](../trials/07-intake/development/README.md#checking-the-provider-boundary) show why the distinction matters. The [regression suite](../tests/modular.py) checks invalid contracts as well as successful substitutions.
 
@@ -215,9 +263,11 @@ The same resource check can accept a gather routine that returns zero on every c
 
 **Owning functions**
 
+The default check compares the complete resolved types. For a rebuilt client using different private payloads, see [opaque replacement](#choosing-a-boundary-when-a-representation-changes).
+
 * Word arguments are positional. Parameter names may change. Typed input and output ports, including payloads and the order of constructors, must match. The checker also follows nested types to preserve constructor visibility and named measures. A renamed measure can resolve to the same field and still break client code.
 * Both sides must publish progress. The candidate may promise a smaller sufficient allowance if coefficient comparison proves it. Neither side can substitute the checker's private estimate for a public promise.
-* Compiled receipt clauses must agree, including exit budgets, implications and measure bounds. Normalized affine expressions can coincide despite different spelling. This conservative check can reject reordered facts or tighter budgets. It does not try to prove general logical implication.
+* Compiled receipt clauses and any amortized pair must agree, including exit budgets, implications and measure bounds. Normalized affine expressions can coincide despite different spelling. This conservative check can reject reordered facts or tighter budgets. It does not try to prove general logical implication.
 * [`Replacement.portable`](../V/Replacement.lean) derives the existing `PortableAt` relation from two proofs against one reference contract. This establishes the same caller flow and a common sufficient allowance at that call. It does not guarantee the same exit, output data, actual bill or success of the rest of a concrete pool. Name collisions with unrelated imports and linked calls still require checking the client.
 
 Try the [two-array client](../examples/library/sample-log-pair.v) with each provider. At nine cells the direct version appends four samples and removes the scratch item. The buffered one returns `Full`, then appends a single sample on retry and leaves the scratch item intact. See the [full experiment](Evaluation.md#writing-a-client-from-the-public-contract).
@@ -264,9 +314,37 @@ The allocator doubles capacity on growth when that exceeds the requested size. T
 
 ### Choosing a boundary when a representation changes
 
-The [ticket experiment](../experimental/modularity/README.md) compares a pending reservation with an array whose reservation was cancelled early. Both publish the same width guarantee. Their live tickets have different payloads and can hold different credits. Direct replacement fails the type check.
+The [booking library](../examples/library/booking.vlib) returns a `Ticket` through the public `Ready` exit. Its ticket contains a pending reservation. The [alternative](../tests/modules/provider.vlib) cancels the reservation immediately and keeps the array. Both export `Ticket.width`. In the first library this is the pending count. In the second it is the spare capacity, which can be larger. A caller can use the promised minimum in either build.
 
-The same [adapter](../examples/library/prepare.vlib) works with either provider. Its `prepare` acquires and releases the ticket within a single owning function, so its caller sees only an array on either exit. Check `prepare` with `--against` after building the adapter twice. This establishes the resource boundary for that operation. The adapter explicitly exports `Room` and `prepare`. Its client can define its own `install` even if the ticket library has a helper with that name. Calling the ticket functions separately requires their own import and a check of that schedule.
+Choose the check according to how the caller uses the ticket.
+
+| Boundary | Check | What survives |
+| --- | --- | --- |
+| The same concrete owner types cross the call | `--against REF NAME …` | Equal typed ports and call flows, with a common sufficient allowance |
+| An opaque ticket passes from one operation to another in a rebuilt client | `--against REF --opaque order releaseTicket` | The named resource contract of each selected operation, interpreted in its own library |
+| A wrapper acquires and releases the ticket internally | Rebuild the wrapper with each provider and use ordinary `--against` on the wrapper | A common typed contract on the wrapper's exposed ports |
+
+Run the second check from the repository root.
+
+```sh
+.lake/build/bin/v check tests/modules/provider.vlib --against examples/library/booking.vlib --opaque order releaseTicket
+python3 -B experimental/modularity/replay.py
+```
+
+The ordinary check rejects these two functions because the payloads differ. The opaque check accepts both. Select all the owning functions the client relies on. Each library uses one type environment across the selection. The [checker](../V/OpaqueReplacement.lean) follows public constructors and product components. At a private `linear` type it checks the nominal name and the existence of every reference measure. Private constructors, fields and forwarded projections may change. Word parameters remain positional. The usual rules for receipt caps, exit facts, progress and amortized budgets still apply.
+
+The two calls illustrate why comparing names alone is insufficient.
+
+1. `order` proves `on Ready measure width >= width;`. The left side names a ticket property. The right side denotes the caller's word argument.
+2. `releaseTicket` proves `spare >= input.width;`. The checker resolves the incoming property using the same library that issued the ticket.
+3. [Implements.retry](../V/OpaqueContract.lean) composes those inequalities. After a successful issue and a funded release, the array can accept the original width even with zero free cells. The retry still needs its own steps.
+
+The [nested provider](../tests/modules/nested.vlib) moves the property through another private type, `Inner`. It needs one extra step at each operation, so the [test](../tests/opaque.py) gives both implementations the same larger caps. It also swaps two measure paths in a pair. Moving a claim to the wrong name fails even if the new projection happens to equal the old one.
+
+**Rebuild the client and keep live owners in their original build.** This check supplies no conversion between ticket values. It proves resource promises per operation. Returned data, active exits, held credits and the cost of a subsequent pool schedule can differ. In the [split-call experiment](../experimental/modularity/README.md), one live ticket holds three credits and the other holds zero. A draw of 15 funds the second schedule only. A draw of 16 funds both.
+
+
+The [adapter](../examples/library/prepare.vlib) illustrates the third boundary. Its `prepare` acquires and releases the ticket within a single owning function, so its caller sees only an array on either exit. Check `prepare` with `--against` after building the adapter twice. This establishes the resource boundary for that operation. The adapter explicitly exports `Room` and `prepare`. Its client can define its own `install` even if the ticket library has a helper with that name. Calling the ticket functions separately requires their own import and a check of that schedule.
 
 In the example both adapters spend 12 credits. One needs 19 on entry and the other needs 14. A caller with 20 credits meets the published grant for both. A caller with 18 can run only the second implementation. The export list controls which names cross this boundary. The grant controls how much the caller has to fund.
 
@@ -274,7 +352,7 @@ In the example both adapters spend 12 credits. One needs 19 on entry and the oth
 
 ## How far the proofs reach
 
-- [Replacement progress](../V/ReplacementProgress.lean) starts with a successful executable `Replacement.check`. The candidate supplies its own interface. Substitution through a sequence preserves an accepted public progress cap even when the inferred space requirement shrinks. The component lemmas also handle branches, sibling focus, products, locals, saved words and scratch space.
+- [Replacement progress](../V/ReplacementProgress.lean) starts with a successful executable `Replacement.check`. The candidate supplies its own interface. Substitution through a sequence preserves the choice of prices, any verified amortized pair and an accepted public progress cap even when the inferred space requirement shrinks. The component lemmas also handle branches, sibling focus, products, locals, saved words and scratch space.
 - [A funded binding](../V/FundedBinding.lean) starts with a resolved owning call, readable arguments, checked patterns, successful extraction and distinct output names fresh in the remaining store. [Pattern.put_iff](../V/OwnerPattern.lean) proves this one name check suffices for every possible payload. Under the funding, space and frame premises, `Plan.append` succeeds with the installed owners, guaranteed liquid balance, frame reservation and audited settlement. The [booking example](../TestSuite/FundedBinding.lean) instantiates the store and the funding prefix. [Plan.checked_binding](../V/CheckedBinding.lean) connects replacement to settlement for one contract call between arbitrary unchanged blocks. It uses only the original client’s space, work and frame premises. It assumes both client bodies resolve in their tables. The [linked examples](#from-source-declarations-to-settlement) discharge both lookup premises for two clients and all their inputs.
 - [Array refinement](../V/ArrayRefinement.lean) compares two implementations on every buffer, argument vector and free-space allowance after admission. It preserves the returned word or refusal, contents, capacity and scratch, with no increase in work or frame depth. For a checked append wrapper, inlining and forwarding the result save one frame and either one step on refusal or three on success. The proof uses actual linked syntax trees. A successful resource-only `--against` comparison by itself says nothing about equality of results.
 

@@ -1,6 +1,8 @@
 # Research directions
 
-[The implemented model](Design.md) checks work and call frames. [Resource pools](Resources.md) add owned queues, job slots, private grants and explicit sources and sinks. General references and suspension remain proposals. The main design question is which information a caller needs to compose proofs without seeing the callee.
+The main design question is which information a caller needs to compose proofs without seeing the callee. The [core language study](CoreLanguage.md) applies this question to ordinary array blocks, owning calls and portable pool clients. It covers the implemented stream compiler, reference rules for owner and pool operations and [amortized bounds for linked and modular reservations](CoreLanguage.md#a-bound-that-survives-a-chain-of-calls).
+
+The [register experiment](RegisterMachine.md) checks work and call frames. [Resource pools](Resources.md) add owned queues, job slots, private grants and explicit sources and sinks. General references and suspension remain proposals.
 
 ## Prior work and decisions
 
@@ -43,6 +45,10 @@ For human review and generated code, allow inference on private definitions and 
 
 ## Objects should own obligations too
 
+[Mitchell and Plotkin](https://www.cs.cmu.edu/afs/cs/user/crary/www/819-f09/MitchellPlotkin88.pdf#page=5) treat an abstract data type as a representation packaged with its operations. For V, the issuer and consumer of a ticket have to agree on the private type within a library. [Opaque comparison](Modularity.md#choosing-a-boundary-when-a-representation-changes) allows the other library to make a different choice. Both must establish the same named promises.
+
+[Charguéraud and Pottier](https://www.chargueraud.org/research/2017/credits_jar/credits_jar.pdf#page=26) account for potential in a data structure's representation predicate. V's [ticket experiment](../experimental/modularity/README.md) shows why a reusable cost proof must distinguish potential from liquid funds. The providers agree on a lower bound on width. Yet they can return different amounts of spendable credit at acquisition. A future contract for a whole client that holds tickets between calls must also budget intermediate funding and final cleanup.
+
 Separate an object's physical representation from a logical description of its private state. Candidates for the latter include owned regions, permissions, a protocol state, prepaid work and the cost of destruction. Ordinary immutable facts can be copied. Exclusive ownership, prepaid credits and the obligation to close a handle move with the object. A borrow cannot spend its owner's private balance unless the method contract transfers that right.
 
 For an operation with no other sources or sinks of work, demand the conservation equation
@@ -78,7 +84,7 @@ Per-resumption termination does not imply eventual completion. Blocking and sche
 The [roadmap](Roadmap.md) sets the active priorities and acceptance tests. These experiments remain available as follow-ups.
 
 1. **Richer postconditions.** Split the positive class at one, then measure how many previously unknown decrements become exact. Expose the inferred register facts in a stable public interface and check substitution across versions. The [receipt example](../examples/receipt.v) already covers unequal path totals with an upper bound.
-2. **Target events.** Implement the event-vector experiment in [Design.md](Design.md). Change an instruction price and demonstrate that a pinned budget can fail while the returned value is preserved. Keep the sharing regression in [the register tests](../TestSuite/Registers.lean).
+2. **Target events.** Implement the event-vector experiment in [the register machine notes](RegisterMachine.md). Change an instruction price and demonstrate that a pinned budget can fail while the returned value is preserved. Keep the sharing regression in [the register tests](../TestSuite/Registers.lean).
 3. **Owned state.** The [stock trial](../trials/09-stock/REPORT.md) exercised two independent owners on four exits. A supplier could still create stock while satisfying its resource contracts. Study which relations between inputs and outputs a client needs to exclude such a substitution.
 4. **Suspension.** The [word walk](../examples/library/word-walk.vlib) and [segmented delta encoder](../examples/library/segmented-delta.vlib) use library-defined suspended owners. The next proof concerns the storage needed to save the state again after a resume.
 

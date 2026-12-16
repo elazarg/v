@@ -31,6 +31,32 @@ An `own fn` body has one current ownership context. An empty block passes it thr
 
 At the pool boundary, `let t = call begin(a, 2);` consumes `a` and binds the returned `Attempt` to `t`. The result may reuse the input name. A distinct destination must be free. The pool checks live handles along the selected path. It allows moves, rejects access through the consumed name and forbids dropping a wrapped owner even when it holds zero credits. All owners must ultimately close.
 
+## Funding repeated reservations
+
+The [batch library](../examples/library/reservation-chain.vlib) tries to append a run of sevens. A refusal leaves that attempt's input unchanged. Each wrapper calls its predecessor twice, so `eight` makes eight attempts. It proves an entry grant of `capacity + 24*width + 39`, an extra cell bound of `2*capacity + 24*width` and four frames. Its progress clause allows zero free cells. Progress means every attempt can reach a normal exit if funded. All eight can refuse.
+
+The [client](../examples/library/reservation-chain.v) starts with `[41]` in one slot and requests two words per attempt. The grant bound gives 88. This particular run needs 53 at the call, spends 47 and returns six. The pool also needs three steps to create and seed the array. One of the six returned steps pays for the final drop.
+
+```sh
+.lake/build/bin/v check examples/library/reservation-chain.vlib
+.lake/build/bin/v trace examples/library/reservation-chain.v
+.lake/build/bin/v funding examples/library/reservation-chain.v
+```
+
+**More cells can require more steps.** These are the [measured minima](../tests/core_language.py) when the first draw is adjusted to each cell limit.
+
+| Pool cells | Successful appends | Final length | Call needs | Call spends | Call returns | Minimum first draw |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 0 | 1 | 41 | 39 | 2 | 44 |
+| 5 | 1 | 3 | 46 | 42 | 4 | 49 |
+| 15 | 2 | 5 | 53 | 47 | 6 | 56 |
+| 19 | 5 | 11 | 70 | 58 | 12 | 73 |
+| 37 | 8 | 17 | 75 | 75 | 0 | 79 |
+
+At 15 cells, the third request would need a header, six old slots and twelve new slots at once. It refuses. At 19 cells the copy fits and two further appends reuse its spare slots. Keeping the draw at 56 now fails inside the call. The first failing gate asks for 61 with 53 available. The largest gate on the fully funded path asks for 70. Those are different questions. At 37 cells all eight attempts fit, so the call returns nothing and the drop determines the minimum.
+
+The [amortized proof](CoreLanguage.md#a-bound-that-survives-a-chain-of-calls) follows the same owner across linked calls. A `call contract` can carry the same proof through [a published pair of bounds](Modularity.md#repeating-a-call-through-a-contract). The direct provider publishes two steps more per attempt than it needs so a ticket provider can replace it. The eight-call grant then rises from `capacity + 24*width + 39` to `capacity + 24*width + 55`. Unsupported compositions still use the ordinary bounds. The checker rejects an inferred ownership summary with a coefficient wider than 4,096 bits before publishing it. No coefficient is truncated.
+
 ## Paired owners
 
 A function can consume and return a binary product of owner types. Components can themselves be products. Parenthesize nested pairs explicitly. A constructor in a `linear` declaration can hide several independent owners behind a single name.
@@ -89,14 +115,14 @@ if present {
 
 - Use a label in `len(lower)`, a projected loan, `focus lower { ... }` or a checkpoint such as `checkpoint spare report >= 1;`. A label at the root or one level down can also select a `match`. Use `focus` to match deeper inside a product when only that component needs to change.
 - A label names a **slot**. In the [journal example](#using-a-word-only-on-success), `focus index` changes that slot from an array to a tagged result. The next statement can `match index`. The focus body sees only its own component. It cannot access the sibling by name.
-- Word bindings, checkpoints and `borrow ... into` keep the labels. Both arms of an `if` or a `then word` loan inherit them. They survive the join only if both arms preserve the named slots. New labels inside a branch stay local.
+- Word bindings, checkpoints, fixed bare borrows and `borrow ... into` keep the labels. A fallible bare borrow returns a sum. Match it before projecting components and name each payload as needed. Both arms of an `if` or a `then word` loan inherit them. They survive the join only if both arms preserve the named slots. New labels inside a branch stay local.
 - After a change of layout, declare the new pattern explicitly. For example, after `reorder (a, b) to (b, a);`, write `owners (output, input);` if the original order was input then output. The old names expire even for two arrays of the same type. Whole-owner calls, saves, takes, scratch scopes and matches also end the old scope. A match arm can give its payload fresh names.
 
 The declaration costs no steps, cells or frames. Selecting `lower` for a loan costs the same two projection steps as `first.first`. The [lookup proof](../V/OwnerLabelProof.lean) connects each resolved path to the corresponding value in the flattened pattern for every input, including a group held in one slot. The [tests](../tests/focus.py) compare positional and named traces for every binary grouping of two to four arrays and independently calculate the expected updates.
 
 ## Borrowing an array function
 
-Inside an `own fn`, `borrow encode(previous);` lends the current array to a fixed-length helper. The owner gets the edited array back at the same length and capacity. The bare form discards any returned scalar. The helper cannot retain a reference or suspend the loan. Fixed-length calls preserve existing facts about spare capacity. The [Lean receipt](../V/LinearLoan.lean) covers the returned buffer, frame depth, exact refund and zero extra cells.
+Inside an `own fn`, `borrow encode(previous);` lends the current array to a fixed-length helper. The owner gets the edited array back at the same length and capacity. The bare form discards any returned scalar. The helper cannot retain a reference or suspend the loan. Fixed-length calls preserve existing facts about spare capacity. A bare fixed-length loan on one buffer also preserves the [amortized analysis](CoreLanguage.md#which-calls-can-use-it) when its chosen price is a constant or an affine expression in the word arguments. A loop bounded by a word can meet this condition even when a full scan cannot. The [Lean receipt](../V/LinearLoan.lean) covers the returned buffer, frame depth, exact refund and zero extra cells.
 
 ### Keeping a returned word
 
@@ -721,6 +747,8 @@ prove {
 ```
 
 A subsequent `call contract prepare(width)` can fund an immediate retry on `Reserved` without a second growth allowance. The [trace](../examples/library/booking.out) also exercises a fresh order that cannot grow. It charges ten steps and returns the original contents.
+
+[A second provider](../tests/modules/provider.vlib) cancels at acquisition and interprets `width` as the array's spare capacity. Both implementations publish `amortized steps <= 3*width + 6, slots <= width;` for acquisition and two steps with zero additional slots for release. The [opaque comparison](Modularity.md#choosing-a-boundary-when-a-representation-changes) checks both operations. A pending ticket can hold cleanup credits that the second provider has already returned. Keep live tickets within their issuing library.
 
 **Declaring a measure.** Put declarations after the single constructor of an opaque `linear` type. Use `reserved` for the count of a `pending` reservation or `spare` for uninitialized slots in an array. You can also forward a public measure from an earlier opaque type. Follow the source with a product path such as `second.first` when selecting a component. Each name and resolved leaf must be unique within that type. Multi-constructor types would need a definition for each alternative. V currently rejects them and measures on public `exits` types.
 

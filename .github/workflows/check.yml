@@ -33,7 +33,7 @@ jobs:
         run: lake env lean tests/Audit.lean
       - name: Check standalone Lean studies
         run: |
-          for study in experimental/{continuations,traversal,llvm}/*.lean; do
+          for study in experimental/{continuations,traversal,llvm,core-language}/*.lean; do
             lake env lean "$study"
           done
       - name: Verify a frozen checker and reject a changed copy
