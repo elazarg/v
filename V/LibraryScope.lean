@@ -52,7 +52,10 @@ private def declarations (ordinal : Nat) (src : Parser.Preamble) : Except String
   let mut arrays : Bindings := {}
   for t in src.types do
     if primitive t.name || types.contains t.name then throw s!"duplicate linear type '{t.name}'"
-    types := types.insert t.name { ordinal, types := t.cases.flatMap (·.2.names) }
+    -- A client can pattern match only public exits. Check private payloads
+    -- in the defining scope below and keep their names local when hidden.
+    let deps := if t.publicCases then t.cases.flatMap (·.2.names) else []
+    types := types.insert t.name { ordinal, types := deps }
   for f in src.owners do
     if owners.contains f.name then throw s!"duplicate ownership function '{f.name}'"
     owners := owners.insert f.name { ordinal, types := f.input.names ++ f.output.names }

@@ -10,8 +10,19 @@ It removes the adapter’s export list to reproduce the original open boundary.
 release. [The alternative](../../tests/modules/provider.vlib) cancels immediately and stores the
 array. Its `Ticket.width` measures spare slots, which can exceed the requested
 width. Both prove the same lower bounds. Their printed summaries coincide.
-Direct `--against` checks for `order` and `releaseTicket` reject the change to
-the private payload.
+The default `--against` check rejects the payload change. A second check accepts
+the named resource promises of both operations across these layouts.
+
+```sh
+.lake/build/bin/v check tests/modules/provider.vlib --against examples/library/booking.vlib --opaque order releaseTicket
+```
+
+[Opaque comparison](../../V/OpaqueReplacement.lean) resolves the reference
+measure names in each type environment. The [test](../../tests/opaque.py)
+also moves `width` behind a second private constructor, with a larger common
+budget for the extra wrap and match. The release still forwards that lower
+bound to the array. [Implements.retry](../../V/OpaqueContract.lean) proves the
+original request fits after a funded release under the two measure premises.
 
 [The adapter](../../examples/library/prepare.vlib) specializes `prepare` against each provider. It
 matches public `Attempt` exits and composes the two measure guarantees without
@@ -47,8 +58,8 @@ implementation. Recheck the pool after a swap.
   collides with the client's function. The adapter now uses
   `export Room, prepare;`. With that line restored the collision disappears,
   and the split pool needs a direct import of the provider.
-* [Replacement](../../V/Replacement.lean) requires equal resolved ports.
-  [Measure resolution](../../V/LinearTypes.lean) embeds private projections.
-  Omitting private vocabulary checks alone would leave those dependencies.
-  The existing proof works here because the adapter consumes the ticket
-  before returning and V rechecks its body for each representation.
+* [Exact replacement](../../V/Replacement.lean) requires equal resolved ports.
+  The opaque check verifies each operation against the same named contract.
+  Rebuild the client with the selected provider. Each live ticket must be
+  consumed within the same build. Only the adapter also has a common
+  concrete port type across these two implementations.

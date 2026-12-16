@@ -36,7 +36,8 @@ def replay(cli, directory):
     for name in ('order', 'releaseTicket'):
         check(provider, '--against', old / 'booking.vlib', name,
               error="changed constructors or payloads for 'Ticket'")
-    print('Identical summaries. Direct replacement rejected for both Ticket operations.')
+    print('Identical summaries. Exact replacement rejected for both Ticket operations.')
+    print(check(provider, '--against', old / 'booking.vlib', '--opaque', 'order', 'releaseTicket').strip())
     print(check(adapter, *compare).strip())
     for folder in old, new:
         checked = check(folder / 'client.v')

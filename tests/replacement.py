@@ -183,6 +183,7 @@ def shared_types(cli, directory):
     path = directory / 'tree.vlib'
     path.write_text('\n'.join(body))
     compare(cli, path, path, 'keep')
+    invoke(cli, 'check', path, '--against', path, '--opaque', 'keep')
 
 
 if __name__ == '__main__':

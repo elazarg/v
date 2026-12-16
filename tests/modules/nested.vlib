@@ -1,0 +1,33 @@
+export Ticket, Attempt, order, releaseTicket;
+
+// Forward the public measure through a second, unexported type.
+linear Inner { Spare(array); measure room = spare; }
+linear Ticket {
+  Space(Inner);
+  measure width = room;
+}
+exits Attempt { Ready(Ticket); Refused(array); }
+
+own fn order(array, word width) returns Attempt
+prove {
+  progress with 0 free_cells;
+  grant <= capacity + width + 7, extra_cells <= 2*capacity + width, frames <= 1;
+  amortized steps <= 3*width + 7, slots <= width;
+  on Ready measure width >= width;
+} {
+  reserve width;
+  match {
+    ready { cancel; wrap Inner.Spare; wrap Ticket.Space; wrap Attempt.Ready; }
+    refused { wrap Attempt.Refused; }
+  }
+}
+
+own fn releaseTicket(Ticket) returns array
+prove {
+  progress with 0 free_cells;
+  grant <= 3, extra_cells <= 0, frames <= 1;
+  amortized steps <= 3, slots <= 0;
+  spare >= input.width;
+} {
+  match { Space { match { Spare {} } } }
+}
