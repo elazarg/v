@@ -5,7 +5,45 @@ open V V.Borrow V.Borrow.Indexed
 
 local instance : NeZero radix := ⟨by decide⟩
 
+private def sourceChecks : IO Unit := do
+  let top : Word := 4294967295
+  requireCheck "source arithmetic at word boundaries"
+    (WordSource.arithmetic .add top 1 == 0 && WordSource.arithmetic .sub 0 1 == top &&
+     WordSource.arithmetic .mul top top == 1 && WordSource.arithmetic .div top 0 == 0 &&
+     WordSource.arithmetic .mod top 0 == top && WordSource.flag .lt top 0 == 0 &&
+     WordSource.flag .ge top top == 1 && WordSource.mux top 4 9 == 4)
+  let addr := IndexExpr.div (.sub (.length "buf") (.mul (.var "i") (.lit 2))) 3
+  requireCheck "postfix address order, saturating subtraction and instruction count"
+    (AddressMachine.price addr == 7 && (AddressMachine.locate 13 2 addr).map Fin.val == some 3 &&
+     (AddressMachine.locate 13 8 addr).map Fin.val == some 0 &&
+     AddressMachine.run 0 0 [.push 3, .add] [] == none &&
+     AddressMachine.locate 0 0 (.lit 0) == none &&
+     AddressMachine.locate 5 2 (.length "buf") == none)
+  let text := "fn edits(word input) returns word steps infer {
+    let x = input;
+    repeat 3 {
+      repeat 5 { set x = x + 1; break; }
+      if x == 0 { break; }
+      next;
+    }
+    return x;
+  }"
+  let (_, _, _, _, [fn]) ← fromExcept (parseModule text)
+    | throw (IO.userError "expected nested word loops")
+  let .isTrue arity := (inferInstance : Decidable (fn.params.length = 1))
+    | throw (IO.userError "nested loop arity")
+  for (n, visits) in [(0, 3), (radix-1, 1), (radix-2, 2), (radix-3, 3)] do
+    let w ← fromExcept (wordLiteral n)
+    let args := (#v[w]).cast arity.symm
+    let some (result, ticks) := WordSource.runFunction {} fn args
+      | throw (IO.userError "source execution failed")
+    -- Each outer visit pays two for the inner loop, four for the
+    -- assignment and one for break, then four to test and one to leave.
+    requireCheck "break exits only its own repeat and keeps the previous edit"
+      (result.val == (n + visits) % radix && ticks == 2 + 2 + visits * (2 + 4 + 1 + 4 + 1) + 2)
+
 def run : IO Unit := do
+  sourceChecks
   let src ← IO.FS.readFile "examples/word-core/score.vlib"
   let (_, _, _, [scan], words) ← fromExcept (parseModule src)
     | throw (IO.userError "expected one array scan")
@@ -25,6 +63,14 @@ def run : IO Unit := do
     requireCheck "two calls use the original arguments and pay twice"
       (pair.interpret both == (result.val, result.spent) &&
         result.val.val == 2 * out.val.val && result.spent == 2 * out.spent + 4)
+  for fn in words do
+    let some (_, code) := env[fn.name]? | throw (IO.userError "missing linked word")
+    for x in [0, 41, 99, radix - 1] do
+      let w ← fromExcept (wordLiteral x)
+      let xs := Vector.replicate code.params.length w
+      let src := WordSource.runFunction env fn (Vector.replicate fn.params.length w)
+      requireCheck "resolved declarations agree on result and actual work"
+        (src == some ((code.run xs).val, (code.run xs).spent))
   let linked ← fromExcept (env.bindArray scan)
   let [.indexed cursor _ 1 ops] := linked.body | throw (IO.userError "expected counted loop")
   let body ← fromExcept (compileCounted linked cursor 1 (by decide) ops)

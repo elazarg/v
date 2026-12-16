@@ -1,4 +1,5 @@
 import V.WordCore
+import V.SourceOps
 
 namespace V
 
@@ -71,20 +72,20 @@ def eval : Expr → Option (Word × Nat)
   | .bin op a b => do
     let (x, i) ← eval a
     let (y, j) ← eval b
-    return (op.evalWord x y, i + j + 1)
+    return (arithmetic op x y, i + j + 1)
   | .compare op a b => do
     let (x, i) ← eval a
     let (y, j) ← eval b
-    return (op.evalWord x y, i + j + 1)
+    return (flag op x y, i + j + 1)
   | .min a b => do
     let (x, i) ← eval a
     let (y, j) ← eval b
-    return (min x y, i + j + 1)
+    return (smaller x y, i + j + 1)
   | .select c a b => do
     let (t, i) ← eval c
     let (x, j) ← eval a
     let (y, k) ← eval b
-    return (Word.select t x y, i + j + k + 1)
+    return (mux t x y, i + j + k + 1)
   | .invoke _ _ none => none
   | .invoke _ es (some f) => do
     let (ws, i) ← args es
@@ -144,7 +145,11 @@ private theorem sound (e : Expr) : Sound names e := by
     obtain ⟨cy, ey⟩ := ib _ hy
     constructor
     · rw [Expr.cost, ← cx, ← cy]; rfl
-    · intro xs; rw [eval, ex, ey]; rfl
+    · intro xs
+      rw [eval, ex, ey]
+      simp only [bind, Option.bind]
+      first | rw [arithmetic_eq] | rw [flag_eq] | rw [smaller_eq]
+      rfl
   | select c a b ic ia ib =>
     intro v ok
     simp only [select_eq, bind_ok, pure, Except.pure, Except.ok.injEq] at ok
@@ -154,7 +159,7 @@ private theorem sound (e : Expr) : Sound names e := by
     obtain ⟨cy, ey⟩ := ib _ hy
     constructor
     · rw [Expr.cost, ← ct, ← cx, ← cy]; rfl
-    · intro xs; rw [eval, et, ex, ey]; rfl
+    · intro xs; rw [eval, et, ex, ey]; simp only [mux_eq]; rfl
   | nil =>
     intro vs ok
     change Except.ok [] = Except.ok vs at ok

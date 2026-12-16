@@ -1,5 +1,6 @@
 import V.WordSource
 import V.IndexChecker
+import V.AddressMachine
 
 namespace V.Borrow.Indexed.ScanSource
 
@@ -7,11 +8,7 @@ variable {n d : Nat} (f : ArrayFn)
 
 private abbrev Frame (f : ArrayFn) (n : Nat) := State f.params.length n
 
-/-- Read an address as a natural and test it on this particular buffer.
-    Execution needs no bound certificate or compiled address. -/
-private def locate (n i : Nat) (e : IndexExpr) : Option (Fin n) :=
-  let j := addressValue i n e
-  if h : j < n then some ⟨j, h⟩ else none
+open AddressMachine (locate)
 
 /-- Interpret the linked body directly. Every operation reads the state
     left by the previous one. Fixed array calls belong to a different
@@ -21,17 +18,17 @@ def step (i : Nat) (acc : Frame f n × Nat) : IndexStmt → Option (Frame f n ×
     let j ← locate n i e
     let k ← (wordIndex f x).toOption
     return ({ acc.1 with vars := acc.1.vars.set k.val acc.1.data[j] k.isLt },
-      acc.2 + addressCost e + 1)
+      acc.2 + AddressMachine.price e + 1)
   | .store _ e value => do
     let j ← locate n i e
     let (w, ticks) ← WordSource.eval f.params acc.1.vars value
     return ({ acc.1 with data := acc.1.data.set j.val w j.isLt },
-      acc.2 + addressCost e + ticks + 1)
+      acc.2 + AddressMachine.price e + ticks + 1)
   | .swap _ a _ b => do
     let j ← locate n i a
     let k ← locate n i b
     return ({ acc.1 with data := acc.1.data.swap j.val k.val j.isLt k.isLt },
-      acc.2 + addressCost a + addressCost b + 4)
+      acc.2 + AddressMachine.price a + AddressMachine.price b + 4)
   | .set x value => do
     let k ← (wordIndex f x).toOption
     let (w, ticks) ← WordSource.eval f.params acc.1.vars value
@@ -39,9 +36,9 @@ def step (i : Nat) (acc : Frame f n × Nat) : IndexStmt → Option (Frame f n ×
   | .call .. => none
 
 def price : IndexStmt → Nat
-  | .load _ e _ => addressCost e + 1
-  | .store _ e v => addressCost e + v.cost + 1
-  | .swap _ a _ b => addressCost a + addressCost b + 4
+  | .load _ e _ => AddressMachine.price e + 1
+  | .store _ e v => AddressMachine.price e + v.cost + 1
+  | .swap _ a _ b => AddressMachine.price a + AddressMachine.price b + 4
   | .set _ v => v.cost + 1
   | .call .. => 0
 
@@ -53,9 +50,9 @@ def eval (d : Nat) (ops : List IndexStmt) (s : Frame f n) : Option (Frame f n ×
 
 private theorem location {cursor : String} {pos : 0 < d} {e : IndexExpr} {a : Address d}
     (ok : compileAddress cursor f.array d pos e = .ok a) :
-    a.cost = addressCost e ∧ ∀ {n} (i : Fin (n / d)), locate n i.val e = some (a.read i) := by
-  obtain ⟨hc, he⟩ := compileAddress_spec ok
-  exact ⟨hc, fun i => by simp [locate, ← he i, (a.read i).isLt]⟩
+    a.cost = AddressMachine.price e ∧ ∀ {n} (i : Fin (n / d)), locate n i.val e = some (a.read i) := by
+  rw [AddressMachine.price_eq]
+  exact ⟨(compileAddress_spec ok).1, AddressMachine.resolve ok⟩
 
 private theorem explicit_bind {x : Except String α} {g : α → Except String β} {y : β} :
     x.bind g = .ok y ↔ ∃ a, x = .ok a ∧ g a = .ok y := by

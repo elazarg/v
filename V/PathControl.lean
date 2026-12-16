@@ -25,7 +25,7 @@ structure Lowering {D : Type} (P N : Type) (Out : List D → Type u) where
 
 /-- Is the enclosing continuation reachable? Check this before lowering so
     two terminating arms cannot hide an invalid or unpriced suffix. -/
-private def fallsThrough : PathStmt P N → Except String Bool
+def fallsThrough : PathStmt P N → Except String Bool
   | .done => return true
   | .stop | .next _ => return false
   | .step _ rest => fallsThrough rest

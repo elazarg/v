@@ -160,7 +160,7 @@ def context (names : List String) : ScalarContext (Value names.length) (Value na
 def expression (names : List String) (e : Expr) : Except String (Value names.length) :=
   e.scalar (context names)
 
-private def condition (names : List String) (e : Expr) : Except String (Test names.length) := do
+def condition (names : List String) (e : Expr) : Except String (Test names.length) := do
   let v ← expression names e
   return ⟨v.code.seq (.pure (fun w => w.val != 0) 1), do
     let t ← v.explain
@@ -170,7 +170,7 @@ structure Context (params : List String) where
   names : List String
   init : Change params.length names.length
 
-private def push (ctx : Context params) (name : String) (e : Expr) : Except String (Context params) := do
+def push (ctx : Context params) (name : String) (e : Expr) : Except String (Context params) := do
   if params.contains (wordRoot name) || ctx.names.contains name then
     throw s!"local '{name}' shadows an existing binding"
   let v ← expression ctx.names e
@@ -182,7 +182,7 @@ private def push (ctx : Context params) (name : String) (e : Expr) : Except Stri
         simp only [WordTerm.eval_subst, Symbolic.map_cast, Vector.map_push,
           Symbolic.eval_vars, w.property]; rfl⟩⟩
 
-private def assign (ctx : Context params) (name : String) (e : Expr) :
+def assign (ctx : Context params) (name : String) (e : Expr) :
     Except String (Change ctx.names.length ctx.names.length) := do
   (wordSlot ctx.names name).bind fun i => do
     if params.contains name then throw s!"cannot assign read-only word parameter '{name}'"
@@ -193,15 +193,15 @@ private def assign (ctx : Context params) (name : String) (e : Expr) :
         prove (t.subst ((Symbolic.vars _).set i.val w.val i.isLt)) fun xs => by
           simp only [WordTerm.eval_subst, Vector.map_set, Symbolic.eval_vars, w.property]; rfl⟩
 
-private def limit : RepeatBound → Except String Nat
+def limit : RepeatBound → Except String Nat
   | .fixed n => .ok n
   | _ => .error "a word repeat requires a literal visit limit"
 
-private abbrev Visit (ctx : Context params) := Symbolic.Visit ctx.names.length
+abbrev Visit (ctx : Context params) := Symbolic.Visit ctx.names.length
 
 /-- The same path compiler handles words, indexed visits, tree walks and
     amortized scans. A word-only frame has no address domains to bind. -/
-private def visitRules (ctx : Context params) :
+def visitRules (ctx : Context params) :
     PathControl.Lowering (D := Empty) (Expr × String) Unit (fun _ => Visit ctx) where
   finish := .ok (.exit true)
   stop := .exit false
@@ -215,7 +215,7 @@ private def visitRules (ctx : Context params) :
   weaken := id
   nest bound body rest := (limit bound).map fun n => rest.prepend (body.loop n)
 
-private def rules (ctx : Context params) : ControlRules (Value ctx.names.length) where
+def rules (ctx : Context params) : ControlRules (Value ctx.names.length) where
   exit e := do
     let some e := e | throw "expected a word after 'return'"
     let v ← expression ctx.names e
