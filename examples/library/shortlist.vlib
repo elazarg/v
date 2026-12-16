@@ -1,9 +1,0 @@
-use "heap.vlib";
-
-contract fn smallest(mut array dst, array values, word k)
-  steps at_most 77*n*n + 113*n + 7 frames 3
-  append capped k on full steps at_most 3 = nsmallest;
-
-contract fn largest(mut array dst, array values, word k)
-  steps at_most 77*n*n + 113*n + 7 frames 3
-  append capped k on full steps at_most 3 = nlargest;

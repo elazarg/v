@@ -1,4 +1,0 @@
-use "selection.vlib";
-fn highest_readings(mut array dst, array readings, word k) steps infer {
-  call nlargest(dst, readings, k);
-}

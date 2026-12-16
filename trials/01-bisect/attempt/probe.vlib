@@ -1,6 +1,0 @@
-use "bisect.vlib";
-fn insert_batch(mut array sorted_words, array incoming) steps infer {
-  for item in incoming {
-    try call insort_right(sorted_words, item) else return;
-  }
-}

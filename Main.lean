@@ -1,407 +1,405 @@
-import V.Decimal
 import V
-import V.Experiment
-import V.PipeDriver
+import V.Demo
 
 open V
 
-private def sourceResult (path : String) : Except String α → IO α
-  | .ok result => pure result
-  | .error message => throw (IO.userError (sourceError path message))
+private def usage : String := String.intercalate "\n" [
+  "v check FILE [STEPS CELLS FRAMES]    infer a sufficient budget across all branches",
+  "v check FILE --against LIBRARY       check signatures, prices and declared facts",
+  "v portable FILE [STEPS CELLS FRAMES] cover all conforming procedure providers",
+  "v relink CLIENT OLD NEW              check a replacement and replay client promises",
+  "v next FILE HANDLE N                 quote resume and cancel at handle size N",
+  "v price FILE FN N                    quote a library function at length N",
+  "v require FILE STEPS FRAMES [FIRST_PREFIX_CSV | --drops CSV ...]",
+  "                                      find the least sufficient storage",
+  "v explore FILE MIN_CELLS             find exact funding across all larger pools",
+  "v compare LEFT RIGHT MIN_CELLS       compare all dropped arrays across those pools",
+  "v funding FILE [CELLS]               compute the exact draw for one pool",
+  "v run FILE [STEPS CELLS FRAMES]      check each gate on one concrete path",
+  "v trace FILE [STEPS CELLS FRAMES]    show reservations and dropped arrays",
+  "v verify FILE STEPS MIN_CELLS FRAMES [FIRST_PREFIX_CSV]",
+  "v verify FILE STEPS MIN_CELLS FRAMES --drops [CSV ...]",
+  "                                      check every drop in every larger pool",
+  "v demo --help                       list the reference demonstrations",
+  "Use '-' for an empty CSV. Supply decimal 32-bit words, up to 4096 per array.",
+  "Proofs, assumptions and limits for these commands are in docs/Verification.md."]
 
-private def readSource (path : String) (process : List Decl × Driver → Except String α) : IO α := do
-  sourceResult path (process (← Library.load path))
+private def readBudget : List String → Except String Budget
+  | [steps, cells, frames] => do
+    return ⟨← CLI.natural "step count" steps, ← CLI.natural "cell count" cells,
+      ← CLI.natural "frame count" frames⟩
+  | _ => .error usage
 
-private def isLibrary (path : String) : Bool :=
-  (System.FilePath.mk path).extension == some "vlib"
+private def event : Store.Event → String
+  | .ready width => s!"reserve {width} -> ready"
+  | .refused width gap => s!"reserve {width} -> refused (short by {gap})"
+  | .drop b => s!"drop length={b.data.length} capacity={b.cap} words={CLI.words b}"
 
-private def checkDriver (entries : List Entry) : Driver → Except String (List String)
-  | .none => .ok []
-  | .pool pool => (Pool.check entries pool).map (fun summary => [summary])
-  | .terminal terminal => (Terminal.compile entries terminal).map Terminal.describe
+private def showDrops (buffers : List Buffer) :=
+  "[" ++ String.intercalate "," (buffers.map CLI.words) ++ "]"
 
-private def checked (path : String) (source : List Decl × Driver)
-    (settings : Experiment.Settings := []) : Except String (List Entry × List String) := do
-  let (decls, driver) := source
-  let entries ← check decls
-  if isLibrary path then
-    unless settings.isEmpty do throw "pool options require a .v client"
-    let .pool pool := driver | throw "expected library functions"
-    return (entries, (← Borrow.link pool).summaries)
-  let driver ← if settings.isEmpty then pure driver else do
-    let .pool pool := driver | throw "pool options require a pool declaration"
-    pure (Driver.pool (← Experiment.configure pool settings))
-  return (entries, ← checkDriver entries driver)
+private def describeGoal (observation : Verify.Observation) :=
+  match observation with
+  | .any => ""
+  | .exact arrays => s!" drops={showDrops (arrays.map Buffer.ofList)}"
+  | .first words => s!" first_prefix={CLI.words (.ofList words)}"
 
-private def checkedLibrary (path : String) : IO Borrow.Table := do
-  unless isLibrary path do
-    throw (IO.userError s!"{path}: --against requires two .vlib libraries")
-  readSource path fun source => do
-    let (_, .pool pool) := source | throw "expected a library"
-    Borrow.link pool
+private def explainFailure (b : Budget) (observation : Verify.Observation) (why : Verify.Failure) : String :=
+  let claim := describeGoal observation
+  match why with
+  | .denied cells why => s!"at {cells} cells, {CLI.explain why}"
+  | .mismatch cells bs =>
+    let got := match observation with
+      | .exact _ => "drops=" ++ showDrops bs
+      | _ => bs.head?.elim "no drop" (fun buf => s!"first drop {CLI.words buf}")
+    s!"at {cells} cells, expected{claim}, observed {got}"
+  | .unknown last =>
+    s!"inconclusive after checking {b.cells}..{last} cells, each run had a refusal"
 
-private def readNat (label value : String) : IO Nat :=
-  match decimal? value with
-  | some number => pure number
-  | none => throw (IO.userError s!"{label} must be a natural number: {value}")
+private def observe : List String → Except String Verify.Observation
+  | [] => pure .any
+  | "--drops" :: csv => do return .exact ((← csv.mapM CLI.parseArray).map Buffer.data)
+  | [csv] => do return .first (← CLI.parseArray csv).data
+  | _ => throw usage
 
-private def run (path name n register fuel : String) (maxFrames : Option String) : IO Unit := do
-  let source ← Library.load path
-  let (entries, _) ← sourceResult path (checked path source)
-  let some entry := lookup entries name | do
-    unless ModuleName.isPrivate name do
-      if let .pool p := source.2 then
-        if p.wordPrices.any (·.1 == name) then
-          throw (IO.userError s!"'{name}' is a word function. Use '{name}(...)' in a word expression inside a pool, then run 'v trace FILE.v'.")
-        if p.functions.any (·.name == name) || p.owners.any (·.name == name) then
-          throw (IO.userError s!"'run' executes register functions. Call '{name}' inside a pool and use 'v trace FILE.v'.")
-    throw (IO.userError s!"unknown function: {name}")
-  let n ← readNat "N" n
-  let register ← readNat "REGISTER" register
-  let fuel ← readNat "FUEL" fuel
-  let frames ← maxFrames.mapM (readNat "FRAMES")
-  let result := match frames with
-    | none => entry.code.run n register fuel
-    | some capacity => entry.code.runStack n capacity register fuel
-  match result with
-  | some (result, remaining) =>
-    IO.println s!"register = {result}, fuel remaining = {remaining}"
+private def certifyGoal (p : Verify.Program) (b : Budget) (obs : Verify.Observation) :
+    Except String { _msg : String // ∀ n ≥ b.cells, Verify.Holds p ⟨b.steps,b.frames,obs⟩ n } :=
+  match Evaluate.verify p ⟨b.steps,b.frames,obs⟩ b.cells with
+  | .ok endpoint =>
+    let msg := s!"verified steps={b.steps} cells>={b.cells} frames={b.frames} " ++
+      s!"stable_from={endpoint.val}{describeGoal obs}"
+    .ok ⟨msg, Verify.sweep_sound endpoint.property⟩
+  | .error (.inl msg) => .error msg
+  | .error (.inr why) => .error (explainFailure b obs why)
+
+private def checkGoal (p : Verify.Program) (b : Budget) (obs : Verify.Observation) :
+    Except String String :=
+  (certifyGoal p b obs).map Subtype.val
+
+private def verify (p : Verify.Program) (args : List String) : Except String String := do
+  let b ← readBudget (args.take 3)
+  let observation ← observe (args.drop 3)
+  checkGoal p b observation
+
+private def makeTable (p : Verify.Program) (n : Nat) : Except String (List Profile.Row) := do
+  return (← Evaluate.table p n).val
+
+private def storage (p : Verify.Program) (args : List String) : Except String String := do
+  let draw :: frames :: target := args | throw usage
+  let goal : Verify.Goal := ⟨← CLI.natural "step count" draw, ← CLI.natural "frame count" frames,
+    ← observe target⟩
+  let rows ← makeTable p 0
+  let some n := Profile.required goal rows | do
+    let some last := rows.getLast? | throw "empty profile"
+    let drops := showDrops (last.outputs.map Buffer.ofList)
+    throw (s!"no sufficient minimum storage, cells>={last.start} need draw={last.charge.steps.peak} " ++
+      s!"frames={last.charge.frames.peak} and produce drops={drops} when funded")
+  return s!"minimum cells={n} for all larger pools steps={goal.steps} frames={goal.frames}" ++
+    describeGoal goal.observation
+
+private def evalBlock (mode : String) (block : Static.Block Static.unitSize Static.unitSize)
+    (args : List String) :
+    Except String String := do
+  if mode == "next" then throw "next requires a named resumable type"
+  if mode == "check" || mode == "portable" then
+    let portable := mode == "portable"
+    let u := if portable then block.portableQuote else block.quote
+    let cost := s!"steps<={u.steps.peak} cells<={u.cells.peak} frames<={u.frames.peak}"
+    if !args.isEmpty then
+      let b ← readBudget args
+      unless (if portable then block.portableCheck b else block.check b) do
+        let reason := if u.steps.peak > b.steps then s!"step limit {b.steps}"
+          else if u.cells.peak > b.cells then s!"cell limit {b.cells}"
+          else s!"frame limit {b.frames}"
+        let which := if portable then "portable" else "static"
+        throw s!"{which} estimate exceeds {reason}\n{cost}"
+    if portable then return cost ++ "\nportable admission across procedure changes (delivery checked by relink)"
+    return cost
+  if mode == "funding" then
+    let [cells] := args | throw usage
+    let n ← CLI.natural "cell count" cells
+    let u := (← Evaluate.run block.code () n none Evaluate.allowance).out.2
+    if u.cells.peak > n then throw s!"need {u.cells.peak} cells, only {n} available"
+    return s!"minimum draw={u.steps.peak} work={u.steps.net} cells={u.cells.peak} frames={u.frames.peak}"
+  if mode == "verify" then return ← verify block.code args
+  if mode == "require" then return ← storage block.code args
+  let b ← readBudget args
+  let receipt ← Evaluate.run block.code () b.cells (some b.steps) Evaluate.allowance
+  let _ ← (Evaluate.fits receipt b).mapError CLI.explain
+  let u := receipt.out.2
+  let totals := s!"grant={u.steps.peak} work={u.steps.net} cells={u.cells.peak} frames={u.frames.peak}"
+
+  if mode == "trace" then
+    return String.intercalate "\n" (receipt.log.map event ++ [totals])
+  return totals
+
+private def describeProc (p : Named.Procedure) : String :=
+  s!"proc {p.key} inputs={p.params.length} outputs={p.results.length} {p.bill.describe}" ++
+    String.join (p.clauses.map fun c => "\n  ensures " ++ c.describe)
+
+private def withPool {α : Type} (root : Modules.Project)
+    (f : Named.Program → Option Named.Claim → Except String α) : Except String α := do
+  match Named.parsePool root with
+  | .error e => throw e
+  | .ok p => f p.block p.claim
+
+private def checkPool {root : Modules.Project} (p : Named.Parsed root) (args : List String) :
+    Except String { _msg : String // p.Honors } := do
+  match declared : p.claim with
   | none =>
-    let error := match frames with
-      | none => "insufficient fuel"
-      | some capacity =>
-        if entry.frames ≤ capacity then "insufficient fuel"
-        else if entry.bound.eval n register ≤ fuel then "insufficient frames"
-        else "insufficient fuel or frames"
-    throw (IO.userError error)
+    return ⟨← evalBlock "check" p.block args, by
+      intro c h
+      rw [declared] at h
+      contradiction⟩
+  | some c =>
+    let proof ← certifyGoal p.block.code c.budget c.goal.observation
+    let cost ← evalBlock "check" p.block args
+    return ⟨cost ++ "\n" ++ proof.val, by
+      intro other h
+      cases Option.some.inj (declared.symm.trans h)
+      exact proof.property⟩
 
-private def readTarget (maxSteps maxFrames : Option String) : IO (Contract × Option Nat) := do
-  let contract ← match maxSteps with
-    | none => pure Contract.infer
-    | some expr =>
-      match parseBudget expr with
-      | .ok contract => pure contract
-      | .error message => throw (IO.userError s!"invalid MAX_STEPS_EXPR: {message}")
-  return (contract, ← maxFrames.mapM (readNat "MAX_FRAMES"))
+private def describeNext (root : Modules.Project) (tag : String) (n : Nat) : Except String String := do
+  let some k := root.types.entries.lookup tag | throw s!"unknown owner type '{tag}'"
+  let mut lines := [s!"{tag} size={n}"]
+  for (role, mode) in [("resume", Named.Method.resume), ("cancel", Named.Method.cancel)] do
+    let c ← Named.nextContract root.types root.procs (.sealed tag k) mode
+    let sig := c.signature
+    let b := sig.bill.budget n
+    let fields := fun (xs : Named.Fields) =>
+      String.intercalate ", " (xs.map fun (key,ty) => s!"{Named.typeName ty} {key}")
+    lines := lines ++ [s!"{role} {sig.key}({fields sig.params}) returns ({fields sig.results})",
+      s!"  steps<={b.steps} cells<={b.cells} frames<={b.frames} output_size<={n + sig.bill.growth}"]
+      ++ sig.clauses.map (fun x => "  ensures " ++ x.describe)
+  return String.intercalate "\n" lines
 
-private def printPrice (entry : Sharing.PricedEntry) (mode : String) : IO Unit := do
-  let summary := entry.target
-  let precision := if summary.precise then "exact" else "at_most"
-  IO.println s!"{entry.source.name}(n) target steps {precision} {summary.bound.pretty} frames {summary.frames} ({mode})"
+private def namedCommand (mode : String) (root : Modules.Project) (args : List String) :
+    Except String String := do
+  let lib := root.lib
+  let ps := root.procs
+  if mode == "next" then
+    let [tag, size] := args | throw usage
+    return ← describeNext root tag (← CLI.natural "handle size" size)
+  if mode == "price" then
+    let [fn, size] := args | throw usage
+    let n ← CLI.natural "length" size
+    if let some p := ps.find? (·.key == fn) then
+      let b := p.bill.budget n
+      let published := s!"proc {fn} size={n} steps<={b.steps} cells<={b.cells} frames<={b.frames}"
+      if p.body.code.weight > 65536 then return published
+      let u := p.quote n
+      return published ++ "\n" ++
+        s!"linked steps<={u.steps.peak} cells<={u.cells.peak} frames<={u.frames.peak}"
+    return ← Modules.price lib fn n
+  if root.tail.isEmpty then
+    if lib.names.isEmpty && ps.isEmpty && root.types.entries.isEmpty then throw "empty library"
+    unless mode == "check" && args.isEmpty do throw "expected a pool"
+    let procs := ps.reverse.map describeProc
+    let types := root.types.entries.reverse.map (fun t => root.types.describe t.1)
+    return String.intercalate "\n" (([Modules.describe lib] ++ types ++ procs).filter (!·.isEmpty))
+  if mode == "check" then
+    match Named.parsePool root with
+    | .error e => throw e
+    | .ok p => return (← checkPool p args).val
+  withPool root fun block checked => do
+    let some c := checked | return ← evalBlock mode block args
+    let b := c.budget
+    if mode == "portable" then
+      let limits := if args.isEmpty then [toString b.steps, toString b.cells, toString b.frames] else args
+      return ← evalBlock mode block limits
+    if !args.isEmpty then return ← evalBlock mode block args
+    if mode == "require" then throw "require needs STEPS FRAMES"
+    if mode == "funding" then return ← evalBlock mode block [toString b.cells]
+    let proof ← checkGoal block.code b c.goal.observation
+    if mode == "verify" then return proof
+    evalBlock mode block [toString b.steps, toString b.cells, toString b.frames]
 
-private def printStepBudget : Contract → IO Unit
-  | .atMost cost => IO.println s!"target budget at_most {cost.pretty} verified"
-  | .atMostCases zero positive =>
-    IO.println s!"target budget at_most ifzero({zero.pretty}, {positive.pretty}) verified"
-  | _ => pure ()
-
-private def registerBackend (backend : ArrayPricing.Mode) : Backend :=
-  { Backend.direct with inlineCalls := backend.inlineCalls }
-
-private def priceRegister (path name : String) (backend : Option ArrayPricing.Mode)
-    (decls : List Decl) (driver : Driver)
-    (target : Contract) (frames : Option Nat) : IO Unit := do
-  if let some backend := backend then
-    if backend.allVisits then
-      throw (IO.userError s!"backend '{backend.name}' requires an array function")
-    let entries ← sourceResult path do
-      let entries ← Sharing.checkAndLower (registerBackend backend) decls
-      let _ ← checkDriver (entries.map (·.source)) driver
-      return entries
-    let some entry := entries.find? (·.source.name == name)
-      | throw (IO.userError s!"unknown function: {name}")
-    -- A named target still reports its inferred price on budget failure.
-    printPrice entry backend.name
-    if let .error message := Sharing.certifyPrice backend.name entry target frames then
-      throw (IO.userError message)
+private def compareLibraries (new old : Modules.Project) :
+    Except String { _msg : String // Named.Compatible new old } := do
+  unless new.tail.isEmpty && old.tail.isEmpty do throw "replacement requires libraries without a pool"
+  if old.linked.origins.isEmpty then throw "empty reference library"
+  for (tag,k) in old.types.entries do
+    unless new.types.entries.lookup tag == some k do throw s!"incompatible owner type '{tag}'"
+  if types : new.types.covers old.types then
+    match words : Modules.against new.lib old.lib with
+    | .error e => throw e
+    | .ok msg =>
+      if procs : Named.conforms new.procs old.procs then
+        let parts := [if old.lib.names.isEmpty then "" else msg,
+          if old.types.entries.isEmpty then "" else s!"checked {old.types.entries.length} linear types",
+          if old.procs.isEmpty then "" else
+            s!"checked {old.procs.length} procedure contract{if old.procs.length == 1 then "" else "s"} including dispatch and declared facts " ++
+            "(portable admission preserved, concrete budgets and data checked by relink)"]
+        return ⟨String.intercalate "\n" (parts.filter (!·.isEmpty)), types, procs, msg, words⟩
+      else
+        let some missing := old.procs.find? (fun b => !(new.procs.any (·.replaces b))) |
+          throw "procedure mismatch"
+        if let some candidate := new.procs.find? (·.key == missing.key) then
+          for required in missing.clauses do
+            unless candidate.clauses.any (·.covers required) do
+              throw s!"procedure '{missing.key}' does not preserve ensures {required.describe}"
+        throw s!"cannot prove procedure signature and bounds for '{missing.key}'\n{describeProc missing}"
   else
-    let choices := (ArrayPricing.Mode.choices.filter (!·.allVisits)).map fun b => (b.name, registerBackend b)
-    let result ← sourceResult path <|
-      Sharing.search choices decls name target frames
-        (fun entries => (checkDriver entries driver).map fun _ => ())
-    printPrice result.inferred result.mode
+    for (tag,methods) in old.types.resumptions do
+      if new.types.resumption tag != some methods then
+        throw s!"missing or changed resumption contract for '{tag}'"
+    for (tag,_) in old.types.entries do
+      for (label,path) in old.types.measures tag do
+        unless (new.types.measures tag).lookup label == some path do
+          throw s!"missing or changed public measure '{tag}.{label}'"
+    throw "incompatible owner measures"
 
-private def printArrayPrice (p : ArrayPricing.Price) : IO Unit :=
-  IO.println s!"{p.name}(n) target steps at_most {p.bound.pretty} frames {p.frames} ({p.mode})"
+private def against (path ref : String) : IO (Except String String) := do
+  let provider ← Modules.graph path
+  let reference ← Modules.graph ref
+  match provider, reference with
+  | .error e, _ | _, .error e => return .error e
+  | .ok new, .ok old =>
+    match Modules.elaborate new, Modules.elaborate old with
+    | .ok impl, .ok spec => return (compareLibraries impl spec).map Subtype.val
+    | .error e, _ | _, .error e => return .error e
 
-private def validateArraySource (path : String) (decls : List Decl) (pool : Pool) : IO Unit := do
-  sourceResult path do
-    let entries ← check decls
-    unless isLibrary path do
-      let _ ← checkDriver entries (.pool pool)
+private def relinkGraphs (files provider : List Modules.SourceFile) (key : System.FilePath) :
+    Except String { _msg : String // Named.Relinked files provider key } := do
+  match orig : Modules.registry files, supplied : Modules.elaborate provider with
+  | .error e, _ | _, .error e => throw e
+  | .ok [], _ => throw "empty dependency graph"
+  | .ok ((entry,client) :: imports), .ok impl =>
+    if entry == key then throw "cannot replace the client itself"
+    match found : imports.lookup key with
+    | none => throw "reference library is not an import of the client"
+    | some spec =>
+      unless client.tail.head? == some "pool" do throw "expected a pool client"
+      let ok ← compareLibraries impl spec
+      match Named.parsePool client with
+      | .error e => throw e
+      | .ok p =>
+        let before ← checkPool p []
+        match rebuilt : Modules.registry files (some (key, impl)) with
+        | .ok ((path,candidate) :: rest) =>
+          if same : entry = path ∧ client.tail = candidate.tail then
+            match Named.parsePool candidate with
+            | .error e => throw s!"relinked client: {e}"
+            | .ok q =>
+              let after ← (checkPool q []).mapError (s!"relinked client: {·}")
+              return ⟨ok.val ++ "\nrelinked client\n" ++ after.val, entry, client, imports,
+                impl, spec, candidate, rest, orig, supplied, found, ok.property,
+                by rw [same.1]; exact rebuilt, same.2, p, q,
+                p.relink_sound q same.2 before.property after.property⟩
+          else throw "relink changed the client pool source"
+        | .ok [] => throw "empty dependency graph"
+        | .error e => throw e
 
-private def inferArray (backend : ArrayPricing.Mode) (pool : Pool) (name : String) :
-    Except String ArrayPricing.Price :=
-  ArrayPricing.infer pool name backend.inlineCalls backend.allVisits
+private def relink (client old new : String) : IO (Except String String) := do
+  let key ← try IO.FS.realPath old catch _ => return .error "cannot resolve reference library"
+  match ← Modules.graph client, ← Modules.graph new with
+  | .error e, _ | _, .error e => return .error e
+  | .ok files, .ok provider => return (relinkGraphs files provider key).map Subtype.val
 
-private def owningBudgetHint (name : String) : String :=
-  s!"'{name}' is an owning function. Use 'v check FILE' to see its grant, extra cells and frame bounds."
+private def withSource {α : Type} (path : String)
+    (structural : Named.Program → Except String α) (named : Modules.Project → Except String α) :
+    IO (Except String α) := do
+  match ← Modules.readText path with
+  | .error e => return .error e
+  | .ok src =>
+    match Scalar.lex src with
+    | .ok ("fn" :: _ :: "(" :: arg :: tail) =>
+      if ["buffer","pending","saved","unit","("].contains arg || (arg == ")" && tail.head? != some "returns") then
+        match Source.check src with
+        | .error msg => return .error msg
+        | .ok block => return structural block
+    | _ => pure ()
+    match ← Modules.graph path (some src) with
+    | .error e => return .error e
+    | .ok files =>
+      match Modules.elaborate files with
+      | .error e => return .error e
+      | .ok root => return named root
 
-private def quoteArray (path name mode len capacity : String) (readers : List String) : IO Unit := do
-  let some backend := ArrayPricing.Mode.parse mode
-    | throw (IO.userError "quote expects direct, inline, direct-all, or inline-all. Use 'v price FILE NAME auto' to select a mode.")
-  let (decls, .pool pool) ← Library.load path
-    | throw (IO.userError "quote requires a library or pool. Use 'v price FILE NAME MODE' for a register function.")
-  validateArraySource path decls pool
-  unless ModuleName.isPrivate name || pool.functions.any (·.name == name) do
-    let isWord := pool.wordPrices.any (·.1 == name)
-    if isWord || pool.owners.any (·.name == name) then
-      if isLibrary path then
-        discard <| sourceResult path (Borrow.link pool)
-      let hint := if isWord then
-        s!"'{name}' is a word function. Use 'v price FILE {name} auto' to see its cost."
-      else owningBudgetHint name
-      throw (IO.userError s!"{path}: quote requires an array function or stream. {hint}")
-  let p ← sourceResult path (inferArray backend pool name)
-  let d ← readNat "LENGTH" len
-  let c ← readNat "CAPACITY" capacity
-  let (lengths, rest) := readers.span (· != "--words")
-  let sizes ← lengths.mapM (readNat "INPUT_LENGTH")
-  let words ← match rest with
-    | [] => pure none
-    | _ :: args => some <$> args.mapM (readNat "WORD")
-  let reserved ← sourceResult path (p.quote d c sizes words)
-  IO.println s!"{name} reserved={reserved} frames={p.frames} ceiling={p.bound.eval (d + sizes.sum)} ({p.mode})"
+private def located (path msg : String) :=
+  let base := (System.FilePath.mk path).fileName.getD path
+  if msg.startsWith (base ++ ":") then (path.dropEnd base.length).toString ++ msg
+  else s!"{path}: {msg}"
 
-private def priceArray (path name : String) (backend : Option ArrayPricing.Mode)
-    (decls : List Decl) (pool : Pool) (target : Contract) (frames : Option Nat) : IO Unit := do
-  validateArraySource path decls pool
-  let steps ← match target with
-    | .infer => pure none
-    | .atMost bound => pure (some bound)
-    | _ => throw (IO.userError "array pricing requires a polynomial target step budget")
-  if let some backend := backend then
-    let inferred ← sourceResult path (inferArray backend pool name)
-    printArrayPrice inferred
-    if let .error message := ArrayPricing.certify inferred steps frames then
-      throw (IO.userError message)
-  else
-    let result ← sourceResult path (ArrayPricing.search pool name steps frames)
-    printArrayPrice result.inferred
+private def sourceCommand (mode path : String) (args : List String) :=
+  withSource path (evalBlock mode · args) (namedCommand mode · args)
 
-private def priceWord (path name : String) (source : List Decl × Driver)
-    (code : WordCode) (target : Contract) : IO Unit := do
-  let _ ← sourceResult path (checked path source)
-  let kind := if code.variableCost then "at_most" else "exact"
-  IO.println s!"{name} target steps {kind} {code.cost} frames 0 (inline)"
-  match target with
-  | .infer => pure ()
-  | .atMost bound =>
-    let cost := Cost.lit code.cost
-    unless (cost.proveBound bound).isSome do
-      throw (IO.userError s!"target budget failed: {cost.boundFailure bound}")
-  | _ => throw (IO.userError "word pricing requires a single step budget")
+private def profile (path : String) (n : Nat) : IO (Except String (List Profile.Row)) := do
+  let generate := fun (p : Named.Program) => makeTable p.code n
+  return (← withSource path generate (fun root => withPool root fun p _ => generate p)).mapError
+    (located path)
 
-private def price (path name mode : String) (maxSteps maxFrames : Option String) : IO Unit := do
-  let (target, frames) ← readTarget maxSteps maxFrames
-  let backend ← if mode == "auto" then pure none else do
-    let some backend := ArrayPricing.Mode.parse mode
-      | throw (IO.userError s!"backend must be direct, inline, direct-all, inline-all, or auto: {mode}")
-    pure (some backend)
-  let (decls, driver) ← Library.load path
-  match driver with
-  | .pool pool =>
-    if let some (_, code) := pool.wordPrices.find? (·.1 == name) then
-      priceWord path name (decls, driver) code target
-    else if pool.functions.any (·.name == name) then
-      priceArray path name backend decls pool target frames
-    else if decls.any (·.name == name) then
-      priceRegister path name backend decls driver target frames
-    else
-      let _ ← sourceResult path (checked path (decls, driver))
-      if !ModuleName.isPrivate name && pool.owners.any (·.name == name) then
-        throw (IO.userError s!"{path}: {owningBudgetHint name}")
-      throw (IO.userError s!"{path}: unknown function: {name}. Use 'v check FILE' to list available functions.")
-  | _ => priceRegister path name backend decls driver target frames
-  printStepBudget target
-  if let some capacity := frames then
-    IO.println s!"target frame budget {capacity} verified"
+private def uniform (rs : List Profile.Row) :=
+  s!"draw={Profile.steps rs} frames={Profile.frames rs}"
 
-private def printTurn (out : IO.FS.Stream) (meter : Bool) (s : Terminal.Session t) : IO Unit := do
-  for line in s.lines do
-    out.putStrLn line
-  if meter then
-    out.putStrLn s!"meter steps {s.work}/{t.steps} frames {s.frames}/{t.frames}"
-  out.flush
+private def explore (rows : List Profile.Row) (n : Nat) : String :=
+  let header := if Profile.enough rows then s!"minimum for cells>={n} {uniform rows}"
+    else s!"no uniform budget for cells>={n}"
+  -- A reservation may change the path while the same earlier allocation
+  -- still rules out admission. Keep the proof rows intact and merge only
+  -- adjacent denials with an identical required peak for display.
+  let spans := rows.foldl (init := ([] : List (Nat × Option Nat × String))) fun acc r =>
+    let stop := r.gap.map (fun g => r.start + g - 1)
+    let u := r.charge
+    let peak := u.cells.peak
+    let acc := if r.start ≥ peak then acc else
+      let deny := s!"need {peak} cells"
+      let hi := some (min (peak - 1) (stop.getD (peak - 1)))
+      match acc with
+      | (lo, some last, msg) :: rest =>
+        if last + 1 == r.start && msg == deny then (lo, hi, deny) :: rest
+        else (r.start, hi, deny) :: acc
+      | _ => (r.start, hi, deny) :: acc
+    if stop.any (· < peak) then acc else
+      let ok := s!"draw={u.steps.peak} work={u.steps.net} peak={peak} " ++
+        s!"frames={u.frames.peak} drops={showDrops (r.outputs.map Buffer.ofList)}"
+      (max r.start peak, stop, ok) :: acc
+  let lines := spans.reverse.map fun (lo, stop, msg) =>
+    s!"cells={lo}..{(stop.map toString).getD "inf"} {msg}"
+  String.intercalate "\n" (header :: lines)
 
-private def play (path : String) (meter : Bool) : IO Unit := do
-  let checked ← readSource path fun source => do
-    let (decls, .terminal terminal) := source | throw "expected a terminal declaration"
-    let entries ← check decls
-    let ready ← Terminal.compile entries terminal
-    return (⟨terminal, ready⟩ : Σ t : Terminal, Terminal.Ready t)
-  let input ← IO.getStdin
-  let out ← IO.getStdout
-  let mut session := Terminal.startSession checked.2
-  printTurn out meter session
-  while !session.stopped do
-    let line ← input.getLine
-    if line.isEmpty then
-      break
-    let command := line.trimAscii.toString
-    if command.isEmpty then
-      continue
-    match Terminal.respond checked.2 session command with
-    | .ok next =>
-      session := next
-      printTurn out meter session
-    | .error message => IO.eprintln message
+private def comparePrograms (left right : List Profile.Row) (n : Nat) : Except String String := do
+  unless Profile.enough left do throw s!"left program lacks storage for some cells>={n}"
+  unless Profile.enough right do throw s!"right program lacks storage for some cells>={n}"
+  if let (a,b) :: _ := Profile.conflicts left right then
+    throw (s!"at {max a.start b.start} cells, left drops={showDrops (a.outputs.map Buffer.ofList)} " ++
+      s!"right drops={showDrops (b.outputs.map Buffer.ofList)}")
+  return s!"same drops for cells>={n}\nleft minimum {uniform left}\nright minimum {uniform right}"
 
-private def describeSign : Sign → String
-  | .zero => "zero"
-  | .pos => "positive"
-  | .unknown => "unknown"
+private def profiles (left : String) (right : Option String) (cells : String) :
+    IO (Except String String) := do
+  match CLI.natural "cell count" cells with
+  | .error e => return .error e
+  | .ok n =>
+    match ← profile left n with
+    | .error e => return .error e
+    | .ok rows =>
+      let some path := right | return .ok (explore rows n)
+      return (← profile path n).bind (comparePrograms rows · n)
 
-private def readPool (command path : String) : IO (List Entry × Pool) := do
-  if isLibrary path then
-    throw (IO.userError s!"{command} requires a pool client. Use 'v check FILE.vlib' to inspect the library, or 'v {command} CLIENT.v' on a pool that imports it.")
-  readSource path fun source => do
-    let (decls, .pool pool) := source | throw "expected a pool declaration"
-    return (← check decls, pool)
-
-private def runPool (command path : String) (args : List String) : IO Unit := do
-  let settings ← sourceResult path (Experiment.single args)
-  let (entries, pool) ← readPool command path
-  let pool ← sourceResult path (Experiment.configure pool settings)
-  if command == "funding" then
-    IO.println (← sourceResult path (Pool.funding entries pool))
-  else
-    let p := if command == "trace-index" then
-      { pool with
-        functions := pool.functions.map fun f => { f with traceIndex := true }
-        owners := pool.owners.map fun f => { f with traceIndex := true } }
-      else pool
-    for event in ← sourceResult path (Pool.trace entries p) do
-      IO.println event
-
-private def explore (path : String) (args : List String) : IO Unit := do
-  let settings ← sourceResult path (Experiment.parse args true)
-  let (entries, pool) ← readPool "explore" path
-  let mut failures := 0
-  for config in settings do
-    let p ← sourceResult path (Experiment.configure pool config)
-    let label := Experiment.label config
-    match Experiment.report entries p with
-    | .ok lines => IO.println (label ++ "  " ++ String.intercalate "\n" lines)
-    | .error msg =>
-      IO.println s!"{label}  rejected  {msg}"
-      failures := failures + 1
-  if failures > 0 then
-    (← IO.getStdout).flush
-    throw (IO.userError s!"{path}: {failures} of {settings.length} pool configurations rejected")
-
-private def usage := String.intercalate "\n" [
-  "V checks resource budgets and runs programs on an abstract machine.",
-  "",
-  "  v check FILE                     Check a program or .vlib library and show resource bounds",
-  "  v check CANDIDATE.vlib --against REFERENCE.vlib NAME [NAME ...]",
-  "                                   Compare owning, word, fixed edit or capped stream contracts",
-  "  v check CANDIDATE.vlib --against REFERENCE.vlib --opaque NAME [NAME ...]",
-  "                                   Check owning contracts across private representations",
-  "  v check WORDS.vlib --against CLIENT.vlib --scan NAME",
-  "                                   Relink word calls in the counted scans of NAME",
-  "  v trace CLIENT.v                 Run a pool client with the full resource ledger",
-  "  v trace-index FILE               Also log indexed array accesses to stderr",
-  "  v funding FILE                   Show the minimum opening draw for an admitted pool",
-  "  v explore FILE                   Compare work, peak resources and observable results",
-  "",
-  "Pool options for the commands above: --cells N --draw N --steps N --slots N --frames N",
-  "--draw replaces a leading draw. --steps changes the total host budget.",
-  "With explore, give one option a comma-separated list to compare runs.",
-  "",
-  "  v compare LEFT.v RIGHT.v         Compare data at every event of two closed pool runs",
-  "  v pipe FILE.vlib NAME --width N (--quote | --steps N --frames N)",
-  "      [--replay FILE] [--attempts N] [--output-limit N] [--meter]",
-  "      [--cells N] [--resume NAME --cancel NAME]   Handle a suspended More exit",
-  "      [--recover NAME --alternate NEW_FILE [--primary-limit N]]",
-  "  v play FILE [--meter]            Run a terminal session",
-  "  v run FILE NAME N REGISTER FUEL [FRAMES]   Run a register function",
-  "  v quote FILE NAME MODE LENGTH CAPACITY [INPUT_LENGTH ...] [--words WORD ...]",
-  "                                   Quote an array function or stream at concrete lengths",
-  "  v price FILE NAME MODE [MAX_STEPS_EXPR [MAX_FRAMES]]",
-  "                                   Price a register, array, stream, or word function",
-  "Modes: direct, inline, direct-all, inline-all. Price also accepts auto.",
-  "The -all modes apply to arrays and streams. Word functions always use inline.",
-  "",
-  "Try the sample library and its pool client",
-  "  v check examples/library/ingest.vlib",
-  "  v explore examples/library/ingest.v --cells 8,9,11"]
-
-private def dispatch : List String → IO Unit
-  | ["--help"] | ["-h"] | ["help"] => IO.println usage
-  | "check" :: path :: "--against" :: reference :: "--opaque" :: names => do
-    let spec ← checkedLibrary reference
-    let candidate ← checkedLibrary path
-    let lines ← sourceResult s!"{path} against {reference}"
-      (Linear.Opaque.compareLibraries spec candidate names)
-    for line in lines do IO.println line
-  | "check" :: path :: "--against" :: reference :: "--scan" :: rest => do
-    let [name] := rest
-      | throw (IO.userError "--scan expects one array function name")
-    let client ← checkedLibrary reference
-    let words ← checkedLibrary path
-    IO.println (← sourceResult s!"{path} against {reference}" (Relink.compareClient client words name))
-  | "check" :: path :: "--against" :: args => do
-    let reference :: names := args
-      | throw (IO.userError s!"{path}: --against expects REFERENCE.vlib followed by at least one function name")
-    let spec ← checkedLibrary reference
-    let candidate ← checkedLibrary path
-    for line in ← sourceResult s!"{path} against {reference}" (spec.replacements candidate names) do
-      IO.println line
-  | "check" :: path :: args => do
-    let settings ← sourceResult path (Experiment.single args)
-    let (entries, driverLines) ← readSource path fun source => checked path source settings
-    for entry in entries do
-      let contract := if entry.precise then "exact" else "at_most"
-      let spent := match entry.receipt with
-        | none => ""
-        | some receipt =>
-          let zero := receipt.cost.zero.pretty
-          let positive := receipt.cost.pos.pretty
-          if entry.precise && zero == positive then ""
-          else s!" spent ifzero({zero}, {positive})"
-      let post := s!"register \{zero -> {describeSign entry.post.zero}, positive -> {describeSign entry.post.pos}}"
-      IO.println s!"{entry.name}(n) steps {contract} {entry.bound.pretty} frames {entry.frames}{spent} {post}"
-    for line in driverLines do
-      IO.println line
-  | ["compare", left, right] => do
-    let (env, p) ← readPool "compare" left
-    let (env', q) ← readPool "compare" right
-    let result ← sourceResult s!"{left} vs {right}" (Pool.compareClosed env p env' q)
-    IO.println result.report
-  | "explore" :: path :: args => explore path args
-  | "funding" :: path :: args => runPool "funding" path args
-  | "trace" :: path :: args => runPool "trace" path args
-  | "trace-index" :: path :: args => runPool "trace-index" path args
-  | "pipe" :: path :: name :: args => Pipe.run path name args
-  | ["play", path] => play path false
-  | ["play", path, "--meter"] => play path true
-  | ["run", path, name, n, register, fuel] => run path name n register fuel none
-  | ["run", path, name, n, register, fuel, frames] =>
-    run path name n register fuel (some frames)
-  | "quote" :: path :: name :: mode :: len :: capacity :: readers =>
-    quoteArray path name mode len capacity readers
-  | ["price", path, name, mode] => price path name mode none none
-  | ["price", path, name, mode, maxSteps] => price path name mode (some maxSteps) none
-  | ["price", path, name, mode, maxSteps, maxFrames] =>
-    price path name mode (some maxSteps) (some maxFrames)
-  | _ => throw (IO.userError usage)
+private def command (args : List String) : IO (Except String String) := do
+  match args with
+  | ["--help"] | ["-h"] => return .ok usage
+  | ["check", path, "--against", ref] => return ← against path ref
+  | ["explore", path, cells] => return ← profiles path none cells
+  | ["compare", a, b, cells] => return ← profiles a (some b) cells
+  | ["relink", client, old, new] => return ← relink client old new
+  | "demo" :: rest => return Demo.dispatch rest
+  | op :: path :: more =>
+    if op == "check" || op == "portable" || op == "run" || op == "trace" || op == "verify" || op == "require" || op == "price" || op == "next" || op == "funding" then
+      try
+        return (← sourceCommand op path more).mapError (located path)
+      catch e => return .error (toString e)
+    return .error usage
+  | _ => return .error usage
 
 def main (args : List String) : IO UInt32 := do
-  try
-    dispatch args
-    return 0
-  catch error =>
-    -- One-line diagnostics let scripts compare results across source layouts.
-    -- Canonical paths identify modules. Render a relative invocation in
-    -- the caller's vocabulary, including the follow-on diagnostics.
-    let mut text := error.toString
-    if let some raw := args[1]? then
-      let path := System.FilePath.mk raw
-      if path.isRelative && (path.extension == some "vlib" || path.extension == some "v") then
-        if let some resolved ← (IO.FS.realPath path).toBaseIO.map Except.toOption then
-          text := text.replace (resolved.toString ++ ":") (raw ++ ":")
-        text := text.replace ((← IO.currentDir).toString ++ "/") ""
-    let short := (← IO.getEnv "V_DIAGNOSTICS") == some "short"
-    IO.eprintln (if short then (text.takeWhile (· != '\n')).toString else text)
+  match ← command args with
+  | .ok msg => IO.println msg; return 0
+  | .error msg =>
+    if msg.endsWith usage && !args.isEmpty then
+      let key := "v " ++ args.headD "" ++ " "
+      let hint := ((usage.splitOn "\n").find? (·.startsWith key)).getD "see v --help"
+      IO.eprintln ((msg.dropEnd usage.length).toString ++ hint)
+    else IO.eprintln msg
     return 1

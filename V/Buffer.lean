@@ -1,234 +1,163 @@
-import Std
+import V.Resource
 
+/-!
+# Buffer ownership and reservation
+
+Storage is measured in cells. A buffer owns a header and its entire backing block.
+A pending request has exclusive access to a suffix which has yet to be initialized.
+Closing the request either writes the suffix or returns its storage as spare capacity.
+-/
 namespace V
 
-def radix : Nat := 4294967296
-
-abbrev Word := Fin radix
-
-namespace Word
-
-def ofNat? (n : Nat) : Option Word :=
-  if h : n < radix then some ⟨n, h⟩ else none
-
-/-- The largest product plus an incoming word still fits a double word. -/
-theorem wideFits (x m c : Word) : x.val * m.val + c.val < radix * radix := by
-  have hx := x.isLt
-  have hm := m.isLt
-  have hc := c.isLt
-  have bound := Nat.mul_le_mul (show x.val ≤ radix - 1 by omega)
-    (show m.val ≤ radix - 1 by omega)
-  unfold radix at *
-  omega
-
-/-- One atomic multiply-add splits the full product into low word and carry. -/
-def mac (x m c : Word) : Word × Word :=
-  let z := x.val * m.val + c.val
-  (⟨z % radix, Nat.mod_lt _ (by decide)⟩,
-   ⟨z / radix, (Nat.div_lt_iff_lt_mul (by decide)).mpr (wideFits x m c)⟩)
-
-theorem mac_exact (x m c : Word) :
-    (mac x m c).1.val + radix * (mac x m c).2.val = x.val * m.val + c.val :=
-  Nat.mod_add_div _ _
-
-end Word
-
-/-- Only the initialized prefix has values. The abstract allocator owns all
-    capacity slots, including the unreadable spare ones. -/
 structure Buffer where
-  data : Array Word
-  capacity : Nat
-  fits : data.size ≤ capacity
+  data : List (BitVec 32)
+  cap : Nat
+  fits : data.length ≤ cap
+  deriving Repr, DecidableEq
+
+structure Pending where
+  buf : Buffer
+  width : Nat
+  room : buf.data.length + width ≤ buf.cap
+  deriving Repr, DecidableEq
 
 namespace Buffer
 
-def empty : Buffer := ⟨#[], 0, Nat.le_refl _⟩
+def ofList (xs : List (BitVec 32)) : Buffer := ⟨xs, xs.length, Nat.le_refl _⟩
+def empty : Buffer := ofList []
+instance : Inhabited Buffer := ⟨empty⟩
 
-def write (b : Buffer) (i : Nat) (x : Word) (h : i < b.data.size) : Buffer :=
-  ⟨b.data.set i x h, b.capacity, by simpa using b.fits⟩
+def cells (b : Buffer) : Nat := 1 + b.cap
+def spare (b : Buffer) : Nat := b.cap - b.data.length
 
-def pop (b : Buffer) (_h : 0 < b.data.size) : Buffer :=
-  ⟨b.data.pop, b.capacity, by rw [Array.size_pop]; exact Nat.le_trans (Nat.sub_le _ _) b.fits⟩
+/-- A resize must fit the entire new block before releasing the old one. -/
+def required (b : Buffer) (width : Nat) : Nat :=
+  if b.data.length + width ≤ b.cap then 0 else max (b.data.length + width) (2 * b.cap)
 
-/-- Scratch is storage live *in addition to* the resulting allocation. -/
-structure Edit where
-  after : Buffer
-  work : Nat
-  scratch : Nat
-
-def push (b : Buffer) (x : Word) : Edit :=
-  if h : b.data.size = b.capacity then
-    let cap := max 1 (2 * b.capacity)
-    ⟨⟨b.data.push x, cap, by rw [Array.size_push]; unfold cap; omega⟩,
-      1 + b.data.size + 1, b.capacity⟩
+/-- Success returns one exclusive ticket. Refusal returns the original buffer. -/
+def reserve (b : Buffer) (width space : Nat) : Sum Pending Buffer :=
+  if fits : b.data.length + width ≤ b.cap then
+    .inl ⟨b, width, fits⟩
   else
-    ⟨⟨b.data.push x, b.capacity, by rw [Array.size_push]; have := b.fits; omega⟩, 1, 0⟩
+    let cap := max (b.data.length + width) (2 * b.cap)
+    if cap ≤ space then
+      .inl ⟨⟨b.data, cap, Nat.le_trans (Nat.le_add_right ..) (Nat.le_max_left ..)⟩,
+        width, Nat.le_max_left ..⟩
+    else .inr b
 
-@[simp] theorem push_data (b : Buffer) (x : Word) :
-    (b.push x).after.data = b.data.push x := by unfold push; split <;> rfl
+end Buffer
 
-theorem push_peak (b : Buffer) (x : Word) :
-    let e := b.push x
-    e.after.capacity + e.scratch =
-      if b.data.size = b.capacity then max 1 (2 * b.capacity) + b.capacity else b.capacity := by
-  simp only [push]
+namespace Pending
+
+/-- Each ticket holds the cost of the writes and one credit for closing. -/
+def held (p : Pending) : Nat := p.width + 1
+
+def finish (p : Pending) (x : BitVec 32) : Buffer :=
+  ⟨p.buf.data ++ List.replicate p.width x, p.buf.cap, by simpa using p.room⟩
+
+def cancel (p : Pending) : Buffer := p.buf
+
+theorem cancel_spare (p : Pending) : p.width ≤ p.cancel.spare := by
+  have := p.room
+  unfold cancel Buffer.spare
+  omega
+
+theorem finish_data (p : Pending) (x : BitVec 32) :
+    (p.finish x).data = p.buf.data ++ List.replicate p.width x := rfl
+
+end Pending
+
+namespace Buffer
+
+theorem ready_iff (b : Buffer) (w s : Nat) :
+    (∃ p, b.reserve w s = .inl p) ↔ b.required w ≤ s := by
+  unfold reserve required
   split <;> simp
+  split <;> simp_all
 
-/-- Mathematical interpretation for specifications only. Execution visits
-    the array one word at a time and never constructs this natural number. -/
-def value : List Word → Nat
-  | [] => 0
-  | w :: ws => w.val + radix * value ws
-
-def toNat (b : Buffer) := value b.data.toList
-
-private structure Pass where
-  data : Array Word
-  carry : Word
-  visits : Nat
-
-private def scan (m : Word) (xs : Array Word) (c : Word) (i : Nat) :
-    (n : Nat) → i + n = xs.size → Pass
-  | 0, _ => ⟨xs, c, i⟩
-  | n+1, h =>
-    have hi : i < xs.size := by omega
-    let digit := Word.mac xs[i] m c
-    scan m (xs.set i digit.1 hi) digit.2 (i+1) n (by rw [Array.size_set]; omega)
-
-private theorem scan_size (m : Word) (xs : Array Word) (c : Word) (i n : Nat)
-    (h : i + n = xs.size) : (scan m xs c i n h).data.size = xs.size := by
-  induction n generalizing xs c i with
-  | zero => rfl
-  | succ n ih => rw [scan, ih, Array.size_set]
-
-private def finish (b : Buffer) (c : Word) : Edit :=
-  if c.val = 0 then ⟨b, 0, 0⟩ else b.push c
-
--- Prefix words have already been overwritten. The next write must leave
--- the whole unread suffix intact. The prefix appears only in the proof.
-private theorem scan_exact (m : Word) (rest : List Word) (done : List Word)
-    (xs : Array Word) (c : Word) (hx : xs.toList = done ++ rest)
-    (h : done.length + rest.length = xs.size) :
-    let p := scan m xs c done.length rest.length h
-    p.visits = xs.size ∧ ∃ out, p.data.toList = done ++ out ∧
-      value out + radix ^ rest.length * p.carry.val = value rest * m.val + c.val := by
-  induction rest generalizing done xs c with
-  | nil =>
-    refine ⟨by simpa [scan] using h, [], hx, ?_⟩
-    simp [scan, value]
-  | cons x rest ih =>
-    have hi : done.length < xs.size := by simp at h; omega
-    have head : xs[done.length] = x := by
-      rw [← Array.getElem_toList (by simpa using hi)]
-      simp [hx, List.getElem_append_right]
-    let d := Word.mac x m c
-    let ys := xs.set done.length d.1 hi
-    have hy : ys.toList = (done ++ [d.1]) ++ rest := by
-      simp [ys, hx, List.set_append_right]
-    have size : (done ++ [d.1]).length + rest.length = ys.size := by
-      simp [ys] at *
-      omega
-    obtain ⟨steps, out, hdata, hv⟩ := ih _ ys d.2 hy size
-    simp only [List.length_append, List.length_singleton, ys, Array.size_set] at steps hdata hv
-    simp only [List.length_cons, scan, head]
-    refine ⟨steps, d.1 :: out, ?_, ?_⟩
-    · simpa [List.append_assoc] using hdata
-    · rw [value, value, Nat.pow_succ]
-      have digit : d.1.val + radix * d.2.val = x.val * m.val + c.val :=
-        Word.mac_exact x m c
-      change d.1.val + radix * value out + _ = _
-      grind
-
-private theorem value_push (xs : List Word) (w : Word) :
-    value (xs ++ [w]) = value xs + radix ^ xs.length * w.val := by
-  induction xs with
-  | nil => simp [value]
-  | cons x xs ih =>
-    rw [List.cons_append, value, ih, value, List.length_cons, Nat.pow_succ]
-    grind
-
-private theorem finish_value (b : Buffer) (c : Word) :
-    (finish b c).after.toNat = b.toNat + radix ^ b.data.size * c.val := by
-  unfold finish
+theorem refused_iff (b : Buffer) (w s : Nat) (out : Buffer) :
+    b.reserve w s = .inr out ↔ out = b ∧ s < b.required w := by
+  unfold reserve required
+  split <;> simp
   split
-  · rename_i h; simp [h]
-  · simp [toNat, value_push]
+  · simp_all [Nat.not_lt.mpr]
+  · rename_i small
+    simp [Nat.lt_of_not_ge small, eq_comm]
 
-/-- Little-endian scalar multiplication with an initial addend. The loop
-    overwrites each word once. Only a final carry can extend the buffer. -/
-def muladd (b : Buffer) (m a : Word) : Edit :=
-  let p := scan m b.data a 0 b.data.size (Nat.zero_add _)
-  let words : Buffer := ⟨p.data, b.capacity, by
-    unfold p
-    rw [scan_size]
-    exact b.fits⟩
-  let e := finish words p.carry
-  { e with work := 1 + p.visits + e.work }
+theorem ready_spec {b : Buffer} {w s : Nat} {p : Pending}
+    (ok : b.reserve w s = .inl p) :
+    p.buf.data = b.data ∧ p.width = w ∧
+      p.buf.cap = if b.data.length + w ≤ b.cap then b.cap else b.required w := by
+  simp only [reserve] at ok
+  split at ok
+  · cases ok
+    simp_all
+  · split at ok <;> cases ok
+    simp_all [required]; omega
 
-/-- This potential is for amortized analysis only. The allocator still
-    requires the full charge at the step that actually resizes the array. -/
-def potential (b : Buffer) : Nat := 2 * b.data.size - b.capacity
+theorem finish_spec {b : Buffer} {w s : Nat} {p : Pending}
+    (ok : b.reserve w s = .inl p) (x : BitVec 32) :
+    (p.finish x).data = b.data ++ List.replicate w x := by
+  rw [Pending.finish_data, (ready_spec ok).1, (ready_spec ok).2.1]
 
-theorem push_amortized (b : Buffer) (x : Word) :
-    let e := b.push x
-    e.work + e.after.potential ≤ 4 + b.potential := by
-  simp only [push, potential]
-  split <;> simp only [Array.size_push] <;> omega
+theorem cancel_spec {b : Buffer} {w s : Nat} {p : Pending}
+    (ok : b.reserve w s = .inl p) :
+    p.cancel.data = b.data ∧ w ≤ p.cancel.spare := by
+  obtain ⟨same, rfl, _⟩ := ready_spec ok
+  exact ⟨same, p.cancel_spare⟩
 
-private theorem finish_spec (b : Buffer) (c : Word) :
-    let e := finish b c
-    e.after.data.size = b.data.size + (if c.val = 0 then 0 else 1) ∧
-    e.work ≤ b.data.size + 2 ∧ e.work + e.after.potential ≤ 4 + b.potential ∧
-    e.after.capacity + e.scratch ≤ max 1 (3 * b.capacity) := by
-  simp only [finish]
-  split
-  · simp; omega
-  · have h := push_peak b c
-    have hw : (b.push c).work ≤ b.data.size + 2 := by
-      unfold push
-      split <;> dsimp only <;> omega
-    have hc : (b.push c).after.capacity + (b.push c).scratch ≤ max 1 (3 * b.capacity) := by
-      rw [h]
-      split <;> omega
-    simp [hw, hc, push_amortized]
+end Buffer
 
-/-- Multiply-add on the whole number follows from the word-level split and
-    the scan invariant. The same pass charges for exactly the initial length,
-    plus setup and at most one append (including any required reallocation). -/
-theorem muladd_spec (b : Buffer) (m a : Word) :
-    let e := b.muladd m a
-    e.after.toNat = b.toNat * m.val + a.val ∧
-    b.data.size ≤ e.after.data.size ∧ e.after.data.size ≤ b.data.size + 1 ∧
-    1 + b.data.size ≤ e.work ∧ e.work ≤ 3 + 2 * b.data.size ∧
-    e.work + e.after.potential ≤ 5 + b.data.size + b.potential ∧
-    e.after.capacity + e.scratch ≤ max 1 (3 * b.capacity) := by
-  let p := scan m b.data a 0 b.data.size (Nat.zero_add _)
-  let words : Buffer := ⟨p.data, b.capacity, by
-    unfold p
-    rw [scan_size]
-    exact b.fits⟩
-  have hsize : words.data.size = b.data.size := scan_size ..
-  have hexact := scan_exact m b.data.toList [] b.data a (by simp) (by simp)
-  simp only [List.length_nil, Array.length_toList, List.nil_append] at hexact
-  obtain ⟨hvisits, out, hdata, hv⟩ := hexact
-  have hv' : p.visits = b.data.size := hvisits
-  have hdata' : words.data.toList = out := hdata
-  let e := finish words p.carry
-  change e.after.toNat = _ ∧ _
-  refine ⟨?_, ?_⟩
-  · rw [show e.after.toNat = _ from finish_value words p.carry, toNat, hdata', hsize]
-    exact hv
-  · have hs := finish_spec words p.carry
-    have hp : words.potential = b.potential := by simp [potential, hsize, words]
-    have hc : words.capacity = b.capacity := rfl
-    change b.data.size ≤ e.after.data.size ∧ e.after.data.size ≤ b.data.size + 1 ∧
-      1 + b.data.size ≤ 1 + p.visits + e.work ∧
-      1 + p.visits + e.work ≤ 3 + 2 * b.data.size ∧
-      1 + p.visits + e.work + e.after.potential ≤ 5 + b.data.size + b.potential ∧
-      e.after.capacity + e.scratch ≤ max 1 (3 * b.capacity)
-    unfold e
-    dsimp only at hs
-    split at hs <;> omega
+namespace Pending
+
+/-- A ticket prepays the writes. Closing by cancellation refunds their cost. -/
+def finishUsage (_ : Pending) : Usage := .zero
+def cancelUsage (p : Pending) : Usage := ⟨.ofGate 0 p.width, .zero, .zero⟩
+
+theorem finish_balance (p : Pending) :
+    (p.held : Int) + p.finishUsage.steps.net = (p.width : Int) + 1 := by
+  simp [held, finishUsage, Usage.zero, Demand.zero]
+
+theorem cancel_balance (p : Pending) :
+    (p.held : Int) + p.cancelUsage.steps.net = 1 := by
+  simp only [held, cancelUsage, Demand.ofGate]
+  omega
+
+end Pending
+
+namespace Buffer
+
+/-- The caller must cover the copying gate before discovering a refusal.
+On successful resize the new block coexists briefly with the old one. -/
+def reserveUsage (b : Buffer) (width space : Nat) : Usage :=
+  if b.data.length + width ≤ b.cap then
+    .tick (2 + width)
+  else
+    let cap := max (b.data.length + width) (2 * b.cap)
+    let copyGate := 2 + width + b.data.length
+    if cap ≤ space then
+      ⟨.ofGate copyGate 0, .ofGate cap b.cap, .zero⟩
+    else
+      ⟨.ofGate copyGate (width + b.data.length), .zero, .zero⟩
+
+/-- Work performed inside the reservation, excluding credits held for closing. -/
+def reserveWork (b : Buffer) (width space : Nat) : Nat :=
+  if b.data.length + width ≤ b.cap then 1
+  else if b.required width ≤ space then 1 + b.data.length else 2
+
+theorem reserve_valid (b : Buffer) (w s : Nat) : (b.reserveUsage w s).Valid := by
+  simp only [reserveUsage]
+  split <;> (try split) <;> simp [Usage.Valid, Usage.tick]
+
+theorem reserve_balance (b : Buffer) (w s : Nat) :
+    let out := b.reserve w s
+    let u := b.reserveUsage w s
+    u.steps.net = (b.reserveWork w s : Int) + (out.elim Pending.held (fun _ => 0) : Nat) ∧
+    (b.cells : Int) + u.cells.net = (out.elim (fun p => p.buf.cells) Buffer.cells : Nat) ∧
+    u.cells.peak ≤ s := by
+  simp only [reserve, reserveUsage, reserveWork, required]
+  split <;> (try split) <;>
+    simp [Usage.tick, Demand.ofGate, Demand.zero, Pending.held, cells] <;> omega
 
 end Buffer
 end V

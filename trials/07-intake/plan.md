@@ -1,5 +1,0 @@
-# Trial 07 protocol
-
-Freeze V at 8ff675c, both providers, public terms and kit before task selection. The public space operation comes from examples/library/variable-retry.vlib or DIRECT in tests/variable_spare.py. Both are already in before.json. The kit uses the direct provider, suppresses its inferred receipt and omits the worked implementation from Ownership.md. The fresh task author receives just the public interface and a request for a practical owning client with constrained allocation, cleanup and observable subsequent use. The author seals task, independent oracle and cases before disclosure.
-
-A separate fresh implementer gets the task, public terms, kit documentation and wrapper, ten minutes, no provider source or evaluator hints. The evaluator scores the same submission with both providers, with no edits between them, before any development. Sessions share a filesystem under explicit access instructions. Score functionality, cleanup, caps, subsequent calls and implementation independence separately. Record diagnostic and evidence of any provider dependency. A partial attempt is not an impossibility claim.

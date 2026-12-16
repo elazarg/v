@@ -1,3 +1,0 @@
-fn read_head(mut array out, array src) steps infer {
-  emit out src[0];
-}

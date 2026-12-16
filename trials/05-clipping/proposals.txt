@@ -1,4 +1,0 @@
-Sensor cleanup: estimate lower and upper bounds from the two tails, clip samples in arrival order, and report the longest consecutive run of clipped samples.
-Quiet-window admission: derive a gap threshold from the smallest consecutive timestamp gaps, split the stream at larger gaps, and select the largest payload from each resulting window and then the top window peaks.
-Inventory consolidation: shortlist the cheapest occupied price tiers with multiplicities, build one subtotal count per shortlisted tier from unsorted inventory, and shortlist the largest such counts to report tier concentration.
-Rolling calibration: split a stream into fixed-width blocks including the final partial block, calculate a lower median per block with the selector, then shortlist the largest adjacent changes between medians and report their original positions.

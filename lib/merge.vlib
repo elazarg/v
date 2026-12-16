@@ -1,0 +1,8 @@
+export mergeSorted;
+
+// Prefer the left head on ties. Either reader can run out first.
+stream mergeSorted(mut array dst, array a, array b) steps infer {
+  for x in a, y in b prefer x <= y as item {
+    emit dst item;
+  }
+}

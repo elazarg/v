@@ -1,9 +1,0 @@
-use "optimized.vlib";
-export stamp;
-
-own fn stamp(array, word x) returns array
-prove { grant <= 13, extra_cells <= 0, frames <= 2; progress with 0 free_cells; } {
-  borrow offset(x) into y;
-  commit(y);
-  match { ok {} short {} }
-}

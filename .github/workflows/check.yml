@@ -11,6 +11,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Install the toolchain from lean-toolchain
         run: |
           # All build and replay dependencies come from Ubuntu. Ignore
@@ -27,62 +28,15 @@ jobs:
           lake build
           git rev-parse HEAD
           sha256sum .lake/build/bin/v
-      - name: Check proofs, examples, documentation and provider substitutions
+      - name: Check proofs, examples, libraries and provider substitutions
         run: lake test
       - name: Audit axioms in the library and CLI
         run: lake env lean tests/Audit.lean
-      - name: Check the greenfield language and compare both interpreters
-        working-directory: greenfield
-        timeout-minutes: 10
+      - name: Replay the frozen observatory client
+        working-directory: trials/01-observatory
         run: |
-          lake build
-          lake test
-          lake env lean tests/Audit.lean
-          sha256sum .lake/build/bin/v2
-          python3 -B tests/differential.py --cases 128 --seed 2026
-          python3 -B tests/arrays.py --cases 24 --seed 2026
-          python3 -B tests/loan_compat.py --strict
-          (cd trials/01-observatory && sha256sum -c design/TASK.sha256 && python3 -B score/replay.py ../../.lake/build/bin/v2)
-          .lake/build/bin/v2 trace ../examples/library/selection-sort.v
-          .lake/build/bin/v2 check ../examples/exact-words/compact.vlib --against ../examples/exact-words/reference.vlib
-      - name: Check standalone Lean studies
-        run: |
-          for study in experimental/{continuations,traversal,llvm,core-language}/*.lean; do
-            lake env lean "$study"
-          done
-      - name: Verify a frozen checker and reject a changed copy
-        run: |
-          baseline=$(mktemp -d)
-          python3 tests/freeze_trial.py record "$baseline/before.json"
-          cp .lake/build/bin/v "$baseline/v"
-          python3 tests/freeze_trial.py verify "$baseline/before.json"
-          python3 tests/freeze_trial.py verify-cli "$baseline/before.json" "$baseline/v"
-          echo "BASELINE=$baseline" >> "$GITHUB_ENV"
-          cp "$baseline/v" "$baseline/changed"
-          printf x >> "$baseline/changed"
-          if python3 tests/freeze_trial.py verify-cli "$baseline/before.json" "$baseline/changed"; then
-            echo "Changed checker passed verification" >&2
-            exit 1
-          fi
-      - name: Replay the archived library trials
-        run: bash tests/replay.sh --baseline "$BASELINE"
-      - name: Compare checked V, RV32 IR and guest execution
-        env:
-          LLVM_VERSION: "18"
-        run: |
-          emulator=qemu-system-misc
-          if apt-cache show qemu-system-riscv >/dev/null 2>&1; then
-            emulator=qemu-system-riscv
-          fi
-          sudo apt-get install -y clang-18 llvm-18 lld-18 "$emulator"
-          export PATH="/usr/lib/llvm-18/bin:$PATH"
-          qemu-system-riscv32 --version
-          clang-18 --version
-          ld.lld --version
-          python3 -B experimental/rv32/replay.py --measurements "$RUNNER_TEMP/rv32.json"
-      - name: Archive RV32 observations
-        uses: actions/upload-artifact@v4
-        with:
-          name: rv32-${{ github.sha }}
-          path: ${{ runner.temp }}/rv32.json
-          if-no-files-found: error
+          sha256sum -c design/TASK.sha256
+          python3 -B score/replay.py ../../.lake/build/bin/v
+      - name: Compare against the archived checker and Python models
+        timeout-minutes: 15
+        run: bash tests/compare_legacy.sh

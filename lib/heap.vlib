@@ -1,0 +1,123 @@
+export smallest, largest, leaf_path_sum;
+
+// Restore the max-heap at the root. Both subtrees must already be max-heaps.
+fn siftDown(mut array a) steps infer {
+  let root = 0;
+  let leftValue = 0;
+  let rightValue = 0;
+  descend i in a {
+    if index left = 2 * i + 1 {
+      load a[i] into root;
+      load a[left] into leftValue;
+      if index right = 2 * i + 2 {
+        load a[right] into rightValue;
+        if rightValue > leftValue {
+          if rightValue > root {
+            swap a[i] a[right];
+            next right;
+          } else { break; }
+        } else {
+          if leftValue > root {
+            swap a[i] a[left];
+            next left;
+          } else { break; }
+        }
+      } else {
+        if leftValue > root {
+          swap a[i] a[left];
+          next left;
+        } else { break; }
+      }
+    } else { break; }
+  }
+}
+
+// Restore the min-heap at the root. Both subtrees must already be min-heaps.
+fn sift_min_down(mut array a) steps infer {
+  let root = 0;
+  let left_value = 0;
+  let right_value = 0;
+  descend i in a {
+    if index left = 2 * i + 1 {
+      load a[i] into root;
+      load a[left] into left_value;
+      if index right = 2 * i + 2 {
+        load a[right] into right_value;
+        if right_value < left_value {
+          if right_value < root {
+            swap a[i] a[right];
+            next right;
+          } else { break; }
+        } else {
+          if left_value < root {
+            swap a[i] a[left];
+            next left;
+          } else { break; }
+        }
+      } else {
+        if left_value < root {
+          swap a[i] a[left];
+          next left;
+        } else { break; }
+      }
+    } else { break; }
+  }
+}
+
+fn replace_max(mut array a, word value) steps infer {
+  let root = 0;
+  descend i in a {
+    load a[i] into root;
+    store a[i] select(value < root, value, root);
+    break;
+  }
+  call siftDown(a);
+}
+
+fn replace_min(mut array a, word value) steps infer {
+  let root = 0;
+  descend i in a {
+    load a[i] into root;
+    store a[i] select(value > root, value, root);
+    break;
+  }
+  call sift_min_down(a);
+}
+
+fn sort_max_heap(mut array a) steps infer {
+  for end in reverse 1 .. len(a) {
+    swap a[0] a[end];
+    call siftDown(a[0 .. end]);
+  }
+}
+
+fn sort_min_heap(mut array a) steps infer {
+  for end in reverse 1 .. len(a) {
+    swap a[0] a[end];
+    call sift_min_down(a[0 .. end]);
+  }
+}
+
+// Sum the labels from the last leaf to the root of a complete binary tree.
+fn leaf_path_sum(mut array tree) returns word steps infer {
+  let total = 0;
+  let label = 0;
+  ascend i in tree {
+    load tree[i] into label;
+    set total = total + label;
+    if index parent = (i - 1) / 2 { next parent; } else { break; }
+  }
+  return total;
+}
+
+// The caller initializes a heap of k sentinel words. Each scan admits
+// one candidate at the root and restores the heap along a single path.
+fn smallest(mut array dst, array samples) steps infer {
+  for x in samples { call replace_max(dst, x); }
+  call sort_max_heap(dst);
+}
+
+fn largest(mut array dst, array samples) steps infer {
+  for x in samples { call replace_min(dst, x); }
+  call sort_min_heap(dst);
+}

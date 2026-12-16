@@ -1,5 +1,0 @@
-use "selection.vlib";
-fn merge_both(mut array dst, array left, array right) steps infer {
-  for x in left { emit dst x; }
-  for y in right { call keep_low(dst, 4294967295, y); }
-}

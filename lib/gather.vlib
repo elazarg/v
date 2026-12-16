@@ -1,0 +1,14 @@
+export gather;
+
+// Gather valid indexes in input order. Count misses without reading past the end.
+stream gather(mut array dst, array table, array indexes) returns word steps infer {
+  let misses = 0;
+  for i in indexes {
+    if index x = i in table {
+      emit dst x;
+    } else {
+      set misses = misses + 1;
+    }
+  }
+  return misses;
+}

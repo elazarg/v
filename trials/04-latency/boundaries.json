@@ -1,6 +1,0 @@
-{
-  "325554 steps, 231 cells, 3 frames": "trial.v: pool operation 72: need 2773 free steps, only 2772 guaranteed",
-  "325555 steps, 230 cells, 3 frames": "trial.v: pool operation 72: 'latency_report' could not reserve space, missing else block",
-  "325555 steps, 231 cells, 2 frames": "trial.v: pool operation 72: dispatch needs 3 frames, capacity 2",
-  "325555 steps, 231 cells, 3 frames": "pool work<=325444 host=0 free>=111 burned=0 peak cells=231 slots=0 frames=3"
-}

@@ -1,0 +1,102 @@
+export forest_init, forest_find, forest_union, forest_connected;
+
+// A fixed-size disjoint-set forest over positions 0 through len(forest)-1.
+// Initialize an array of up to 2^31 words, then keep its length and edit it
+// only through these operations. One word per vertex encodes either a parent
+// position or 2^31 + (component size - 1) at a root.
+fn forest_init(mut array forest) steps at_most 3*n + 1 {
+  for vertex in forest {
+    set vertex = 2147483648;
+  }
+}
+
+// Return the representative, or MAX for an invalid vertex.
+fn forest_find(mut array forest, word vertex) returns word steps at_most 28*bits(n) + 17 {
+  let position = vertex;
+  let link = 0;
+  let root = 4294967295;
+  if vertex >= 2147483648 { return root; }
+
+  // A merge deepens only the component attached to one at least as large.
+  // Each increase in depth at least doubles the vertex's component size.
+  // Compression can only shorten paths. At most bits(len(forest)) visits
+  // reach a root, including the visit to the root itself.
+  repeat bits(len(forest)) {
+    if index node = position in forest {
+      load forest[node] into link;
+      if link >= 2147483648 {
+        set root = position;
+        break;
+      }
+      set position = link;
+      next;
+    } else { break; }
+  }
+  if root == 4294967295 { return root; }
+
+  set position = vertex;
+  repeat bits(len(forest)) {
+    if position == root { break; }
+    if index node = position in forest {
+      load forest[node] into link;
+      if link == root { break; }
+      store forest[node] root;
+      set position = link;
+      next;
+    } else { break; }
+  }
+  return root;
+}
+
+fn forest_pair_valid(mut array forest, word first, word second) returns word steps infer {
+  let valid = 0;
+  if first >= 2147483648 { return 0; }
+  if second >= 2147483648 { return 0; }
+  if index a = first in forest {
+    if index b = second in forest { set valid = 1; }
+  }
+  return valid;
+}
+
+// Return 1 if two components merged, or 0 for an invalid or redundant pair.
+// An invalid pair leaves the forest intact. Valid lookups compress their paths.
+// When sizes match, the first vertex's representative remains the root.
+fn forest_union(mut array forest, word first, word second) returns word steps at_most 56*bits(n) + 96 {
+  let left = 0;
+  let right = 0;
+  let left_size = 0;
+  let right_size = 0;
+  let valid = 0;
+  call forest_pair_valid(forest, first, second) into valid;
+  if valid == 0 { return 0; }
+  call forest_find(forest, first) into left;
+  call forest_find(forest, second) into right;
+  if left == right { return 0; }
+
+  if index a = left in forest {
+    if index b = right in forest {
+      load forest[a] into left_size;
+      load forest[b] into right_size;
+      if left_size >= right_size {
+        store forest[a] left_size + (right_size - 2147483648) + 1;
+        store forest[b] left;
+      } else {
+        store forest[b] right_size + (left_size - 2147483648) + 1;
+        store forest[a] right;
+      }
+    }
+  }
+  return 1;
+}
+
+// Return 1 for two valid vertices in the same component. Both paths compress.
+fn forest_connected(mut array forest, word first, word second) returns word steps at_most 56*bits(n) + 70 {
+  let left = 0;
+  let right = 0;
+  let valid = 0;
+  call forest_pair_valid(forest, first, second) into valid;
+  if valid == 0 { return 0; }
+  call forest_find(forest, first) into left;
+  call forest_find(forest, second) into right;
+  return left == right;
+}

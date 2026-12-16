@@ -1,2 +1,0 @@
-// Each word serves as its own key and payload.
-fn hasPayload() returns word steps infer { return 0; }

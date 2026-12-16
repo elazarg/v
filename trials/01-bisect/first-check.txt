@@ -1,8 +1,0 @@
-bisect_left(mut array sorted_words, word key) returns word steps at_most 32*n + 7 frames 1 length n capacity unchanged
-bisect_right(mut array sorted_words, word key) returns word steps at_most 32*n + 7 frames 1 length n capacity unchanged
-insort_right(mut array sorted_words, word carry) steps at_most 44*n + 7 frames 1 length n..n+1 may reserve
-bisect_left(mut array sorted_words, word key) returns word steps at_most 32*n + 7 frames 1 length n capacity unchanged
-bisect_right(mut array sorted_words, word key) returns word steps at_most 32*n + 7 frames 1 length n capacity unchanged
-insort_right(mut array sorted_words, word carry) steps at_most 44*n + 7 frames 1 length n..n+1 may reserve
-closed_interval_count(mut array sorted_words, word lower, word upper) returns word steps at_most 64*n + 28 frames 2 length n capacity unchanged
-attempt/batch.vlib: in insert_batch: a read-only input loop accepts set and conditional or unconditional emit

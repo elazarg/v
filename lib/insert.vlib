@@ -1,0 +1,31 @@
+export insort_right;
+
+// Carry the incoming word past its equals, then shift larger words right.
+// The extra maximum word absorbs the final carry, even when it too is maximal.
+fn place(mut array xs, word carry) steps infer {
+  let displaced = 0;
+  for item in xs {
+    if item > carry {
+      set displaced = item;
+      set item = carry;
+      set carry = displaced;
+    }
+  }
+}
+
+// Input is sorted in ascending unsigned order. Left returns the extended
+// array. Right returns the original array without changing any elements.
+proc insort_right(array xs, word value) returns ((array | array) xs)
+    budget steps s + 11*n + 12 cells 2*s + 3 frames 2 growth 1
+    ensures xs.left when xs.spare >= 1
+    ensures xs.right.spare >= xs.spare {
+  issue xs 1;
+  match xs {
+    left {
+      fill xs 4294967295;
+      call place(xs, value);
+      left xs array;
+    }
+    right { right xs array; }
+  }
+}

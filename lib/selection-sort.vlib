@@ -1,0 +1,44 @@
+export selectionSort;
+
+// Sort the initialized, word-addressable prefix in ascending order.
+fn selectionSort(mut array values) steps infer {
+  let position = 0;
+  let probe = 0;
+  let minimumPosition = 0;
+  let minimum = 0;
+  let value = 0;
+
+  repeat len(values) {
+    if index target = position in values {
+      load values[target] into minimum;
+      set minimumPosition = position;
+      set probe = position;
+
+      // Select the smallest word at or after target.
+      repeat len(values) {
+        set probe = probe + 1;
+        // A wrap or an uninitialized position ends the suffix.
+        if probe != 0 {
+          if index candidate = probe in values {
+            load values[candidate] into value;
+            if value < minimum {
+              set minimum = value;
+              set minimumPosition = probe;
+            }
+            next;
+          }
+        }
+        if minimumPosition != position {
+          if index selected = minimumPosition in values {
+            swap values[target] values[selected];
+          }
+        }
+        break;
+      }
+
+      set position = position + 1;
+      if position == 0 { break; }
+      next;
+    } else { break; }
+  }
+}

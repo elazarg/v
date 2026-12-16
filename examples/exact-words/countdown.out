@@ -1,8 +1,0 @@
-draw 128 | work=0 host=0 free=128 held=0 cells=0 slots=0 burned=0
-array data length=0 capacity=0 words=[] | work=1 host=0 free=127 held=0 cells=1 slots=0 burned=0
-push data 0 length=1 capacity=1 words=[0] | work=2 host=0 free=125 held=0 cells=2 slots=0 burned=0
-push data 1 length=2 capacity=2 words=[0, 1] | work=3 host=0 free=122 held=0 cells=3 during=4 slots=0 burned=0
-push data 4294967295 length=3 capacity=4 words=[0, 1, 4294967295] | work=4 host=0 free=118 held=0 cells=5 during=7 slots=0 burned=0
-call transformAll(data, 0) -> ok reserved=39 spent=37 returned=2 length=3 capacity=4 words=[0, 0, 4294967294] | work=38 host=0 free=80 held=0 cells=5 slots=0 burned=0
-drop data length=3 capacity=4 words=[0, 0, 4294967294] | work=1 host=0 free=79 held=0 cells=0 slots=0 burned=0
-total host=0 free=79 work=49 burned=0

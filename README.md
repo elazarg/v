@@ -1,123 +1,328 @@
 # V
 
-V is an experimental programming language where a function can fail to compile for being too expensive. You can give it a budget or ask V to infer one.
+[Libraries](lib/README.md) · [Research goal](docs/Goal.md) · [What each command proves](docs/Verification.md) · [First author pilot](trials/01-observatory/REPORT.md)
 
-```v
-fn encode(mut array buf, word previous) steps infer {
-  for sample in buf {
-    set sample = sample - previous;
-    set previous = previous + sample;
-  }
-}
-```
+V checks how much a program needs and what it delivers. A request for
+storage can return a charged refusal. The caller keeps the original
+array and can release other storage, retry, or return the unfinished
+work. A pool can require an exact result across **every larger storage
+allowance**, even when the path changes.
 
-This [encoder](examples/library/codec.vlib) replaces each sample with the change since the last one. Starting from 8, it turns `[11, 15]` into `[3, 4]` in place.
-
-V infers **at most `9*n + 1` steps**, one stack frame and no change in capacity for an array of length `n`. Change `steps infer` to `steps at_most 9*n` and the checker finds a counterexample. Even an empty array costs one step.
-
-```text
-in encode: cannot prove 9*n + 1 ≤ 9*n by coefficient comparison (at n=0, estimate 1 exceeds limit 0)
-```
-
-V checks **resource admission**. Steps are abstract charges. Pure word helpers can also [publish a bound or an exact formula for the result](docs/Language.md#bounded-word-loops-and-result-promises). An exact formula guarantees that a replacement returns the same word for every input. Resource checks alone can still admit a provider that returns the wrong data or takes a different exit. The [verification guide](docs/Verification.md) distinguishes independent execution models, internal accounting proofs and executable tests.
-
-**New language work targets [V2](greenfield/README.md)** in `greenfield/`. See the [research goal](greenfield/Goal.md) and [guide to the proofs](greenfield/Verification.md). It can [find the least storage that guarantees delivery](greenfield/Pool.md) and [recheck the same client after a provider change](greenfield/Log.md). Build it with `cd greenfield && lake build`.
-
-The root build still runs the original V checker for compatibility and differential testing. The `pre-greenfield` tag preserves the starting point. V2 now checks [procedure exit promises and public owner measures](greenfield/Postconditions.md). It proves [portable admission](greenfield/Modules.md#portable-admission) for a fixed client across conforming procedure changes. Exact array delivery is checked with the linked providers.
-
-## Try it
-
-With [Lean 4.37.0](lean-toolchain) and Lake installed, run these from the repository root.
+Build from the repository root with Lean 4.37. No other Lean packages
+are needed. The [price table and expression grammar](docs/Prices.md)
+cover helpers, kernels, streams and pools.
 
 ```sh
 lake build
-lake exe v explore examples/library/ingest.v --cells 8,9,11
-lake exe v check examples/library/codec.vlib
+v=.lake/build/bin/v
+"$v" explore examples/ingest.v 7
+"$v" require examples/ingest.v 56 2 --drops 99 - 11,23,31
 ```
 
-[Follow one request from refusal to retry](examples/README.md). With eight cells and eleven cells the program spends exactly 46 steps. Only the larger pool delivers the sample. With nine cells, retrying works and costs nine extra steps.
+```text
+minimum for cells>=7 draw=56 frames=2
+cells=7..8 draw=49 work=49 peak=7 frames=2 drops=[[99],[42],[11,23]]
+cells=9..10 draw=56 work=56 peak=9 frames=2 drops=[[99],[],[11,23,31]]
+cells=11..inf draw=46 work=46 peak=11 frames=2 drops=[[99],[],[11,23,31]]
+```
 
-## Audit the research
+Seven cells suffice to return safely. Nine are needed to guarantee
+delivery of sample 31 and retirement of packet 42. At eleven cells the
+first attempt succeeds and saves ten steps. With a 50-step draw a larger
+pool can turn an admitted call into a rejected one.
 
-The project studies what AI authors can implement and predict from public contracts. The examples are small enough for a human reviewer to check the arithmetic and challenge the conclusions. Try these after `lake build`.
+## Use a library
 
-1. [Count calls to a timer helper](docs/Language.md#count-the-evaluations). Predict which copies will fit and why an unsuccessful stream still does work.
-2. [Replace a library](examples/sample-log/README.md). Budget for retry and cleanup, then try a provider that passes the resource check but writes the wrong data.
-3. [Extract a writing helper](docs/Interactions.md#can-a-helper-perform-the-store). Check which positions survive a call and how much it adds to the cost. Then [collect meter counts twice](docs/Interactions.md#extract-a-helper-from-an-amortized-loop) to expose an incorrect store.
-4. [Follow two sink keys](docs/Verification.md#follow-two-sink-keys). See how a body can satisfy its budget while returning the same handle twice.
-5. [Relink the helpers in two array scans](docs/Verification.md#relink-a-sequence-of-scans). Check that the new helpers preserve every output word and the final cursor while lowering the ceiling from `51*n + 10` to `34*n + 10`.
-6. [Compare two closed pools](docs/Modularity.md#compare-two-closed-executions) with `v compare LEFT.v RIGHT.v`. See the first changed word or owner exit, even if both programs later discard the data.
-7. [Inspect the Lean claims](docs/Verification.md). Check which inputs each theorem covers and which assumptions it uses.
+The [library catalogue](lib/README.md) lists the public contracts and
+input assumptions. Import a file by its path relative to the caller.
+For instance, [the codec client](examples/codec.v) starts with
+`use "../lib/codec.vlib";`. Its in-place encoder costs at most
+`9*n + 1` steps for `n` samples. Inspect the bound and run the client
+with the built checker.
 
 ```sh
-.lake/build/bin/v explore examples/library/guarded-work.v --cells 5,6,7
-python3 -B tests/guarded_work.py
-python3 -B tests/sample_log_demo.py
-.lake/build/bin/v check examples/exact-words/compact.vlib --against examples/exact-words/scan.vlib --scan accumulate
-.lake/build/bin/v trace-index examples/library/shipping.v
-python3 -B tests/sample_extract.py
-python3 -B tests/stride_edit.py
-python3 -B tests/redirect.py
+"$v" check lib/codec.vlib
+"$v" price lib/codec.vlib encode 8
+"$v" trace examples/codec.v 1000 64 2
+```
+
+[Sorted insertion](examples/insert.v) shows an owning procedure that
+can refuse growth. When the input has spare capacity its contract
+guarantees the success exit.
+
+## Write and replace a library
+
+[Telemetry](examples/telemetry.v) imports a procedure that records
+nonzero samples. Its header requires all three arrays at drop, including
+a report of the first logged sample and the count of missed writes.
+
+```v
+pool steps 71 cells 13 frames 2 delivers ([4,0,8,15], [4,8,15], [4,0]) {
+```
+
+```sh
+"$v" check examples/telemetry.v
+"$v" trace examples/telemetry.v
+"$v" relink examples/telemetry.v examples/lib/record.vlib examples/lib/record-compact.vlib
+```
+
+The alternative provider saves one frame and preserves delivery. The
+[sample-log experiment](docs/Log.md) also includes a provider that always
+refuses and one that writes the wrong word. Both meet the published
+resource limits. Relinking rejects both on the client's data promise.
+
+The [batch library](examples/batch/README.md) demonstrates how to
+promise progress. Two implementations book records and offsets in
+opposite orders. A caller sees only the amounts on the sealed batch.
+
+```v
+proc reopen(Batch job) returns (array records, (pending | array) index)
+    ensures index.left when job.offsets >= 2
+    ensures index.left.width >= 2 {
+  call abandon(job) as (records, index);
+  issue index 2;
+}
+```
+
+The first clause rules out refusal when the batch owns enough offset
+slots. The second bounds the reservation on every success. Both hold
+for every input and every free-cell allowance. A caller can use these
+facts without opening the batch.
+
+```sh
+"$v" check examples/batch/recover.vlib
+"$v" portable examples/batch/recover.v
+"$v" require examples/batch/recover.v 26 4 --drops - 42,42
+```
+
+The portable budget covers calls to any conforming procedure provider.
+The last command checks delivery using the actual implementation.
+
+| Guide | Examples |
+|---|---|
+| [Named pools, linear types and procedures](docs/Pool.md) | [Preparing storage](examples/prepare.v), [transferring a ticket](examples/ticket.v), [resumable delta encoding](examples/segmented-delta.v) |
+| [Resuming and cancelling suspended work](docs/Resumption.md) | [A yield that changes the next price](examples/drain.v) |
+| [Procedure postconditions](docs/Postconditions.md) | [Opaque batches and guarded retries](examples/batch/recover.vlib) |
+| [Portable admission](docs/Modules.md#portable-admission) | [Replacing a dependency inside a wrapper](tests/Imports.lean) |
+| [Word helpers and exact result promises](docs/Scalar.md) | [Digit scores](examples/words.v) |
+| [Array loans and checked positions](docs/Loan.md) | [Codec](examples/codec.v), [selection sort](examples/selection-sort.v), [edit distance](examples/distance.v) |
+| [Streams, cursors and atomic writes](docs/Stream.md) | [Frame escaping](examples/framing.v), [two-reader merge](examples/merge.v), [gather](examples/gather.v) |
+| [Modules and provider replacement](docs/Modules.md) | [Sample log](examples/log/client.v), [compact archive](examples/log/compact.v) |
+| [Larger compositions](examples/graph/README.md) | [Kruskal](examples/graph/kruskal.v), [online median](examples/median.v), [priority queue](examples/queue.v), [journal](examples/journal.v) |
+| [Structural notation for the core](docs/Source.md) | [Saved words](examples/saved.v), [booking](examples/booking.v), [repeated growth](examples/grow.v) |
+
+## Inspect a reservation
+
+The structural frontend makes each move explicit. It shares the typed
+storage interpreter and admission rules with named pools.
+
+```sh
+log=examples/sample-log-buffered.v
+"$v" trace "$log" 33 9 2
+"$v" verify "$log" 33 7 2 41,52
+"$v" verify "$log" 30 10 2 41,52,52,52,52
+```
+
+The trace shows the first request missing one cell. Retrying with a
+smaller request appends a single 52. The last two lines of data show
+the buffers as they are dropped. Both drops count toward the receipt.
+
+```text
+reserve 4 -> refused (short by 1)
+reserve 1 -> ready
+drop length=2 capacity=2 words=[41,52]
+drop length=1 capacity=1 words=[9]
+grant=33 work=33 cells=7 frames=2
+```
+
+The first verification covers **every pool with at least seven cells**.
+It guarantees that the first buffer dropped starts with 41 and 52 and
+that the entire program finishes within 33 steps and two frames. The
+second guarantees four copies of 52 with a larger pool and a smaller draw.
+
+Try lowering the draw or changing the saved word in a copy of the source.
+These commands demonstrate two different failures.
+
+```sh
+"$v" verify "$log" 31 5 2
+"$v" verify "$log" 33 7 2 41,53
+```
+
+The first finds insufficient credit at seven cells, although both five and
+ten cells work. The second finds a data mismatch at seven cells. The
+[language guide](docs/Source.md) describes how to write a program and how
+`check`, `verify`, `run` and `trace` differ.
+
+## A guarantee over every conforming provider
+
+[Direct](examples/sample-log-direct.v) and
+[buffered](examples/sample-log-buffered.v) have identical clients. The
+buffered provider holds one private cell across a reservation. At nine
+cells the direct version delivers four words and the buffered version
+delivers one. The client can depend on the following common guarantee.
+
+| Total cells | Sufficient steps | Frames | Possible counts of appended 52s |
+|---|---|---|---|
+| 5–6 | 33 | 2 | 0, 1, 4 |
+| 7–9 | 33 | 2 | 1, 4 |
+| 10 or more | 30 | 2 | 4 |
+
+```sh
+"$v" demo guarantee log 9
+"$v" demo log direct 9 33
+"$v" demo log buffered 9 33
+```
+
+This table comes from a proof about **any** implementation of the Lean
+[append contract](V/SampleLog.lean). It takes a buffer of length `n`, a
+width `k` and a word `x`. It requires at least one free cell, caps the
+opening draw at `n + k + 9` including dispatch and allows one frame.
+A refusal must leave the whole buffer unchanged, debit at most nine steps
+and occur below the public success threshold. That threshold is one cell
+plus the space for a replacement block under the doubling policy, or
+just one cell if the buffer already has room. Success appends exactly
+`k` copies of `x`. Providers may succeed earlier.
+
+[SampleLog.submit_verified](V/Retry.lean) checks the retry against
+every result the import allows. [Prog.link_sound](V/Contract.lean) then
+connects this proof to linked programs. `SampleLog.guarantee` includes
+setup, every admission gate and both drops. The always-refusing and
+wrong-word implementations both have Lean proofs of nonconformance.
+The universal proof concerns the Lean contract and client. The
+[`guarantee` command](V/Examples.lean) also elaborates both bundled
+source programs and checks their actual draw and exact pair of drops at
+the requested size. It reads the sources embedded at build time. Use
+`verify FILE` or `trace FILE` to check an edited copy.
+
+## Reference experiments
+
+These Lean models isolate particular contracts and prices. The named
+programs above also charge their expressions, saved words and helper
+calls. For example, the ingest table below applies to the reference
+[structural source](examples/ingest-structural.v). The named ingest
+program has its own table above. `demo guarantee ingest` computes the minimum
+draw and checks the three dropped arrays in the structural program.
+
+| Program | Result |
+|---|---|
+| [Codec](V/Codec.lean) | Encoding costs `9*n + 1`, decoding costs `7*n + 1`. Both preserve capacity and undo each other for all 32-bit inputs. |
+| [Booking](V/Booking.lean) | Returning a ticket preserves the original words and leaves the promised spare capacity. The four-cell client costs 34 steps and three frames. |
+| [Ingest](V/Ingest.lean) | The exact minimum draw at 8, 9, 10 and 11 cells is 48, 55, 55 and 46. A draw of 55 covers all pools of at least seven cells. |
+| [Repeated growth](examples/grow.v) | A thousand pushes cost at most 4,002 steps and 3,001 cells. Concrete execution needs 2,036 steps and 1,537 cells. |
+
+```sh
+"$v" demo codec encode 8 11,15
+"$v" demo booking
+"$v" demo guarantee ingest 9
+"$v" demo ingest 9 55
+"$v" demo ingest-early 9 46
+"$v" check examples/grow.v
+```
+
+Early release changes which allocation succeeds. The two ingest programs
+are separate experiments. The checker makes no automatic lifetime changes.
+
+## What Lean checks
+
+- [Demand](V/Resource.lean) pairs a peak with a signed net debit. For
+  successive demands the peak is `max(p₁, n₁ + p₂)` and the net is
+  `n₁ + n₂`. Steps, live cells and frames use this same composition.
+  A refund can exceed its gate.
+- [Prog](V/Core.lean) is a typed command language with products, sums,
+  counted loops, calls and a parameter for primitive operations. Its
+  reference interpreter computes the selected path and exact charges.
+  [Prog.admit_iff](V/Admission.lean) proves that paying each gate agrees
+  with the aggregate demand.
+- [Static admission](V/Check.lean) [combines two bounds](V/LocalPrice.lean)
+  at each sequence and loop. One propagates logical sizes. The other
+  [composes potential](V/AmortizedCheck.lean) across owners, calls and
+  loops. Each edit uses the size bound at its entry. Releasing the final
+  owner resets that bound to zero. Simultaneously live buffers still
+  share one size bound. A buffer's potential is `max(0, 2*len - cap)`. Pending slots
+  contribute to logical length. Prepaid credits held by a ticket are
+  accounted for separately in the [conservation proof](V/Conservation.lean).
+- [Verify.sweep_correct](V/Verify.lean) covers every larger pool on
+  success. On a definite failure it identifies the smallest violating
+  size in the requested range. The [interval proof](V/Stable.lean)
+  shows why the checker can advance to the next possible reservation
+  change and stop once all reservations succeed.
+- [Profile](V/Profile.lean) checks exact uniform funding and compares
+  entire drop histories across all larger pools. [Require](V/Require.lean)
+  computes the least sufficient storage for a draw, depth and observation.
+- [Procedure ceilings](V/Provider.lean) cover all well-typed inputs
+  within the declared size. [Stream delivery](V/Delivery.lean) proves
+  when the payload must be appended and what survives a refusal. An
+  [accepted header](V/Claims.lean) includes the final resource balance.
+
+## Scope
+
+[Named command theorems](V/SourceClaims.lean) connect a successful
+parse of a loaded project to the selected header, body and typed program.
+[Structural checking](V/Source.lean) starts at the input string.
+[Execution receipts](V/Evaluate.lean) identify the exact reference result
+and event log. [Certified sweeps](V/Scan.lean) reuse refusal-free prefixes
+that stay unchanged at every larger size. The proofs assume the loaded
+files, and give the meaning of source by elaboration. There is no separate
+source semantics, proof of the filesystem loader or machine cost model.
+
+A [work allowance](docs/Prices.md#checker-limits) limits evaluation and
+symbolic comparison. Exhaustion can leave a valid program unproved.
+These limits give no wall-clock or host memory guarantee. Use trusted
+source trees.
+
+The named language supports exact word formulas, procedure ceilings,
+public owner measures and required exits, including progress conditional
+on an input owner's capacity or reservation width. [Portable admission](V/Portable.lean)
+uses the procedure contracts at every call in the compiled client.
+[Import.substitute](V/Imports.lean) also supports hand-written Lean
+proofs against abstract imports. General predicates on arbitrary data
+still require Lean. Use `relink` to check a named pool's delivery
+and concrete budget after changing a provider file. An unannotated pool makes no delivery
+promise. `compare` observes array drops, which can miss differences in
+intermediate states. Hardware backends, device I/O and task slots stay
+in the original project.
+
+## Earlier programs
+
+The root checker, Lean package and executable are **V**. The former
+`greenfield/` examples now live in `examples/` with the `.v` extension.
+The [first pilot](trials/01-observatory/REPORT.md) keeps its original
+filenames and hashes.
+
+The Git tag `pre-greenfield` (revision `704ef7f`) preserves the original
+language, documentation, experiments and fifteen trials. Of its 75
+`examples/library/*.vlib` files, 17 check unchanged. The
+[compatibility probe](tests/loan_compat.py) examines the 44 that define
+a mutable array function. All 75 **isolated fixed-length functions**
+check with their original annotations. The other 31 functions resize,
+stream or commit. Port these with [owning procedures](docs/Pool.md)
+and [streams](docs/Stream.md). This measures source compatibility.
+For data comparisons see the tests below.
+
+## Reproduce the checks
+
+```sh
+lake build
+lake test
 lake env lean tests/Audit.lean
 ```
 
-For a first attempt on an unfamiliar task, try [two rounds of queue service](trials/15-queue-service/REPORT.md). The AI author predicted exactly 144 steps. A one-word change to the program keeps that budget and serves the wrong queues. An [exhaustive development check](docs/Evaluation.md#small-queue-controls) tests six resource-compatible faults on the same task. The [evaluation archive](docs/Evaluation.md) separates these controls from the first submissions.
+These commands are self-contained. The axiom audit includes private
+declarations and the CLI and allows only `propext`, `Classical.choice`
+and `Quot.sound`. The suite runs all example programs and independent
+Python oracles for heap operations, median maintenance, spanning forests,
+thresholds and provider changes. [The law suite](tests/laws.py)
+checks relationships between answers from the CLI. Run
+`python3 -B tests/laws.py --list` for the catalogue.
 
-## Reuse an array library
+Replay the frozen author trial with the current checker.
 
-Save this as `demo.v` in the repository root and run `lake exe v trace demo.v`.
-
-```v
-pool steps 27 cells 4 slots 0 frames 1 {
-  use "examples/library/codec.vlib";
-  draw 27;
-  array samples;
-  push samples 11;
-  push samples 15;
-  call encode(samples, 8);
-  drop samples;
-}
+```sh
+(cd trials/01-observatory && python3 -B score/replay.py ../../.lake/build/bin/v)
 ```
 
-`use` resolves paths relative to the file containing it. Put array functions in a `.vlib` file or inside a pool. Here `drop` releases the array and the trace shows its final contents.
-
-The trace accounts for all 27 steps. The encoder spends 19, dispatch costs one, and the array operations cost seven. The two samples and the array header occupy three cells. Resizing briefly needs a fourth.
-
-## What can a library promise?
-
-A function can take ownership of an array and make a different promise on each exit. This [library](examples/library/prepare.vlib) reserves space through a private ticket, then cancels the reservation. Its [client](examples/library/booking.v) only sees the two exported names.
-
-```v
-use "booking.vlib";
-export Room, prepare;
-
-exits Room { Reserved(array); Full(array); }
-
-own fn prepare(array, word width) returns Room
-prove {
-  progress with 0 free_cells;
-  grant <= capacity + width + 11, extra_cells <= 2*capacity + width, frames <= 2;
-  on Reserved spare >= width;
-} {
-  call contract order(width);
-  match {
-    Ready { call contract releaseTicket(); wrap Room.Reserved; }
-    Refused { wrap Room.Full; }
-  }
-}
-```
-
-Why cancel? The array keeps the extra capacity. On `Reserved`, the caller can append `width` more words even if the pool has no free cells left. V proves this from the [ticket library's public contracts](examples/library/booking.vlib). A refused request still costs steps.
-
-## Explore
-
-Lean proofs connect the checker to V's abstract machine. Steps measure work on that machine. Bounds can be conservative, and resource proofs alone don't establish that an algorithm computes the right answer.
-
-- [Language reference](docs/Language.md) · [Programming guide](docs/Guide.md) · [Resource accounting](docs/Resources.md) · [Ownership](docs/Ownership.md)
-- [How V checks a library](docs/Design.md) · [Core language study and implementation record](docs/CoreLanguage.md)
-- [Stream binary input](docs/Pipes.md) · [Run an indicator controller](docs/Indicator.md) · [Compile for RV32](experimental/rv32/README.md) · [Algorithms under a budget](examples/Algorithms.md) · [Online median](examples/library/median.vlib) · [Streaming Kruskal](examples/library/kruskal.vlib)
-- [Gather through two readers](examples/library/gather.vlib) · [Partition two arrays in place](examples/library/split-runs.vlib)
-- [Resume an encoder in a full pool](examples/library/delta-block.v) · [Search a sorted array](examples/library/search.vlib) · [Play a terminal game](docs/Guide.md#play-a-game-or-try-an-algorithm)
-- [How contracts compose](docs/Modularity.md) · [Independent library trials](docs/Evaluation.md) · [Roadmap](docs/Roadmap.md)
-
-Run `lake test` for the test suite and `bash tests/replay.sh` to reproduce the library trials. To replay the randomized word, array and [owner and pool](docs/Verification.md#meter-owner-and-pool-operations-independently) tests, use `V_TEST_SEED=123 lake test` with the seed printed by that run.
+For an optional historical comparison, run `bash tests/compare_legacy.sh`
+after building V. It uses the pinned revision in local Git history,
+builds a temporary copy and compares codec, booking, log, ingest and
+array programs against the old interpreter and Python models. Pass
+`--legacy DIR` to reuse a built copy of that revision.

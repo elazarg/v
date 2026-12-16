@@ -1,2 +1,3 @@
 /.lake/
 /.trial-cache/
+__pycache__/

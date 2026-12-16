@@ -1,7 +1,0 @@
-# Trial 09 protocol
-
-Freeze V at 5b73e4adf60284a6ba72ea950b8dd704f3cdde84, its executable and its public documentation before selecting the task. Evaluate a new reusable library with its own representation, operations and resource guarantees. The independent task author selects a practical problem outside the development corpus, fixes behavior and a public interface, and seals the specification, independent reference, hidden cases and scoring criteria before disclosure.
-
-Two fresh Sol sessions get the same task, documentation and frozen CLI. Each has 12 minutes to develop one V library, test it on public or self-authored cases and record any limitations. Both submissions count. Sessions share a machine under explicit access instructions. No repository, other submission, oracle or hidden test access is permitted. Use public language primitives and declarations in the submitted library only. No changes to V or host implementation of library operations.
-
-The main session evaluates each unchanged submission before development. Run at least two independently constructed client uses of each library. Check behavior, interface and resource claims, refusals, cleanup and any reliance on private information separately. Record the first diagnostics and any partial progress. Use generous funding except where the task fixes ceilings. Report published bounds separately from observed charges. Do not tune requirements or replace an unsuccessful task or submission after observing results.

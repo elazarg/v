@@ -1,773 +1,616 @@
-import V.Transfer
-import V.Funding
+import V.Bill
+import V.Visit
+import V.Pop
+import V.Borrow
+import V.Modules
+import V.Variant
+import V.Request
+import V.Post
+import V.NextTest
 
-namespace V.Pool
+/-!
+# Named programs
 
-/-- Conservative accounting after a prefix. The work column includes the
-    advertised costs of jobs and contracted calls, so free is a guaranteed minimum. -/
-structure State (p : Pool) where
-  store : Store
-  host : Nat
-  free : Nat
-  work : Nat
-  burned : Nat
-  peakCells : Nat
-  peakSlots : Nat
-  peakFrames : Nat
-  funding : Funding
-  funded : funding.Valid p.steps host free
-  conserved : host + free + store.held + work + burned = p.steps
-  cellCapacity : store.cells ≤ peakCells ∧ peakCells ≤ p.cells
-  slotCapacity : store.slots ≤ peakSlots ∧ peakSlots ≤ p.slots
-  frameCapacity : peakFrames ≤ p.frames
+Elaboration consumes names even in untaken branches. Every result is a
+typed block in the same executable language as the structural frontend.
+-/
+namespace V.Named
+open Static Store
+open Scalar.Parse (Parser accept expect pop name)
 
-def initial (p : Pool) : State p where
-  store := .empty
-  host := p.steps
-  free := 0
-  work := 0
-  burned := 0
-  peakCells := 0
-  peakSlots := 0
-  peakFrames := 0
-  funding := {}
-  funded := Funding.valid_empty p.steps
-  conserved := rfl
-  cellCapacity := ⟨Nat.le_refl 0, Nat.zero_le _⟩
-  slotCapacity := ⟨Nat.le_refl 0, Nat.zero_le _⟩
-  frameCapacity := Nat.zero_le _
+open Modules (Library)
 
-variable {p : Pool}
+structure Chunk (xs : Fields) where
+  ys : Fields
+  code : Code (layout xs) (layout ys)
+  ops : Nat := 1
+  growth : Nat := 0
 
-private def requireLimit (needed available : Nat) (failure : Unit → String) :
-    Except String (PLift (needed ≤ available)) :=
-  if h : needed ≤ available then .ok ⟨h⟩ else .error (failure ())
+def Chunk.to (p : Chunk xs) (ys : Fields) : Except String (Code (layout xs) (layout ys)) :=
+  if h : p.ys = ys then .ok (h ▸ p.code)
+  else do return .seq p.code (← permute p.ys ys)
 
-private def State.requireSteps (s : State p) (need : Nat) :=
-  requireLimit need s.free fun _ => s!"need {need} free steps, only {s.free} guaranteed"
+def Chunk.compose (p : Chunk xs) (q : Chunk p.ys) : Chunk xs :=
+  ⟨q.ys, .seq p.code q.code, p.ops + q.ops, p.growth + q.growth⟩
 
-private def State.requireFrames (_s : State p) (frames : Nat) :=
-  requireLimit frames p.frames fun _ => s!"dispatch needs {frames} frames, capacity {p.frames}"
+abbrev Tokens := List String
+structure Body where
+  tokens : Tokens
+  following : Nat
 
-def State.preflightCall (s : State p) (need frames : Nat) : Except String Unit := do
-  let _ ← s.requireSteps need
-  let _ ← s.requireFrames frames
+abbrev Build := (xs : Fields) → Body → Except String (Chunk xs)
 
-theorem State.preflight_ok (s : State p) {need frames : Nat}
-    (ok : s.preflightCall need frames = .ok ()) : need ≤ s.free ∧ frames ≤ p.frames := by
-  unfold preflightCall requireSteps requireFrames requireLimit at ok
-  split at ok <;> try contradiction
-  split at ok <;> try contradiction
-  exact ⟨by assumption, by assumption⟩
+private def up {α : Type} (r : Except String α) : Except String (ULift.{1} α) :=
+  match r with
+  | .ok x => .ok ⟨x⟩
+  | .error e => .error e
 
-theorem State.preflight_funded (s : State p) {reads grant depth : Nat}
-    (steps : reads + grant ≤ s.free) (frames : depth ≤ p.frames) :
-    ∀ n, n ≤ grant → s.preflightCall (reads + n) depth = .ok () := by
-  intro n le
-  have enough := Nat.le_trans (Nat.add_le_add_left le reads) steps
-  simp only [preflightCall, requireSteps, requireFrames, requireLimit, enough, frames, ↓reduceDIte]
-  rfl
+def expr (lib : Library) (xs : Fields) : Parser Scalar.Expr := do
+  let (e, rest) ← liftM (Scalar.parseExpr lib.words (names xs) (← get))
+  set rest
+  return e
 
-/-- Admission at a compiled function's sufficient storage allowance,
-    with argument reads and the dispatch frame included. -/
-theorem State.funded_call (s : State p) (f : Linear.Function)
-    {pat : Linear.Pattern f.input} (taken : Linear.Pattern.Taken s.store pat)
-    (xs : Vector Word f.decl.params.length) (reads : Nat)
-    (space : f.requiredSpace.eval (Owned.cells taken.value - 1) xs ≤ p.cells - s.store.cells)
-    (steps : reads + ((f.body.charge 1).estimate xs taken.value).grant.eval
-      (Owned.cells taken.value - 1) xs ≤ s.free)
-    (frames : ((f.body.charge 1).estimate xs taken.value).depth ≤ p.frames) :
-    ∃ r, (f.body.charge 1).runChecked xs taken.value (p.cells - s.store.cells)
-      (fun need depth => s.preflightCall (reads + need) depth) = .ok r :=
-  f.fundedWithSpace xs taken.value _ space _ (s.preflight_funded steps frames)
+def number (maxValue : Nat) : Parser Nat := do
+  let text ← pop
+  let some n := Scalar.word? text | throw s!"expected an unsigned 32-bit literal, found '{text}'"
+  if n.toNat > maxValue then throw s!"limit exceeds {maxValue}"
+  return n.toNat
 
-/-- One shared entry allowance suffices for the original and
-    replacement implementations, including nested contract calls. -/
-theorem State.portable_callWithSpace {k : Nat} {a b : Linear.Port} (s : State p)
-    {pat : Linear.Pattern a} (taken : Linear.Pattern.Taken s.store pat)
-    {f g : Linear.Body k a b} {req : Linear.Form k} (h : Linear.Code.PortableAt f g req)
-    (xs : Vector Word k) (reads : Nat)
-    (space : req.eval (Owned.cells taken.value - 1) xs ≤ p.cells - s.store.cells)
-    (steps : reads + (f.estimate xs taken.value).grant.eval (Owned.cells taken.value - 1) xs ≤ s.free)
-    (frames : (f.estimate xs taken.value).depth ≤ p.frames) :
-    let space := p.cells - s.store.cells
-    let check := fun need depth => s.preflightCall (reads + need) depth
-    ∃ u v, f.runChecked xs taken.value space check = .ok u ∧
-      g.runChecked xs taken.value space check = .ok v ∧
-      f.flow.Covers xs v.val ∧ (f.estimate xs taken.value).Covers xs v.val := by
-  exact h.funded xs taken.value _ space _ (s.preflight_funded steps frames)
+/-- When the last owner leaves, expose the unit result of the release.
+The next allocation then starts with a known logical size of zero. -/
+private def removePicked {xs : Fields} {k : Kind} (p : Pick xs k) (close : Code k .unit) :
+    Chunk xs :=
+  match p with
+  | ⟨[], take, _⟩ => ⟨[], .seq take (.seq .ununit close), 1, 0⟩
+  | ⟨rest, take, _⟩ => ⟨rest, .seq take (.seq (.first close) (.seq .swap .ununit)), 1, 0⟩
 
-/-- Once input ownership and arguments have been resolved, the same pool
-    resources suffice for either body. Word reads are charged outside
-    the dispatch. Refusal is a normal receipt, even at zero free cells. -/
-theorem State.portable_call {k : Nat} {a b : Linear.Port} (s : State p)
-    {pat : Linear.Pattern a} (taken : Linear.Pattern.Taken s.store pat)
-    {f g : Linear.Body k a b} (h : Linear.Code.Portable f g)
-    (xs : Vector Word k) (reads : Nat)
-    (steps : reads + (f.estimate xs taken.value).grant.eval (Owned.cells taken.value - 1) xs ≤ s.free)
-    (frames : (f.estimate xs taken.value).depth ≤ p.frames) :
-    let space := p.cells - s.store.cells
-    let check := fun need depth => s.preflightCall (reads + need) depth
-    ∃ u v, f.runChecked xs taken.value space check = .ok u ∧
-      g.runChecked xs taken.value space check = .ok v ∧
-      f.flow.Covers xs v.val ∧ (f.estimate xs taken.value).Covers xs v.val := by
-  exact s.portable_callWithSpace taken h.atZero xs reads (by simp) steps frames
+def remove (xs : Fields) (key : String) : Except String (Chunk xs) := do
+  if xs.lookup key == some Kind.saved then
+    return removePicked (← pick key .saved xs) (.prim .release)
+  return removePicked (← pick key .buffer xs) (.prim .drop)
 
-/-- A conservative admission check occurs before any dispatched code runs.
-    A release from this transaction cannot pay its own up-front charge.
-    The successor owns the new allocation. Scratch also counts any old
-    allocation that must survive until the operation completes. -/
-def State.admit (s : State p) (t : Transfer s.store) :
-    Except String {next : State p // next.work = s.work + t.work ∧
-      next.peakCells = max s.peakCells (t.after.cells + t.scratch) ∧
-      t.need ≤ s.free ∧ next.free + t.need = s.free + t.give ∧
-      next.funding = s.funding.push t.credit t.draw t.release} := do
-  let ⟨hd⟩ ← requireLimit t.draw s.host fun _ =>
-    s!"cannot draw {t.draw} steps from host balance {s.host}"
-  let ⟨hn⟩ ← s.requireSteps t.credit.need
-  have refund : t.credit.remaining s.free + t.need = s.free + t.give :=
-    t.credit.remaining_balance hn
-  let during := t.after.cells + t.scratch
-  let ⟨hc⟩ ← requireLimit during p.cells fun _ =>
-    let detail := if t.scratch == 0 then "" else s!" ({t.after.cells} after + {t.scratch} temporary)"
-    s!"need {during} cells, capacity {p.cells}{detail}"
-  let ⟨hj⟩ ← requireLimit t.after.slots p.slots fun _ =>
-    s!"need {t.after.slots} task slots, capacity {p.slots}"
-  let ⟨hf⟩ ← s.requireFrames t.frames
-  return ⟨{
-    store := t.after
-    host := s.host - t.draw + t.release
-    free := t.credit.remaining s.free
-    work := s.work + t.work
-    burned := s.burned + t.burn
-    peakCells := max s.peakCells during
-    peakSlots := max s.peakSlots t.after.slots
-    peakFrames := max s.peakFrames t.frames
-    funding := s.funding.push t.credit t.draw t.release
-    funded := s.funded.push t.credit t.draw t.release hd hn
-    conserved := by
-      have := s.conserved
-      have balance := t.balance
-      omega
-    cellCapacity := ⟨Nat.le_trans (Nat.le_add_right _ _) (Nat.le_max_right _ _),
-      Nat.max_le.mpr ⟨s.cellCapacity.2, hc⟩⟩
-    slotCapacity := ⟨Nat.le_max_right _ _, Nat.max_le.mpr ⟨s.slotCapacity.2, hj⟩⟩
-    frameCapacity := Nat.max_le.mpr ⟨s.frameCapacity, hf⟩
-  }, rfl, rfl, hn, refund, rfl⟩
+def pushExpr (xs : Fields) (key : String) (e : Scalar.Expr) :
+    Except String (Code (layout xs) (layout xs)) := do
+  let p ← pick key .buffer xs
+  return .seq (word xs e) (.seq (.second p.take) (.seq (group (layout p.rest) .buffer)
+    (.seq (.first (.prim .pushWord)) p.put)))
 
-/-- Test a transfer against absolute usage, without consulting the
-    current free balance. Billed work includes savings unavailable until
-    settlement. A release cannot pay for its own admission. -/
-theorem State.admit_iff (s : State p) (t : Transfer s.store) :
-    (∃ next, s.admit t = .ok next) ↔
-      t.draw ≤ s.host ∧ s.host + s.burned + s.work + s.store.held + t.need ≤ p.steps ∧
-      t.after.cells + t.scratch ≤ p.cells ∧ t.after.slots ≤ p.slots ∧ t.frames ≤ p.frames := by
-  have enough : t.credit.need ≤ s.free ↔
-      s.host + s.burned + s.work + s.store.held + t.need ≤ p.steps := by
-    have := s.conserved
-    change t.need ≤ s.free ↔ _
-    omega
-  rw [← enough]
-  unfold State.admit State.requireSteps State.requireFrames requireLimit
-  clear enough
-  by_cases draw : t.draw ≤ s.host <;> simp [draw, Bind.bind, Except.bind]
-  by_cases step : t.credit.need ≤ s.free <;> simp [step]
-  by_cases cell : t.after.cells + t.scratch ≤ p.cells <;> simp [cell]
-  by_cases slot : t.after.slots ≤ p.slots <;> simp [slot]
-  by_cases frame : t.frames ≤ p.frames <;> simp [frame, Pure.pure, Except.pure]
-  exact ⟨step, t.credit.remaining_balance step⟩
+def closeTicket (key : String) (xs : Fields) (value : Option Scalar.Expr) :
+    Except String (Chunk xs) := do
+  let p ← pick key .pending xs
+  let out := (key,Kind.buffer)::p.rest
+  match value with
+  | none => return ⟨out, .seq p.take (.first (.prim .cancel)), 1, 0⟩
+  | some e =>
+    let copies := pureEdit (a := .word) (b := .writer) (fun x _ => x) (fun _ => rfl)
+    return ⟨out, .seq (word xs e) (.seq (.second p.take) (.seq
+      (group (layout p.rest) .pending) (.first (.seq (.second copies) (.prim .write))))), 1, 0⟩
 
-/-- Admission checks the complete reservation against the caller's liquid
-    balance. The continuation sees unused loan credits immediately.
-    Argument savings arrive only in the audit. -/
-theorem State.invoke_balance (s : State p) {env : List Entry} {fn name : String}
-    {args : List Expr} {fallback : Option (List Op)} {delivery : Delivery} {success : List Op} {table : Borrow.Table}
-    {t : Transfer s.store}
-    {preflight : Nat → Nat → Except String Unit}
-    (q : quote env s.store (.apply fn name [] args delivery success fallback) table (p.cells - s.store.cells) preflight = .ok t)
-    {next} (_admitted : s.admit t = .ok next) :
-    t.need ≤ s.free ∧ next.val.free + t.work = s.free ∧
-    next.val.free + (t.settle ()).extra + (t.settle ()).spent = s.free := by
-  obtain ⟨values, loan, _, call, rfl⟩ := apply_resources q
-  simp only [List.isEmpty_nil, ite_true] at call
-  obtain ⟨_, cost, paid, _⟩ := invoke_resources call
-  obtain ⟨_, _, funded, returned, _⟩ := next.property
-  have settled := (loan.withReads values).settle () |>.accounted
-  refine ⟨funded, ?_, ?_⟩ <;> simp only [Transfer.withReads] at returned settled ⊢ <;> omega
+def deliver (xs : Fields) (dest : Option String) : Except String
+    (Code (.pair .word (layout xs)) (layout xs)) := do
+  match dest with
+  | none => return eraseWord (layout xs)
+  | some key => return .seq (.tick 1) (← updateWord xs key)
 
-/-- Keep the operation and its ledger separate so a comparison can
-    display selected observations without parsing a rendered trace. -/
-structure AuditEvent where
-  message : String
-  ledger : String
-  /-- A separate result delivery has no source operation of its own. -/
-  op : Option Op
-  need : Nat
-  spent : Nat
-  returned : Nat
-  refusal : Option Refusal
-  allowance : Option CallAllowance
-  held : Nat
-  /-- Retain structured observations only on the audit path. A later
-      overwrite or drop must not erase a difference in an earlier step. -/
-  after : Store
-  result : Option Word
-  scalar : Option Nat
+private def block : Parser Body := do
+  expect "{"
+  let mut depth := 0
+  let mut rev := []
+  for _ in [:65536] do
+    let tok ← pop
+    if tok == "}" then
+      if depth == 0 then return ⟨rev.reverse,(← get).length+1⟩
+      depth := depth - 1
+    if tok == "{" then depth := depth + 1
+    rev := tok :: rev
+  throw "unclosed block"
 
-/-- The only difference between an admitted balance and an execution is a
-    transfer from the work bound back to liquid credits. -/
-structure Audit (s : State p) where
-  spent : Nat
-  extra : Nat
-  events : List AuditEvent
-  exactSum : spent + extra = s.work
+private def otherwise : Parser Body := do
+  if ← accept "else" then block else return ⟨[],0⟩
 
-theorem Audit.conservation {s : State p} (a : Audit s) :
-    s.host + (s.free + a.extra) + s.store.held + a.spent + s.burned = p.steps := by
-  have := a.exactSum
-  have h := s.conserved
-  omega
+structure Procedure where
+  key : String
+  params : Fields
+  results : Fields
+  body : Chunk params
+  checked : body.ys = results
+  bill : Bill
+  paid : (Bill.cached body.code).covers bill = true
+  clauses : List Fact.Clause
+  certified : Fact.check (layout params) body.code.flow clauses = true
 
-structure Plan (p : Pool) where
-  state : State p
-  execute : Unit → Audit state
-  functions : Borrow.Table
+/-- Every accepted postcondition holds for the original arguments and
+every free-cell allowance, including executions that refuse a request. -/
+def Procedure.obeys (p : Procedure) (cs : List Fact.Clause) : Prop :=
+  ∀ (x : Value p.params) s, Fact.Satisfies cs ((layout p.params).measure.view x)
+    ((layout p.body.ys).measure.view ((Prog.call p.body.code.code).run sem x s).1)
 
-def start (p : Pool) (functions : Borrow.Table := {}) : Plan p :=
-  ⟨initial p, fun _ => ⟨0, 0, [], rfl⟩, functions⟩
+theorem Procedure.obeys_declared (p : Procedure) : p.obeys p.clauses :=
+  fun x s => Fact.check_sound p.certified x _ (p.body.code.describes x s)
 
-@[inline] private def noTrace {s : State p} (work : Nat) (h : work = s.work) : Unit → Audit s :=
-  fun _ => ⟨work, 0, [], h⟩
+def Procedure.signature (p : Procedure) : Signature :=
+  ⟨p.key, p.params, p.body.ys, p.bill, p.clauses⟩
 
-private def Plan.withoutTrace (plan : Plan p) : Plan p :=
-  ⟨plan.state, noTrace plan.state.work rfl, plan.functions⟩
+theorem Procedure.link_obeys (p : Procedure) (env : Providers) (x : Value p.params) (s : Nat) :
+    Fact.Satisfies p.clauses ((layout p.params).measure.view x)
+      ((layout p.body.ys).measure.view ((p.body.code.link env).run sem x s).1) :=
+  Fact.check_sound p.certified x _ (p.body.code.linked_describes env x s)
 
-private def Plan.commit (record : Bool) (plan : Plan p) (t : Transfer plan.state.store)
-    (op : Option Op := none) :
-    Except String (Plan p) := do
-  let next ← plan.state.admit t
-  if record then
-    return ⟨next.val, fun _ =>
-      let prior := plan.execute ()
-      let event := t.settle ()
-      let s := next.val
-      let extra := prior.extra + event.extra
-      let overlap := if t.scratch == 0 then "" else s!" during={t.after.cells + t.scratch}"
-      let ledger := s!"work={event.spent} host={s.host} free={s.free + extra} held={s.store.held} cells={s.store.cells}{overlap} slots={s.store.slots} burned={s.burned}"
-      let row : AuditEvent := ⟨event.message, ledger, op, t.need, event.spent, t.give + event.extra,
-        (if t.full then some t.refusal else none), t.allowance, s.store.held, t.after, t.result, event.scalar⟩
-      ⟨prior.spent + event.spent, extra, row :: prior.events, by
-        have h := next.property.1
-        have ha := prior.exactSum
-        have hb := event.accounted
-        unfold extra
-        omega⟩, plan.functions⟩
-  else
-    return ⟨next.val, noTrace next.val.work rfl, plan.functions⟩
+def Procedure.implementation (p : Procedure) (env : Providers) : p.signature.Implementation where
+  code := .call (p.body.code.link env)
+  shaped := .call (p.body.code.shaped env)
+  priced := Bill.dispatch _ env p.paid
+  facts := p.link_obeys env
 
-/-- Resolve the exit separately from executing either continuation. The
-    transfer for a delivered word starts after settling the entire loan. -/
-private def route (env : List Entry) (op : Op) (s : Store) (full : Bool) (reason : Refusal)
-    (result : Option Word) : Except String (Bool × Option (Transfer s)) := do
-  if full then
-    match op with
-    | .apply _ _ _ _ _ _ (some _) =>
-      return (true, none)
-    | .apply fn _ _ _ _ _ none =>
-      if reason = .short then throw s!"'{fn}' destination too short for commit, missing else block"
-      throw s!"'{fn}' could not reserve space, missing else block"
-    | _ => throw "unhandled allocation failure"
+/-- The body selected at a direct call, including the original fallback. -/
+def Procedure.binding (p : Procedure) (env : Providers) : p.signature.Implementation :=
+  match env.lookup p.signature with
+  | some impl => impl
+  | none => p.implementation env
+
+/-- Only declared facts and the public price cross a procedure boundary.
+A concrete quote may additionally use the selected code. A portable quote
+covers every implementation at this call site. -/
+def Procedure.invoke (p : Procedure) : Code (layout p.params) (layout p.body.ys) :=
+  let call := Block.call p.body.code
+  let choose := p.binding
+  { call with
+    flowWeight := 1
+    summarize := Fact.Analysis.single (Fact.publish (layout p.body.ys) p.clauses)
+    link := fun env => (choose env).code
+    calls := .single ⟨p.signature, fun env => (choose env).code, by
+      intro env f yes
+      simp [choose, binding, yes]⟩
+    original := by
+      change Prog.call (p.body.code.link .original) = Prog.call p.body.code.code
+      rw [p.body.code.original]
+    portable := p.bill.allowance
+    shaped := fun env => (choose env).shaped
+    priced := fun env => (choose env).priced
+    covers := fun env n x s => Fact.Describes.single
+      (Fact.publish_sound _ _ ((choose env).facts x s)) n }
+
+inductive Method where
+  | resume | cancel
+  deriving DecidableEq
+
+def Procedure.next (p : Procedure) {owner : Kind} (ok : p.signature.takes owner = true) :
+    Next owner := ⟨p.signature, ok⟩
+
+/-- Resolve only the published method and its proof of the input shape.
+Both source dispatch and the size test use this same signature. -/
+def nextContract (ts : Types) (ps : List Procedure) (owner : Kind) (method : Method) :
+    Except String (Next owner) := do
+  let .sealed tag _ := owner | throw s!"expected a resumable owner, found {typeName owner}"
+  let some methods := ts.resumption tag | throw s!"'{tag}' has no resumption contract"
+  let key := match method with
+    | .resume => methods.resume
+    | .cancel => methods.cancel
+  let some f := ps.find? (·.key == key) | throw s!"procedure '{key}' is unavailable here"
+  if h : f.signature.takes owner then return f.next h
+  throw s!"procedure '{key}' cannot consume this handle"
+
+private structure Actual where
+  key : String
+  args : Fields
+  values : List (String × Scalar.Expr)
+  out : Fields
+
+private def adapt (a b : Kind) : Except String (Code a b) :=
+  if h : a = b then .ok (by subst b; exact .skip)
+  else .error "argument and parameter types differ"
+
+private def applyProc (xs : Fields) (f : Procedure) (a : Actual) : Except String (Chunk xs) := do
+  let mut staged : Chunk xs := ⟨xs, .skip, 0, 0⟩
+  for (key,e) in a.values do
+    let old := staged
+    staged := ⟨(key,.word)::old.ys, .seq old.code (word old.ys e), old.ops+1, 0⟩
+  let p ← separate staged.ys a.args
+  let before ← adapt (layout a.args) (layout f.params)
+  let after ← adapt (layout f.body.ys) (layout a.out)
+  let ys := a.out ++ p.rest
+  if (ys.map Prod.fst).eraseDups.length != ys.length then throw s!"'{a.key}' results overlap live owners"
+  return ⟨ys, .seq staged.code (.seq p.separate (.seq
+    (.first (.seq before (.seq f.invoke after))) (joinFields a.out p.rest))),
+    1+staged.ops, 0⟩
+
+private def parseActual (lib : Library) (xs : Fields) (f : Signature) : Parser Actual := do
+  expect "("
+  let mut args := []
+  let mut values := []
+  let mut rename : List (String × String) := []
+  for (param,k) in f.params do
+    if !args.isEmpty then expect ","
+    if k == .word then
+      let tmp := "$" ++ param
+      args := (tmp,k) :: args
+      values := (tmp, ← expr lib xs) :: values
+    else
+      let arg ← name
+      args := (arg,k) :: args
+      rename := (param,arg) :: rename
+  expect ")"
+  let explicit ← accept "as"
+  if explicit then expect "("
+  let mut outs := []
+  for (result,k) in f.results do
+    if explicit && !outs.isEmpty then expect ","
+    let key ← if explicit then name else pure ((rename.lookup result).getD result)
+    outs := (key,k) :: outs
+  if explicit then expect ")"
+  expect ";"
+  return ⟨f.key, args.reverse, values.reverse, outs.reverse⟩
+
+private inductive Cmd where
+  | each (item reader : String) (n : Nat) (body : Body)
+  | read (item reader : String) (atIndex : Option Scalar.Expr) (l r : Body)
+  | invoke (a : Actual)
+  | fits (method : Method) (key : String) (limits : Budget) (yes no : Body)
+  | pack (a b dest : String)
+  | unpack (src a b : String)
+  | rewrap (key : String) (target : Option String)
+  | inject (key : String) (other : Kind) (left : Bool)
+  | issue (key : String) (width : Scalar.Expr) (limit : Nat)
+  | cases (key : String) (l r : Body)
+  | array (key : String)
+  | word (key : String) (e : Scalar.Expr)
+  | set (key : String) (e : Scalar.Expr)
+  | drop (key : String)
+  | trim (key : String)
+  | push (key : String) (e : Scalar.Expr)
+  | close (key : String) (value : Option Scalar.Expr)
+  | cond (test : Scalar.Expr) (yes no : Body)
+  | loop (n : Nat) (body : Body)
+  | reserve (key : String) (e : Scalar.Expr) (limit : Nat) (yes no : Body)
+  | loan (f : Loan.Func) (key : String) (rs : List String) (args : Scalar.Args) (dest : Option String)
+  | stream (f : Stream.Func) (key : String) (rs : List String) (args : Scalar.Args)
+      (dest : Option String) (limit : Nat) (yes no : Body)
+
+private def call (ps : List Procedure) (lib : Library) (xs : Fields) : Parser Cmd := do
+  let fn ← name
+  if let some f := ps.find? (·.key == fn) then return .invoke (← parseActual lib xs f.signature)
+  let loanFn := lib.loans.find? (·.name == fn)
+  let streamFn := lib.streams.find? (·.name == fn)
+  let (arity,count,returnsWord) ← match loanFn, streamFn with
+    | some f, _ => pure (f.readers.length, f.params.length, f.returnsWord)
+    | _, some f => pure (f.readers.length, f.params.length, f.returnsWord)
+    | _, _ => throw s!"unknown array function '{fn}'"
+  expect "("
+  let key ← name
+  let mut readers := []
+  for _ in [:arity] do
+    expect ","
+    let arg ← name
+    if arg == key then throw s!"reader '{arg}' aliases the mutable target of '{fn}'"
+    readers := arg :: readers
+  let mut args := []
+  for _ in [:count] do
+    expect ","
+    let _ ← accept "word"
+    args := (← expr lib xs) :: args
+  expect ")"
+  let dest ← if ← accept "into" then pure (some (← name)) else pure none
+  if !returnsWord && dest.isSome then throw s!"'{fn}' has no word result"
+  let operands := Scalar.Args.ofList args.reverse
+  if let some f := loanFn then
+    expect ";"
+    return .loan f key readers.reverse operands dest
+  let some f := streamFn | throw "missing stream"
+  expect "upto"
+  let limit ← number 4096
+  return .stream f key readers.reverse operands dest limit (← block) (← otherwise)
+
+private def width (lib : Library) (xs : Fields) : Parser (Scalar.Expr × Nat) := do
+  let e ← expr lib xs
+  if ← accept "upto" then return (e, ← number 4096)
+  let .lit n := e | throw "computed reservations need an 'upto' bound"
+  if n.toNat > 4096 then throw "reservation exceeds 4096"
+  return (e,n.toNat)
+
+private def dispatch (ts : Types) (ps : List Procedure) (lib : Library) (xs : Fields)
+    (method : Method) : Parser Cmd := do
+  let "(" :: key :: _ ← get | throw "expected a handle in parentheses"
+  let some k := xs.lookup key | throw s!"unknown or consumed owner '{key}'"
+  let c ← liftM (nextContract ts ps k method)
+  return .invoke (← parseActual lib xs c.signature)
+
+private def fitTest (method : Method) : Parser Cmd := do
+  let key ← name
+  expect "steps"
+  let steps ← Scalar.Parse.amount
+  expect "cells"
+  let cells ← Scalar.Parse.amount
+  expect "frames"
+  let frames ← Scalar.Parse.amount
+  return .fits method key ⟨steps,cells,frames⟩ (← block) (← otherwise)
+
+private def command (ts : Types) (ps : List Procedure) (lib : Library) (xs : Fields) : Parser Cmd := do
+  let op ← pop
   match op with
-  | .branch .. => return (result.map Fin.val != some 1, none)
-  | .apply fn _ _ _ (.push dest) _ _ =>
-    let some word := result | throw s!"'{fn}' did not return a word"
-    return (false, some (← quote env s (.push dest (.lit word.val))))
-  | .apply fn _ _ _ (.bind dest) _ _ =>
-    let some word := result | throw s!"'{fn}' did not return a word"
-    return (false, some (← bindWord s dest word))
-  | _ => return (false, none)
+  | "resume" => dispatch ts ps lib xs .resume
+  | "cancel" =>
+    if (← get).head? == some "(" then return ← dispatch ts ps lib xs .cancel
+    let key ← name
+    expect ";"
+    return .close key none
+  | "if" =>
+    if let "fits" :: action :: rest ← get then
+      if action == "resume" || action == "cancel" then
+        set rest
+        return ← fitTest (if action == "resume" then .resume else .cancel)
+    if ← accept "pop" then
+      let item ← name
+      liftM (fresh xs item)
+      expect "="
+      let key ← name
+      return .read item key none (← block) (← otherwise)
+    if ← accept "read" then
+      let item ← name
+      liftM (fresh xs item)
+      expect "="
+      let key ← name
+      expect "["
+      let offset ← expr lib xs
+      expect "]"
+      return .read item key (some offset) (← block) (← otherwise)
+    return .cond (← expr lib xs) (← block) (← otherwise)
+  | "for" =>
+    let item ← name
+    liftM (fresh xs item)
+    expect "in"
+    let key ← name
+    expect "upto"
+    return .each item key (← number 4096) (← block)
+  | "repeat" => return .loop (← number 4096) (← block)
+  | "call" => call ps lib xs
+  | "match" =>
+    let key ← name
+    expect "{"
+    expect "left"
+    let l ← block
+    expect "right"
+    let r ← block
+    expect "}"
+    return .cases key l r
+  | "reserve" =>
+    let key ← name
+    let (e,limit) ← width lib xs
+    let yes ← block
+    expect "else"
+    return .reserve key e limit yes (← block)
+  | _ =>
+    let key ← name
+    let cmd ← match op with
+      | "pack" => do
+        let second ← name
+        expect "as"
+        pure (Cmd.pack key second (← name))
+      | "unpack" => do
+        expect "as"
+        pure (.unpack key (← name) (← name))
+      | "seal" => do expect "as"; pure (.rewrap key (some (← name)))
+      | "open" => pure (.rewrap key none)
+      | "left" | "right" => pure (.inject key (← kind ts) (op == "left"))
+      | "issue" => do
+        let (e,n) ← width lib xs
+        pure (.issue key e n)
+      | "array" => do liftM (fresh xs key); pure (Cmd.array key)
+      | "word" => do
+        liftM (fresh xs key)
+        expect "="
+        pure (.word key (← expr lib xs))
+      | "set" => do expect "="; pure (.set key (← expr lib xs))
+      | "push" => pure (.push key (← expr lib xs))
+      | "trim" => pure (.trim key)
+      | "drop" => pure (.drop key)
+      | "fill" => pure (.close key (some (← expr lib xs)))
+      | _ => throw s!"unknown pool command '{op}'"
+    expect ";"
+    return cmd
 
-private def Plan.continueWith (record : Bool) (env : List Entry) (op : Op)
-    (next : Plan p) (full : Bool) (reason : Refusal) (result : Option Word) :
-    Except String (Plan p × Bool) := do
-  let (alternate, delivery) ← route env op next.state.store full reason result
-  match delivery with
-  | none => return (next, alternate)
-  | some t => return (← next.commit record t, alternate)
+private def branches (build : Build) (xs : Fields) (yes no : Body)
+    (test : Code (layout xs) (.sum (layout xs) (layout xs))) (growth : Nat := 0) :
+    Except String (Chunk xs) := do
+  let l ← build xs yes
+  let r ← build xs no
+  let other ← r.to l.ys
+  return ⟨l.ys, .seq test (.branch l.code other),
+    l.ops + r.ops + 1, growth + max l.growth r.growth⟩
 
-private theorem foldlM_map {α β γ ε : Type} (f : β → α → Except ε β)
-    (g : γ → α → Except ε γ) (project : β → γ) (xs : List α)
-    (h : ∀ x ∈ xs, ∀ a, g (project a) x = (f a x).map project) (a : β) :
-    xs.foldlM g (project a) = (xs.foldlM f a).map project := by
-  induction xs generalizing a with
-  | nil => rfl
-  | cons x xs ih =>
-    simp only [List.foldlM_cons, h x (by simp) a]
-    cases f a x with
-    | error => rfl
-    | ok b => exact ih (fun y hy => h y (by simp [hy])) b
+private def shifted (p : Shift xs) (n := 0) : Chunk xs := ⟨p.ys, p.code, 1, n⟩
 
-private def Plan.advance (record : Bool) (plan : Plan p) (env : List Entry) (op : Op) :
-    Except String (Plan p × Bool) := do
-  let space := p.cells - plan.state.store.cells
-  let t ← quote env plan.state.store op plan.functions space plan.state.preflightCall
-  let next ← plan.commit record t (some op)
-  next.continueWith record env op t.full t.refusal t.result
+private def step (ts : Types) (ps : List Procedure) (build : Build) (xs : Fields) (cmd : Cmd) : Except String (Chunk xs) := do
+  match cmd with
+  | .each item key n body =>
+    let p ← pick key .buffer xs
+    let locals := (item,Kind.word) :: p.rest
+    let op ← build locals body
+    let action ← op.to locals
+    return ⟨xs, .seq p.take (.seq (visit (layout p.rest) n action) p.put),
+      1 + max 1 n * (1 + op.ops), n * op.growth⟩
+  | .read item key offset l r =>
+    let probe : Code (layout xs) (.sum (.pair .word (layout xs)) (layout xs)) ←
+      match offset with
+      | some e => do
+        let ⟨view⟩ ← up (reader key xs)
+        pure (.seq (word xs e) (fetch xs view))
+      | none => popFrom xs key
+    let left ← build ((item,.word)::xs) l
+    let ⟨ys,erase⟩ ← discard left.ys item
+    let right ← build xs r
+    let other ← right.to ys
+    return ⟨ys, .seq probe (.branch (.seq left.code erase) other),
+      left.ops+right.ops+1, max left.growth right.growth⟩
+  | .invoke a =>
+    let some f := ps.find? (·.key == a.key) | throw "unknown procedure"
+    applyProc xs f a
+  | .pack a b dest => return shifted (← pack xs a b dest)
+  | .unpack src a b => return shifted (← unpack xs src a b)
+  | .rewrap key target => return shifted (← rewrap ts xs key target)
+  | .inject key other l => return shifted (← inject xs key other l)
+  | .issue key e n =>
+    if let .lit x := e then
+      if x.toNat ≤ n then return shifted (← issue xs key x.toNat) x.toNat
+    let p ← pick key .buffer xs
+    let out := (key,Kind.sum .pending .buffer) :: p.rest
+    return ⟨out, .seq (word xs e) (.seq (.second p.take) (.seq (request (layout p.rest) n)
+      (.branch (.first .inl) (.first .inr)))), 1, n⟩
+  | .cases key l r =>
+    let p ← casesOf xs key
+    let left ← build p.left l
+    let right ← build p.right r
+    let other ← right.to left.ys
+    return ⟨left.ys, .seq p.split (.branch left.code other), left.ops+right.ops+1,
+      max left.growth right.growth⟩
+  | .array key =>
+    return ⟨(key,.buffer)::xs, .seq .unit (.seq .swap (.first (.prim .newBuffer))), 1, 0⟩
+  | .word key e =>
+    let ys := (key,Kind.saved)::xs
+    let store ← updateWord ys key
+    return ⟨ys, .seq (word xs e) (.seq (.second (.seq .unit
+      (.seq .swap (.first (.prim (.save 0)))))) store), 1, 0⟩
+  | .set key e =>
+    let save ← updateWord xs key
+    return ⟨xs, .seq (word xs e) (.seq (.tick 1) save), 1, 0⟩
+  | .drop key => remove xs key
+  | .push key e => return ⟨xs, ← pushExpr xs key e, 1, 1⟩
+  | .trim key =>
+    let p ← pick key .buffer xs
+    return ⟨xs, .seq p.take (.seq (.first (.prim .trim)) p.put), 1, 0⟩
+  | .fits method key limits yes no =>
+    let some k := xs.lookup key | throw s!"unknown or consumed owner '{key}'"
+    let ⟨c⟩ ← up (nextContract ts ps k method)
+    branches build xs yes no (← c.inspect limits xs key)
+  | .cond test yes no =>
+    branches build xs yes no (.seq (word xs test) (guardWord (layout xs)))
+  | .loop n body =>
+    let sub ← build xs body
+    let iter ← sub.to xs
+    return ⟨xs, .loop n (.seq (.tick 1) iter), 1 + max 1 n * (1 + sub.ops), n * sub.growth⟩
+  | .close key e => closeTicket key xs e
+  | .reserve key e limit l r =>
+    let p ← pick key .buffer xs
+    let yes ← build ((key,.pending)::p.rest) l
+    let commit ← yes.to ((key,.buffer)::p.rest)
+    let no ← build xs r
+    let refused ← no.to xs
+    return ⟨xs, .seq (word xs e) (.seq (.second p.take) (.seq (request (layout p.rest) limit)
+      (.branch (.seq commit p.put) (.seq p.put refused)))),
+      yes.ops + no.ops + 1, limit + max yes.growth no.growth⟩
+  | .loan f key readers args dest =>
+    let p ← pickLoan key xs
+    let ⟨rs⟩ ← up (readers.mapM (reader · p.rest))
+    let give ← deliver xs dest
+    return ⟨xs, .seq p.take (.seq (loan f p.rest key rs args) (.seq (.second p.put) give)), 1, 0⟩
+  | .stream f key readers args dest limit l r =>
+    let p ← pickLoan key xs
+    let ⟨rs⟩ ← up (readers.mapM (reader · p.rest))
+    let give ← deliver xs dest
+    let restore : Code (.pair .word (Packet p.rest)) (layout xs) := .seq (.second p.put) give
+    branches build xs l r (.seq p.take (.seq (stream f p.rest key rs args limit)
+      (.branch (.seq restore .inl) (.seq p.put .inr)))) limit
 
-@[simp] private theorem Plan.withoutTrace_state (plan : Plan p) :
-    plan.withoutTrace.state = plan.state := rfl
+/-- Count the printed tree, stopping before unsharing a large price.
+This limit concerns symbolic size, independently of the numeric bound. -/
+private def formulaRoom : Loan.Bound → Nat → Option Nat
+  | _, 0 => none
+  | .add x y, n+1 | .mul x y, n+1 | .join x y, n+1 =>
+    (formulaRoom x n).bind (formulaRoom y)
+  | _, n+1 => some n
 
-@[simp] private theorem Plan.withoutTrace_functions (plan : Plan p) :
-    plan.withoutTrace.functions = plan.functions := rfl
+def build (ts : Types) (lib : Library) (ps : List Procedure) : Nat → Site → Build
+  | 0 => fun _ _ _ => throw "pool blocks nested too deeply"
+  | depth+1 => fun base xs body => do
+    let site := base.nested body.following
+    let mut p : Chunk xs := ⟨xs, .skip, 0, 0⟩
+    let mut input := body.tokens
+    for _ in [:513] do
+      if input.isEmpty then
+        if (formulaRoom p.code.plan.steps 16384).isNone ||
+            (formulaRoom p.code.portable.plan.steps 16384).isNone then
+          throw "inconclusive: symbolic block price exceeds 16384 nodes"
+        return p
+      let ⟨cmd, rest⟩ ← up (((command ts ps lib p.ys).run input).mapError (site.report input))
+      let next ← (step ts ps (build ts lib ps depth site) p.ys cmd).mapError (site.report input)
+      p := p.compose next
+      input := rest
+      if p.ops > 16384 then throw "block exceeds 16384 local operations"
+      if p.growth > 16384 then throw "block exceeds 16384 locally requested slots"
+      if p.ys.length > 128 then throw "pool exceeds 128 live owners"
+    throw "pool block exceeds 512 commands"
 
-private theorem Plan.commit_withoutTrace (plan : Plan p) (t : Transfer plan.state.store) (obs : Option Op) :
-    plan.withoutTrace.commit false t obs = (plan.commit true t obs).map Plan.withoutTrace := by
-  unfold Plan.commit
-  simp only [Plan.withoutTrace_state]
-  cases plan.state.admit t <;> rfl
+abbrev Program := Block unitSize unitSize
 
-private def forgetStep (r : Plan p × Bool) : Plan p × Bool :=
-  (r.1.withoutTrace, r.2)
+private def signature (ts : Types) (input : Bool) : Parser Fields := do
+  expect "("
+  let mut fields := []
+  if ← accept ")" then return []
+  for _ in [:64] do
+    let byValue ← if input then accept "word" else pure false
+    let ty ← if byValue then pure Kind.word else kind ts
+    let key ← name
+    liftM (fresh fields key)
+    fields := (key, ty)::fields
+    if ← accept ")" then return fields.reverse
+    expect ","
+  throw "signature exceeds 64 fields"
 
-private theorem Plan.continueWith_withoutTrace (env : List Entry) (op : Op)
-    (next : Plan p) (full : Bool) (reason : Refusal) (result : Option Word) :
-    next.withoutTrace.continueWith false env op full reason result =
-      (next.continueWith true env op full reason result).map forgetStep := by
-  unfold Plan.continueWith
-  simp only [Plan.withoutTrace_state]
-  cases route env op next.state.store full reason result with
-  | error => rfl
-  | ok pair =>
-    obtain ⟨alternate, delivery⟩ := pair
-    cases delivery with
-    | none => rfl
-    | some t =>
-      change ((next.withoutTrace.commit false t).map fun plan => (plan, alternate)) =
-        ((next.commit true t).map fun plan => (plan, alternate)).map forgetStep
-      rw [Plan.commit_withoutTrace]
-      cases next.commit true t <;> rfl
+private def head (ts : Types) : Parser (String × Fields × Fields × Option Bill × List Fact.Clause × Body) := do
+  let key ← name
+  let params ← signature ts true
+  let outputs ← if ← accept "returns" then signature ts false else pure (params.filter (·.2 != .word))
+  let budget ← Bill.parse
+  let clauses ← postconditions ts params outputs
+  return (key, params, outputs, budget, clauses, ← block)
 
-private theorem Plan.advance_withoutTrace (plan : Plan p) (env : List Entry) (op : Op) :
-    plan.withoutTrace.advance false env op = (plan.advance true env op).map forgetStep := by
-  unfold Plan.advance
-  simp only [Plan.withoutTrace_state, Plan.withoutTrace_functions]
-  cases quote env plan.state.store op plan.functions (p.cells - plan.state.store.cells)
-      plan.state.preflightCall with
-  | error => rfl
-  | ok t =>
-    change (plan.withoutTrace.commit false t (some op) >>= _) =
-      (plan.commit true t (some op) >>= _).map forgetStep
-    rw [Plan.commit_withoutTrace]
-    cases plan.commit true t (some op) with
-    | error => rfl
-    | ok next => exact next.continueWith_withoutTrace env op t.full t.refusal t.result
+/-- Report an actual unproved clause, including for multi-clause contracts. -/
+private def failure (params : Fields) (flow : Fact.Flow) (cs : List Fact.Clause) : String :=
+  match Fact.failure (layout params) flow cs with
+  | some c => "cannot prove ensures " ++ c.describe
+  | none => "cannot prove procedure postconditions"
 
-/-- Look up source lines only on failure. A nested operation is indexed
-    within the combined children of both continuations. -/
-private def childError (op : Op) (alternate : Bool) (i : Nat)
-    (render : OpSite → String) (site : OpSite) : String :=
-  let offset := if alternate then (op.continuation false).length else 0
-  render (site.children[offset + i]?.getD default)
+def procedures (lib : Library) (tokens : Tokens) (initial : List Procedure := []) (ts : Types := {}) (site : Site := {}) :
+    Except String (List Procedure × Tokens) := do
+  let mut input := tokens
+  let mut ps := initial
+  for _ in [:129] do
+    let "proc" :: tail := input | return (ps, input)
+    let ⟨(key,params,outputs,limit,clauses,body),rest⟩ ← up (((head ts).run tail).mapError (site.report input))
+    if lib.names.contains key || ps.any (·.key == key) then throw s!"duplicate function '{key}'"
+    let mut p ← (build ts lib ps 32 site params body).mapError (site.report input)
+    for (param,k) in params do
+      if k == .word then
+        let before := p
+        let ⟨next,erase⟩ ← discard before.ys param
+        p := ⟨next, .seq before.code erase, before.ops, before.growth⟩
+    let finish ← (p.to outputs).mapError (fun msg => site.report input s!"in '{key}', {msg}")
+    let inferred := Bill.cached finish
+    let proc ← if yes : Fact.check (layout params) finish.flow clauses = true then
+        let checked := fun (b : Bill) (paid : inferred.covers b = true) =>
+          Procedure.mk key params outputs ⟨outputs,finish,p.ops,p.growth⟩ rfl b paid clauses yes
+        match limit with
+        | none => pure (checked inferred inferred.refl)
+        | some b =>
+          if h : inferred.covers b = true then pure (checked b h)
+          else throw s!"cannot prove budget for '{key}'\ninferred {inferred.describe}\nlimit {b.describe}"
+      else throw (site.report input s!"in '{key}', {failure params finish.flow clauses}")
+    ps := proc :: ps
+    input := rest
+  throw "more than 128 procedures"
 
-private def Plan.finish (record : Bool) (plan : Plan p) (env : List Entry) (op : Op) :
-    Except (OpSite → String) (Plan p) := do
-  let (next, alternate) ← (plan.advance record env op).mapError fun msg site => site.addContext op msg
-  (op.continuation alternate).attach.zipIdx.foldlM
-    (fun current sub => (current.finish record env sub.1.val).mapError
-      (childError op alternate sub.2)) next
-termination_by sizeOf op
-decreasing_by exact Op.continuation_smaller sub.1.property
+def Procedure.quote (p : Procedure) (n : Nat) : Usage :=
+  ((infer p.body.code.code).cost n).invoke
 
-private theorem Plan.finish_withoutTrace (plan : Plan p) (env : List Entry) (op : Op) :
-    plan.withoutTrace.finish false env op = (plan.finish true env op).map Plan.withoutTrace := by
-  rw [Plan.finish.eq_def, Plan.finish.eq_def, Plan.advance_withoutTrace]
-  cases plan.advance true env op with
-  | error => rfl
-  | ok r =>
-    obtain ⟨next, alternate⟩ := r
-    apply foldlM_map _ _ Plan.withoutTrace (op.continuation alternate).attach.zipIdx _ next
-    intro sub _ current
-    rw [current.finish_withoutTrace env sub.1.val]
-    cases current.finish true env sub.1.val <;> rfl
-termination_by sizeOf op
-decreasing_by exact Op.continuation_smaller sub.1.property
+theorem Procedure.sound (p : Procedure) (a : Value p.params) (s n : Nat)
+    (size : (layout p.params).measure.size a ≤ n) :
+    ((Prog.call p.body.code.code).run sem a s).2.Le (p.quote n) :=
+  Usage.invoke_mono (p.body.code.sound a s n size)
 
-/-- Resolve worker names on all paths without admitting their transfers. -/
-private def validateWorkerName (env : List Entry) (op : Op) : Except String Unit := do
-  match op with
-  | .spawn _ fn _ _ | .spawnFrom _ fn _ _ =>
-    unless (lookup env fn).isSome do throw s!"unknown function '{fn}'"
-  | _ => pure ()
+def compile (lib : Library) (ps : List Procedure) (tokens : Tokens) (ts : Types := {}) (site : Site := {}) : Except String Program := do
+  let ⟨body,tail⟩ ← up (block.run tokens)
+  unless tail.isEmpty do throw s!"unexpected token after pool '{tail.headD ""}'"
+  let p ← build ts lib ps 32 site [] body
+  unless p.ys.isEmpty do throw s!"pool leaks live owners {p.ys.map Prod.fst}"
+  p.to []
 
-private def validateWorkers (env : List Entry) (op : Op) : Except (OpSite → String) Unit := do
-  (validateWorkerName env op).mapError fun msg site => site.addContext op msg
-  for sub in op.children.attach.zipIdx do
-    (validateWorkers env sub.1.val).mapError (childError op false sub.2)
-termination_by sizeOf op
-decreasing_by exact Op.child_smaller sub.1.property
-
-private def validateChildren (env : List Entry) (op : Op) : Except (OpSite → String) Unit := do
-  for sub in op.children.zipIdx do
-    (validateWorkers env sub.1).mapError (childError op false sub.2)
-
-private def Plan.appendWith (record : Bool) (plan : Plan p) (env : List Entry) (op : Op) :
-    Except (OpSite → String) (Plan p) := do
-  validateChildren env op
-  plan.finish record env op
-
-private theorem Plan.appendWith_withoutTrace (plan : Plan p) (env : List Entry) (op : Op) :
-    plan.withoutTrace.appendWith false env op =
-      (plan.appendWith true env op).map Plan.withoutTrace := by
-  unfold Plan.appendWith
-  cases validateChildren env op with
-  | error => rfl
-  | ok u => exact plan.finish_withoutTrace env op
-
-/-- Both continuations start after the loan has ended and its refund has
-    settled. A result push is an ordinary second transfer, so even the
-    returned array can be its destination. Only refusal selects recovery. -/
-def Plan.append (plan : Plan p) (env : List Entry) (op : Op) : Except String (Plan p) :=
-  (plan.appendWith true env op).mapError (· default)
-
-/-- The source operations with no delivery, handler or child plan. For
-    these the state reached by append is precisely the admitted transfer. -/
-inductive Basic : Op → Prop where
-  | draw : Basic (.draw n)
-  | release : Basic (.release n)
-  | burn : Basic (.burn n)
-  | array : Basic (.array name)
-  | drop : Basic (.drop name)
-  | move : Basic (.move name dest)
-  | push (w : Word) : Basic (.push name (.lit w.val))
-
-theorem Plan.append_basic {plan next : Plan p} {env : List Entry} {op : Op}
-    (basic : Basic op) (ok : plan.append env op = .ok next) :
-    ∃ t : Transfer plan.state.store, quote env plan.state.store op plan.functions
-        (p.cells - plan.state.store.cells) plan.state.preflightCall = .ok t ∧
-      ∃ a, plan.state.admit t = .ok a ∧ next.state = a.val ∧ next.state.store = t.after ∧
-        next.state.host = plan.state.host - t.draw + t.release ∧
-        next.state.burned = plan.state.burned + t.burn := by
-  have advance : ∃ alt, plan.advance true env op = .ok (next, alt) := by
-    unfold Plan.append Plan.appendWith at ok
-    cases basic <;> change (plan.finish true env _).mapError _ = _ at ok <;>
-      rw [Plan.finish.eq_def] at ok <;>
-      (cases ha : plan.advance true env _ with
-      | error => rw [ha] at ok; contradiction
-      | ok pair =>
-        obtain ⟨z,b⟩ := pair
-        rw [ha] at ok
-        cases ok
-        exact ⟨_, rfl⟩)
-  obtain ⟨alt, ha⟩ := advance
-  unfold Plan.advance at ha
-  cases q : quote env plan.state.store op plan.functions
-      (p.cells - plan.state.store.cells) plan.state.preflightCall with
-  | error => simp [q, Bind.bind, Except.bind] at ha
-  | ok t =>
-    refine ⟨t, rfl, ?_⟩
-    simp only [q, Bind.bind, Except.bind] at ha
-    cases hc : plan.commit true t (some op) with
-    | error => rw [hc] at ha; contradiction
-    | ok z =>
-      rw [hc] at ha
-      have eq : next = z := by
-        cases basic <;> cases h : t.full <;> rw [h] at ha <;> cases ha <;> rfl
-      subst next
-      unfold Plan.commit at hc
-      cases h : plan.state.admit t with
-      | error => rw [h] at hc; contradiction
-      | ok a =>
-        rw [h] at hc
-        cases hc
-        refine ⟨_, rfl, rfl, ?_⟩
-        obtain ⟨hd, _, hc, hj, hf⟩ := (plan.state.admit_iff t).mp ⟨a,h⟩
-        have hn : t.credit.need ≤ plan.state.free := a.property.2.2.1
-        unfold State.admit State.requireSteps State.requireFrames requireLimit at h
-        simp only [hd, hn, hc, hj, hf, ↓reduceDIte] at h
-        cases h
-        exact ⟨rfl,rfl,rfl⟩
-
--- No delivery or continuations follow either of these transfers.
-private inductive Direct : Op → Prop where
-  | bindOwner : Direct (.bindOwner dest fn source args)
-  | drop : Direct (.drop name)
-
-private theorem Plan.append_direct_of_quote (plan : Plan p) (env : List Entry)
-    {op : Op} (direct : Direct op)
-    {t : Transfer plan.state.store}
-    (q : quote env plan.state.store op plan.functions
-      (p.cells - plan.state.store.cells) plan.state.preflightCall = .ok t)
-    (draw : t.draw ≤ plan.state.host) (steps : t.need ≤ plan.state.free)
-    (cells : t.after.cells + t.scratch ≤ p.cells) (slots : t.after.slots ≤ p.slots)
-    (frames : t.frames ≤ p.frames) (full : t.full = false) :
-    ∃ next, plan.append env op = .ok next ∧
-      next.state.store = t.after ∧ next.state.free + t.need = plan.state.free + t.give ∧
-      next.state.peakFrames = max plan.state.peakFrames t.frames ∧
-      (next.execute ()).extra = (plan.execute ()).extra + (t.settle ()).extra ∧
-      (next.execute ()).spent = (plan.execute ()).spent + (t.settle ()).spent := by
-  have admitted : ∃ a, plan.state.admit t = .ok a ∧ a.val.store = t.after ∧
-      a.val.peakFrames = max plan.state.peakFrames t.frames := by
-    have need : t.credit.need ≤ plan.state.free := steps
-    unfold State.admit State.requireSteps State.requireFrames requireLimit
-    simp only [draw, need, cells, slots, frames, ↓reduceDIte]
-    exact ⟨_, rfl, rfl, rfl⟩
-  obtain ⟨a, ha, store, peak⟩ := admitted
-  have committed : ∃ b, plan.commit true t (some op) = .ok b ∧
-      b.state = a.val ∧
-      (b.execute ()).extra = (plan.execute ()).extra + (t.settle ()).extra ∧
-      (b.execute ()).spent = (plan.execute ()).spent + (t.settle ()).spent := by
-    unfold commit
-    rw [ha]
-    exact ⟨_, rfl, rfl, rfl, rfl⟩
-  obtain ⟨b, hb, state, settled⟩ := committed
-  refine ⟨b, ?_, state ▸ store, ?_, ?_, settled⟩
-  · have advance : plan.advance true env op = .ok (b, false) := by
-      unfold Plan.advance
-      simp only [q, Bind.bind, Except.bind, hb, full]
-      cases direct <;> rfl
-    unfold append appendWith
-    cases direct <;> change (plan.finish true env _).mapError _ = _ <;>
-      rw [Plan.finish.eq_def, advance] <;> rfl
-  · rw [state]
-    exact a.property.2.2.2.1
-  · rw [state, peak]
-
-/-- A binding has no delivery or continuations. Once its transfer fits, all
-    admission checks pass and the installed store becomes the next state. -/
-theorem Plan.append_bind_of_quote (plan : Plan p) (env : List Entry)
-    {dest source : OwnShape} {fn : String} {args : List Expr}
-    {t : Transfer plan.state.store}
-    (q : quote env plan.state.store (.bindOwner dest fn source args) plan.functions
-      (p.cells - plan.state.store.cells) plan.state.preflightCall = .ok t)
-    (draw : t.draw ≤ plan.state.host) (steps : t.need ≤ plan.state.free)
-    (cells : t.after.cells + t.scratch ≤ p.cells) (slots : t.after.slots ≤ p.slots)
-    (frames : t.frames ≤ p.frames) (full : t.full = false) :
-    ∃ next, plan.append env (.bindOwner dest fn source args) = .ok next ∧
-      next.state.store = t.after ∧ next.state.free + t.need = plan.state.free + t.give ∧
-      next.state.peakFrames = max plan.state.peakFrames t.frames ∧
-      (next.execute ()).extra = (plan.execute ()).extra + (t.settle ()).extra ∧
-      (next.execute ()).spent = (plan.execute ()).spent + (t.settle ()).spent :=
-  plan.append_direct_of_quote env .bindOwner q draw steps cells slots frames full
-
-/-- Dropping a freshly installed array costs exactly one liquid credit
-    and one step of actual work, regardless of its payload or capacity. -/
-theorem Plan.drop_buffer_head (plan : Plan p) (env : List Entry)
-    {name : String} {buf : Buffer} {tail : List Binding}
-    (head : plan.state.store.live = (name, .buffer buf) :: tail)
-    (steps : 1 ≤ plan.state.free) :
-    ∃ next, plan.append env (.drop name) = .ok next ∧ next.state.store.live = tail ∧
-      next.state.free + 1 = plan.state.free ∧
-      (next.execute ()).spent = (plan.execute ()).spent + 1 := by
-  obtain ⟨t, take, asset, rest⟩ := Store.take_head head
-  have q : ∃ x, quote env plan.state.store (.drop name) plan.functions
-      (p.cells - plan.state.store.cells) plan.state.preflightCall = .ok x ∧
-      x.after = t.rest ∧ x.need = 1 ∧ x.give = 0 ∧ (x.settle ()).spent = 1 ∧
-      x.draw = 0 ∧ x.scratch = 0 ∧ x.frames = 0 ∧ x.full = false := by
-    obtain ⟨value, _, _, _⟩ := t
-    change value = _ at asset
-    subst value
-    simp only [quote, take, Bind.bind, Except.bind]
-    exact ⟨_, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  obtain ⟨x, quoted, after, need, give, spent, draw, scratch, frames, full⟩ := q
-  have cells : t.rest.cells ≤ p.cells := by
-    have cap := Nat.le_trans plan.state.cellCapacity.1 plan.state.cellCapacity.2
-    rw [Store.cells, t.total_eq] at cap
-    exact Nat.le_trans (Nat.le_add_left _ _) cap
-  have slots : t.rest.slots ≤ p.slots := by
-    have cap := Nat.le_trans plan.state.slotCapacity.1 plan.state.slotCapacity.2
-    rw [Store.slots, t.total_eq] at cap
-    exact Nat.le_trans (Nat.le_add_left _ _) cap
-  obtain ⟨next, ok, store, free, _, _, work⟩ := plan.append_direct_of_quote env .drop quoted
-    (by simp [draw]) (by rwa [need]) (by simpa [after, scratch]) (by rwa [after])
-    (by simp [frames]) full
-  exact ⟨next, ok, by rw [store, after, rest], by simpa [need, give] using free,
-    by rw [work, spent]⟩
-
-/-- Every source operation is admitted, in order, including the operations
-    between allocation and disposal. Each intermediate plan has a valid State. -/
-inductive Admitted (env : List Entry) : Plan p → List Op → Plan p → Prop where
-  | done : Admitted env plan [] plan
-  | step : plan.append env op = .ok next → Admitted env next ops last →
-      Admitted env plan (op :: ops) last
-
-private def walk (record : Bool) (env : List Entry) (plan : Plan p) (index : Nat) (ops : List Op) :
-    Except String {last : Plan p // record = true → Admitted env plan ops last} :=
-  match ops with
-  | [] => .ok ⟨plan, fun _ => .done⟩
-  | op :: rest =>
-    match h : plan.appendWith record env op with
-    | .error render => .error s!"pool operation {index}: {render (p.sites[index - 1]?.getD default)}"
-    | .ok next => do
-      let last ← walk record env next (index + 1) rest
-      return ⟨last.val, fun hr => by
-        subst record
-        exact .step (by unfold Plan.append; rw [h]; rfl) (last.property rfl)⟩
-
-private theorem walk_withoutTrace (env : List Entry) (plan : Plan p) (index : Nat) (ops : List Op) :
-    (walk false env plan.withoutTrace index ops).map Subtype.val =
-      (walk true env plan index ops).map (fun r => r.val.withoutTrace) := by
-  induction ops generalizing plan index with
-  | nil => rfl
-  | cons op rest ih =>
-    simp only [walk]
-    split <;> split
-    all_goals
-      rename_i h1 _ h2
-      rw [Plan.appendWith_withoutTrace, h2] at h1
-    · rw [Except.error.inj h1.symm]
-      rfl
-    · contradiction
-    · contradiction
-    · have heq := Except.ok.inj h1
-      subst_vars
-      rename_i next _
-      have hw := ih next (index + 1)
-      cases hsmall : walk false env next.withoutTrace (index + 1) rest <;>
-        cases hlarge : walk true env next (index + 1) rest <;>
-        rw [hsmall, hlarge] at hw <;> exact hw
-
-def Linked (env : List Entry) (plan : Plan p) : Prop :=
-  ∃ table, Borrow.link p = .ok table ∧ Admitted env (start p table) p.body plan
-
-private def requireClosed (plan : Plan p) (linked : Plan p → Prop) (proof : linked plan) :
-    Except String {plan : Plan p // linked plan ∧ plan.state.store.live = []} :=
-  match h : plan.state.store.live with
-  | [] => .ok ⟨plan, proof, h⟩
-  | (name, _) :: _ => .error s!"pool exited with live handle '{name}'"
-
-private theorem requireClosed_withoutTrace (a b : Plan p) (same : a = b.withoutTrace)
-    (first second : Plan p → Prop) (h₁ : first a) (h₂ : second b) :
-    (requireClosed a first h₁).map Subtype.val =
-      (requireClosed b second h₂).map (fun r => r.val.withoutTrace) := by
-  subst a
-  unfold requireClosed
-  simp only [Plan.withoutTrace_state]
-  split <;> rfl
-
-private def conflictingName (env : List Entry) (p : Pool) : Option String :=
-  (env.find? fun entry =>
-    p.wordPrices.any (·.1 == entry.name) || p.functions.any (·.name == entry.name) || p.owners.any (·.name == entry.name)).map (·.name)
-
-private def prepareWith (record : Bool) (env : List Entry) (p : Pool) :
-    Except String {plan : Plan p // (record = true → Linked env plan) ∧ plan.state.store.live = []} := do
-  if let some name := conflictingName env p then
-    throw s!"duplicate function '{name}'"
-  match hf : Borrow.link p with
-  | .error msg => throw msg
-  | .ok table =>
-    let result ← walk record env (start p table) 1 p.body
-    requireClosed result.val (fun plan => record = true → Linked env plan)
-      (fun hr => ⟨table, hf, result.property hr⟩)
-
-def prepare (env : List Entry) (p : Pool) :
-    Except String {plan : Plan p // Linked env plan ∧ plan.state.store.live = []} :=
-  (prepareWith true env p).map fun r => ⟨r.val, r.property.1 rfl, r.property.2⟩
-
-private theorem prepareWith_withoutTrace (env : List Entry) (p : Pool) :
-    (prepareWith false env p).map Subtype.val =
-      (prepareWith true env p).map (fun r => r.val.withoutTrace) := by
-  unfold prepareWith
-  cases conflictingName env p with
-  | some => rfl
-  | none =>
-    simp only
-    split
-    · rfl
-    · rename_i table linked
-      have h := walk_withoutTrace env (start p table) 1 p.body
-      change (walk false env (start p table) 1 p.body).map Subtype.val = _ at h
-      cases hs : walk false env (start p table) 1 p.body <;>
-        cases hl : walk true env (start p table) 1 p.body <;>
-        rw [hs, hl] at h
-      · exact h
-      · contradiction
-      · contradiction
-      · rename_i a b
-        exact requireClosed_withoutTrace a.val b.val (Except.ok.inj h) _ _
-          (fun hr => ⟨table, linked, a.property hr⟩) (fun hr => ⟨table, linked, b.property hr⟩)
-
-/-- Every admitted closed pool accounts for all initial credits. Execution
-    cannot exceed the work bound, and no private balance can escape the pool. -/
-theorem closed_balance (plan : Plan p) (closed : plan.state.store.live = []) :
-    let a := plan.execute ()
-    a.spent ≤ plan.state.work ∧
-      plan.state.host + (plan.state.free + a.extra) + a.spent + plan.state.burned = p.steps := by
-  intro a
-  have eq := a.conservation
-  have costs := a.exactSum
-  simp [Store.held, Store.total, closed] at eq
-  omega
-
-def State.summary (s : State p) : String :=
-  s!"pool work<={s.work} host={s.host} free>={s.free} burned={s.burned} peak cells={s.peakCells} slots={s.peakSlots} frames={s.peakFrames}"
-
-def Plan.summary (plan : Plan p) : String :=
-  String.intercalate "\n" (plan.functions.summaries ++ [plan.state.summary])
-
-def Plan.lines (plan : Plan p) : List String :=
-  let s := plan.state
-  let a := plan.execute ()
-  let last := s!"total host={s.host} free={s.free + a.extra} work={a.spent} burned={s.burned}"
-  a.events.foldl (fun lines e => (e.message ++ " | " ++ e.ledger) :: lines) [last]
-
-def check (env : List Entry) (p : Pool) : Except String String :=
-  (prepare env p).map fun r => r.val.summary
-
-/-- Report only admitted, closed plans. As in `check`, discard the audit
-    during composition. No execution savings enter the demand. -/
-def funding (env : List Entry) (p : Pool) : Except String String :=
-  (prepareWith false env p).map fun r => r.val.state.funding.summary r.val.state.work
-
-theorem funding_sound {env : List Entry} {report : String} (h : funding env p = .ok report) :
-    ∃ plan : Plan p, Linked env plan ∧ plan.state.store.live = [] ∧
-      plan.state.funding.summary plan.state.work = report ∧
-      plan.state.funding.Valid p.steps plan.state.host plan.state.free := by
-  have same := prepareWith_withoutTrace env p
-  unfold funding at h
-  cases hs : prepareWith false env p <;> rw [hs] at h same
-  · contradiction
-  cases hl : prepareWith true env p <;> rw [hl] at same
-  · contradiction
-  rename_i r
-  have eq := Except.ok.inj same
-  have reportEq := Except.ok.inj h
-  dsimp only at reportEq
-  rw [eq] at reportEq
-  exact ⟨r.val, r.property.1 rfl, r.property.2, reportEq, r.val.state.funded⟩
-
-private def checkWithoutTrace (env : List Entry) (p : Pool) : Except String String :=
-  (prepareWith false env p).map fun r => r.val.summary
-
-/-- Discarding the audit preserves the admitted state and the linked summaries.
-    The compiled checker therefore needs no chain of deferred trace events. -/
-@[csimp] private theorem check_eq_checkWithoutTrace : @check = @checkWithoutTrace := by
-  funext env p
-  have h := prepareWith_withoutTrace env p
-  unfold check checkWithoutTrace prepare
-  cases hsmall : prepareWith false env p <;> cases hlarge : prepareWith true env p <;>
-    rw [hsmall, hlarge] at h <;> exact congrArg (Except.map Plan.summary) h.symm
-
-def trace (env : List Entry) (p : Pool) : Except String (List String) :=
-  (prepare env p).map fun r => r.val.lines
-
-/-- A successful static check supplies an execution of the whole pool.
-    All handles close, all reservations fit, and all steps are accounted for. -/
-theorem check_sound {env : List Entry} {report : String} (h : check env p = .ok report) :
-    ∃ plan : Plan p, Linked env plan ∧
-      plan.state.store.live = [] ∧ plan.summary = report ∧
-      trace env p = .ok plan.lines ∧
-      plan.state.peakCells ≤ p.cells ∧ plan.state.peakSlots ≤ p.slots ∧
-      plan.state.peakFrames ≤ p.frames ∧
-      (plan.execute ()).spent ≤ plan.state.work ∧
-      plan.state.host + (plan.state.free + (plan.execute ()).extra) +
-        (plan.execute ()).spent + plan.state.burned = p.steps := by
-  unfold check at h
-  cases hp : prepare env p with
-  | error msg => rw [hp] at h; contradiction
-  | ok r =>
-    rw [hp] at h
-    exact ⟨r.val, r.property.1, r.property.2, Except.ok.inj h,
-      by rw [trace, hp]; rfl, r.val.state.cellCapacity.2, r.val.state.slotCapacity.2,
-      r.val.state.frameCapacity, closed_balance r.val r.property.2⟩
-
-end V.Pool
+end V.Named

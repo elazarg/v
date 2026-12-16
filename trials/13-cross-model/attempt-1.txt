@@ -1,2 +1,0 @@
-verified opA against reference contract, fixed edit within work and frame bounds
-verified opB against reference contract, fixed edit within work and frame bounds

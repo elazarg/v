@@ -1,163 +1,151 @@
-import V.PoolSyntax
-import V.Scan
+import V.Resource
 
-namespace V.Core
+/-!
+# Typed commands
 
-/-- Unpriced semantics. Only the observations (result and actual ticks)
-    appear here. Both arms of a fork run on the original input, whereas
-    a test evaluates just the selected arm. -/
-abbrev Model (α β : Type) := α → β × Nat
+A product threads two independent owners. A sum selects exactly one
+continuation. No structural rule duplicates or discards an input. The
+primitive signature determines which reads, writes and releases are legal.
+Control charges are explicit, except for the dispatch and frame of a call.
+-/
+namespace V
 
-namespace Model
+abbrev Sem (Op : Type → Type → Type) :=
+  ∀ {α β : Type}, Op α β → α → Nat → β × Usage
 
-def seq (f : Model α β) (g : Model β γ) : Model α γ := fun x =>
-  let (y, a) := f x
-  let (z, b) := g y
-  (z, a + b)
+abbrev Price (Op : Type → Type → Type) :=
+  ∀ {α β : Type}, Op α β → Usage
 
-def fork (f : Model α β) (g : Model α γ) : Model α (β × γ) := fun x =>
-  let (y, a) := f x
-  let (z, b) := g x
-  ((y, z), a + b)
+def Usage.invoke (u : Usage) : Usage :=
+  ⟨(Demand.ofGate 1 0).seq u.steps, u.cells, ⟨1 + u.frames.peak, u.frames.net⟩⟩
 
-def branch (test : Model α Bool) (yes no : Model α β) : Model α β := fun x =>
-  let (take, a) := test x
-  let (y, b) := if take then yes x else no x
-  (y, a + b)
+theorem Usage.invoke_mono {u v : Usage} (h : u.Le v) : u.invoke.Le v.invoke :=
+  ⟨Demand.seq_mono (.refl _) h.1, h.2.1, Nat.add_le_add_left h.2.2.1 1, h.2.2.2⟩
 
-/-- A visit returns its edited state and whether to continue. A break
-    commits the edits. Count work on the way back, with no accumulator. -/
-def visits (body : Model α (α × Bool)) (x : α) : Nat → α × Nat
-  | 0 => (x, 0)
-  | n + 1 =>
-    let ((y, more), a) := body x
-    if more then
-      let (z, b) := visits body y n
-      (z, a + b)
-    else (y, a)
+inductive Prog (Op : Type → Type → Type) : Type → Type → Type 1 where
+  | skip : Prog Op α α
+  | tick (n : Nat) : Prog Op α α
+  | prim (op : Op α β) : Prog Op α β
+  | seq (x : Prog Op α β) (y : Prog Op β γ) : Prog Op α γ
+  | first (x : Prog Op α β) : Prog Op (α × γ) (β × γ)
+  | swap : Prog Op (α × β) (β × α)
+  | unit : Prog Op α (α × Unit)
+  | ununit : Prog Op (α × Unit) α
+  | dist : Prog Op ((Sum α β) × γ) (Sum (α × γ) (β × γ))
+  | assoc : Prog Op ((α × β) × γ) (α × (β × γ))
+  | inl : Prog Op α (Sum α β)
+  | inr : Prog Op β (Sum α β)
+  | branch (x : Prog Op α γ) (y : Prog Op β γ) : Prog Op (Sum α β) γ
+  | loop (n : Nat) (body : Prog Op α α) : Prog Op α α
+  | call (body : Prog Op α β) : Prog Op α β
 
-def loop (n : Nat) (body : Model α (α × Bool)) : Model α α := fun x =>
-  let (y, a) := visits body x n
-  (y, 2 + a)
+namespace Prog
 
-/-- Agreement for a cursor-independent visit suffices to compare a
-    concrete scan with the recursive model. The model adds ticks on
-    return and has no accumulator, stopping flag or loop counter state. -/
-theorem visits_scan {σ : Type u} (body : Model α (α × Bool)) (stop : σ → Bool) (step : σ → Fin n → σ)
-    (view : σ → α) (work : σ → Nat)
-    (agree : ∀ s, stop s = false → ∀ i, let out := body (view s)
-      let t := step s i
-      view t = out.1.1 ∧ stop t = !out.1.2 ∧ work t = work s + out.2)
-    (s : σ) (start : stop s = false) :
-    let opt := Scan.run false stop step s n
-    let ref := visits body (view s) n
-    (view opt, work opt) = (ref.1, work s + ref.2) := by
-  rw [Scan.run_fold]
-  suffices ∀ xs : List (Fin n), let opt := xs.foldl (fun t i => if stop t then t else step t i) s
-      let ref := visits body (view s) xs.length
-      (view opt, work opt) = (ref.1, work s + ref.2) by
-    simpa only [Scan.length_schedule, Nat.min_self] using this (Scan.schedule false n n)
-  intro xs
-  induction xs generalizing s with
-  | nil => simp [visits]
-  | cons i xs ih =>
-    obtain ⟨value, more, ticks⟩ := agree s start i
-    simp only [List.foldl_cons, start, Bool.false_eq_true, ↓reduceIte, List.length_cons, visits]
-    cases h : (body (view s)).1.2
-    · simp only [h, Bool.not_false] at more
-      rw [Scan.frozen more step xs]
-      simp [value, ticks]
-    · simp only [h, Bool.not_true] at more
-      simpa only [value, ticks, Nat.add_assoc, ↓reduceIte] using ih _ more
+variable {Op : Type → Type → Type} {α β γ : Type}
 
-end Model
+def second (p : Prog Op α β) : Prog Op (γ × α) (γ × β) :=
+  .seq .swap (.seq (.first p) .swap)
 
-/-- Typed core syntax. The reference evaluator has no access to the
-    compiled function, its cost, its range analysis or its proofs. -/
-inductive Program : Type → Type → Type 1 where
-  | primitive (f : α → β) (ticks : Nat) : Program α β
-  | call (callee : Model α β) : Program α β
-  | seq (a : Program α β) (b : Program β γ) : Program α γ
-  | fork (a : Program α β) (b : Program α γ) : Program α (β × γ)
-  | branch (test : Program α Bool) (yes no : Program α β) : Program α β
-  | loop (n : Nat) (body : Program α (α × Bool)) : Program α α
+/-- The second block sees the free cells actually left by the first block. -/
+def thenRun (x : β × Usage) (k : β → Nat → γ × Usage) (s : Nat) : γ × Usage :=
+  let r := k x.1 (x.2.cells.remaining s)
+  (r.1, x.2.seq r.2)
 
-def Program.eval : Program α β → Model α β
-  | .primitive f ticks => fun x => (f x, ticks)
-  | .call callee => callee
-  | .seq a b => Model.seq a.eval b.eval
-  | .fork a b => Model.fork a.eval b.eval
-  | .branch test yes no => Model.branch test.eval yes.eval no.eval
-  | .loop n body => Model.loop n body.eval
+def iter (step : α → Nat → α × Usage) : Nat → α → Nat → α × Usage
+  | 0, a, _ => (a, .zero)
+  | n+1, a, s => thenRun (step a s) (iter step n) s
 
-/-- The executable only needs the static summary and the timed function.
-    The interpretation and agreement proof compose alongside them. -/
-structure Code (α β : Type) where
-  cost : Nat
-  varies : Bool
-  run : α → Timed β cost
-  program : Program α β
-  agrees : ∀ x, ((run x).val, (run x).spent) = program.eval x
+/-- Thread the exact current balance, since saturating subtraction for an
+underfunded run need not agree with subtracting the accumulated net use. -/
+def iterAcc (step : α → Nat → α × Usage) : Nat → α → Nat → Usage → α × Usage
+  | 0, a, _, acc => (a, acc.seq .zero)
+  | n+1, a, s, acc =>
+    let r := step a s
+    iterAcc step n r.1 (r.2.cells.remaining s) (acc.seq r.2)
 
-namespace Code
+theorem iterAcc_spec (step : α → Nat → α × Usage) (n : Nat) (a : α) (s : Nat) (acc : Usage) :
+    iterAcc step n a s acc = ((iter step n a s).1, acc.seq (iter step n a s).2) := by
+  induction n generalizing a s acc with
+  | zero => rfl
+  | succ n ih => simp only [iterAcc, ih, iter, thenRun, Usage.seq_assoc]
 
-theorem paid (c : Code α β) (x : α) : (c.program.eval x).2 ≤ c.cost := by
-  rw [← c.agrees]
-  exact (c.run x).paid
+def iterTail (step : α → Nat → α × Usage) (n : Nat) (a : α) (s : Nat) : α × Usage :=
+  iterAcc step n a s .zero
 
-def pure (f : α → β) (ticks : Nat) : Code α β :=
-  ⟨ticks, false, fun x => .full (f x) ticks, .primitive f ticks, fun _ => rfl⟩
+@[csimp] theorem iter_eq_tail : @iter = @iterTail := by
+  funext α step n a s
+  simp only [iterTail, iterAcc_spec, Usage.zero_seq]
 
-def seq (a : Code α β) (b : Code β γ) : Code α γ where
-  cost := a.cost + b.cost
-  varies := a.varies || b.varies
-  run x := (a.run x).bind b.run
-  program := .seq a.program b.program
-  agrees x := by simp only [Program.eval, Model.seq, ← a.agrees, ← b.agrees, Timed.bind]
+/-- Reference semantics. This computes the demand for a selected path,
+even if the caller has supplied too little to admit that path. -/
+def run (sem : Sem Op) {α β : Type} : Prog Op α β → α → Nat → β × Usage
+  | .skip, a, _ => (a, .zero)
+  | .tick n, a, _ => (a, .tick n)
+  | .prim op, a, s => sem op a s
+  | .seq x y, a, s => thenRun (x.run sem a s) (y.run sem) s
+  | .first x, (a, b), s =>
+    let r := x.run sem a s
+    ((r.1, b), r.2)
+  | .swap, (a,b), _ => ((b,a), .zero)
+  | .unit, a, _ => ((a, ()), .zero)
+  | .ununit, (a, _), _ => (a, .zero)
+  | .dist, (x, y), _ => (x.elim (fun a => .inl (a, y)) (fun b => .inr (b, y)), .zero)
+  | .assoc, ((a, b), c), _ => ((a, b, c), .zero)
+  | .inl, a, _ => (.inl a, .zero)
+  | .inr, b, _ => (.inr b, .zero)
+  | .branch x y, choice, s => choice.elim (fun a => x.run sem a s) (fun b => y.run sem b s)
+  | .loop n body, a, s => iter (body.run sem) n a s
+  | .call body, a, s =>
+    let r := body.run sem a s
+    (r.1, r.2.invoke)
 
-def fork (a : Code α β) (b : Code α γ) : Code α (β × γ) where
-  cost := a.cost + b.cost
-  varies := a.varies || b.varies
-  run x := (a.run x).bind fun y => (b.run x).map (y, ·)
-  program := .fork a.program b.program
-  agrees x := by simp only [Program.eval, Model.fork, ← a.agrees, ← b.agrees, Timed.bind, Timed.map]
+/-- A path-independent bound, using only published primitive prices.
+More precise input-dependent derivations can preserve alternatives at joins. -/
+def quote (price : Price Op) {α β : Type} : Prog Op α β → Usage
+  | .skip => .zero
+  | .tick n => .tick n
+  | .prim op => price op
+  | .seq x y => (x.quote price).seq (y.quote price)
+  | .first x => x.quote price
+  | .swap | .unit | .ununit | .dist | .assoc | .inl | .inr => .zero
+  | .branch x y => (x.quote price).join (y.quote price)
+  | .loop n body => (body.quote price).times n
+  | .call body => (body.quote price).invoke
 
-def branch (test : Code α Bool) (yes no : Code α β) : Code α β where
-  cost := test.cost + max yes.cost no.cost
-  varies := true
-  run x := (test.run x).bind fun take =>
-    if take then
-      let r := yes.run x
-      ⟨r.val, r.spent, Nat.le_trans r.paid (Nat.le_max_left ..)⟩
-    else
-      let r := no.run x
-      ⟨r.val, r.spent, Nat.le_trans r.paid (Nat.le_max_right ..)⟩
-  program := .branch test.program yes.program no.program
-  agrees x := by
-    simp only [Program.eval, Model.branch, ← test.agrees, ← yes.agrees, ← no.agrees, Timed.bind]
-    split <;> rfl
+def check (price : Price Op) (p : Prog Op α β) (limit : Usage) : Bool :=
+  decide ((p.quote price).Le limit)
 
-private def visit (body : Code α (α × Bool)) (p : (α × Bool) × Nat) (_ : Fin n) :
-    (α × Bool) × Nat :=
-  let out := body.run p.1.1
-  (out.val, p.2 + out.spent)
+/-- The checker only requires a price certificate from each primitive
+implementation. The bound is uniform over values and allocation decisions. -/
+def Priced (sem : Sem Op) (price : Price Op) : Prop :=
+  ∀ {A B : Type} (op : Op A B) a s, (sem op a s).2.Le (price op)
 
-def loop (n : Nat) (body : Code α (α × Bool)) : Code α α where
-  cost := 2 + body.cost * n
-  varies := true
-  run x :=
-    let start := ((x, true), 2)
-    let out := Scan.run false (fun p => !p.1.2) (visit (n := n) body) start n
-    ⟨out.1.1, out.2, by
-      have h := Scan.work_le false (fun p => !p.1.2) (visit (n := n) body) Prod.snd body.cost
-        (fun p _ _ => Nat.add_le_add_left (body.run p.1.1).paid _) start n
-      rw [Nat.min_self, Nat.mul_comm] at h
-      exact h⟩
-  program := .loop n body.program
-  agrees x := Model.visits_scan body.program.eval (fun p => !p.1.2) (visit (n := n) body)
-    (fun p => p.1.1) Prod.snd (by
-      intro p _ i
-      simp only [← body.agrees, visit, and_self]) ((x, true), 2) rfl
+theorem quote_sound {sem : Sem Op} {price : Price Op} (ok : Priced sem price)
+    (p : Prog Op α β) (a : α) (s : Nat) : (p.run sem a s).2.Le (p.quote price) := by
+  induction p generalizing s with
+  | skip | tick | swap | unit | ununit | dist | assoc | inl | inr => exact .refl _
+  | prim op => exact ok op a s
+  | seq x y ih ik =>
+    simp only [run, quote, thenRun]
+    exact Usage.seq_mono (ih _ _) (ik _ _)
+  | first x ih => exact ih _ _
+  | branch x y ih ik =>
+    cases a with
+    | inl a => exact (ih a s).trans (Usage.le_join_left ..)
+    | inr b => exact (ik b s).trans (Usage.le_join_right ..)
+  | loop n body ih =>
+    simp only [run, quote]
+    induction n generalizing a s with
+    | zero => exact .refl _
+    | succ n hk =>
+      simp only [iter, thenRun, Usage.times]
+      exact Usage.seq_mono (ih _ _) (hk _ _)
+  | call body ih => exact Usage.invoke_mono (ih _ _)
 
-end Code
-end V.Core
+theorem check_sound {sem : Sem Op} {price : Price Op} (ok : Priced sem price)
+    {p : Prog Op α β} {limit : Usage} (yes : check price p limit = true)
+    (a : α) (s : Nat) : (p.run sem a s).2.Le limit :=
+  (quote_sound ok p a s).trans (of_decide_eq_true yes)
+
+end Prog
+end V

@@ -1,4 +1,0 @@
-You are the independent author for a programming experiment. Implement the attached public task in V using the supplied public language reference. This is the resource-checked V described in those docs. You have up to three submissions, with compiler diagnostics only after rejection. Return your best complete library in a single fenced code block without surrounding prose. Do not use tools. Write a single self-contained .vlib file, no imports, export exactly opA and opB. Private helpers are allowed. The public signatures for both operations are
-fn opA(mut array a, word x, word y) returns word steps at_most 160*n + 128
-fn opB(mut array a, word x, word y) returns word steps at_most 160*n + 128
-Each operation must be a fixed edit of the input, no growth or allocation, only one frame. The published price is the maximum allowed. No specialization to tests. Handle all cases in the spec.

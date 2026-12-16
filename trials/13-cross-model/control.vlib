@@ -1,3 +1,0 @@
-export opA, opB;
-fn opA(mut array a, word x, word y) returns word steps at_most 160*n + 128 { return 0; }
-fn opB(mut array a, word x, word y) returns word steps at_most 160*n + 128 { return 0; }

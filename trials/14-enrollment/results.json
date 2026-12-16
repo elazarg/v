@@ -1,9 +1,0 @@
-{
-  "cases": 133,
-  "passed": {
-    "A": 133,
-    "B": 133,
-    "control": 88
-  },
-  "different_work": 133
-}

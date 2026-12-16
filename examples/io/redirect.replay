@@ -1,9 +1,0 @@
-read 41
-write 1
-wait
-error
-write 2
-write 1
-read 0a
-write 1
-end

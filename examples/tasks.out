@@ -1,6 +1,0 @@
-draw 20 | work=0 host=5 free=20 held=0 cells=0 slots=0 burned=0
-spawn job worker(3, 4) private=0 required=12 | work=1 host=5 free=19 held=0 cells=0 slots=1 burned=0
-grant job 13 private=13 | work=1 host=5 free=5 held=13 cells=0 slots=1 burned=0
-dispatch job -> 7 returned=3 | work=11 host=5 free=7 held=0 cells=0 slots=0 burned=0
-release 5 | work=0 host=10 free=2 held=0 cells=0 slots=0 burned=0
-total host=10 free=2 work=13 burned=0

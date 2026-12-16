@@ -1,4 +1,0 @@
-// The first addition wraps for every nonzero input.
-fn offset(mut array data, word x) returns word steps at_most 4 {
-  return x + 4294967295 + 8;
-}

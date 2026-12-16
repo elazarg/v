@@ -1,3 +1,0 @@
-fn precedes(word x, word y) returns word steps infer {
-  return (x + 0) < y;
-}
