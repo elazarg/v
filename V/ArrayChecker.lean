@@ -16,7 +16,7 @@ import V.PoolCall
 
 namespace V.Borrow
 
-private def fallthrough : (r : Bool) → Except String (Tail k room r)
+def fallthrough : (r : Bool) → Except String (Tail k room r)
   | false => .ok .finish
   | true => .error "word function can fall through without returning a value"
 
@@ -28,7 +28,7 @@ private def arguments {α : Type} (resolve : String → Except String (α → Wo
       (run vars).map fun xs => ⟨xs.val.toArray, by simp [xs.property, h]⟩⟩
   else throw s!"'{g.decl.name}' expects {g.decl.params.length} word arguments, got {args.length}"
 
-private def writeWord (read : ρ → Timed Word cost) (write : ρ → Word → ρ) (env : ρ) :
+def writeWord (read : ρ → Timed Word cost) (write : ρ → Word → ρ) (env : ρ) :
     Timed ρ (cost + 1) :=
   ((read env).map (write env)).add 1
 
@@ -89,7 +89,7 @@ private def fixedHelper (fs : Table) (name : String) (r : Bool) : Except String 
     throw s!"'{name}' must return no word"
   throw s!"'{name}' cannot require word arguments here"
 
-private abbrev EditContinuation (k : Nat) (r : Bool) :=
+abbrev EditContinuation (k : Nat) (r : Bool) :=
   (slot : Bool) → Except String (Tail k slot r)
 
 mutual
@@ -97,7 +97,7 @@ mutual
 /-- Keep one shared continuation per possible spare-slot state. A branch
     inherits its entry permission. A push consumes it along that path only.
     A return skips the continuation, including its fallthrough obligation. -/
-private def compileBlockTail (rule : LoopRule) (fs : Table) (f : ArrayFn) (room r : Bool)
+def compileBlockTail (rule : LoopRule) (fs : Table) (f : ArrayFn) (room r : Bool)
     (ending : EditContinuation f.params.length r) :
     List ArrayStmt → Except String (Tail f.params.length room r)
   | [] => ending room
@@ -105,7 +105,7 @@ private def compileBlockTail (rule : LoopRule) (fs : Table) (f : ArrayFn) (room 
       (fun slot => compileBlockTail rule fs f slot r ending rest) stmt
 termination_by structural stmts => stmts
 
-private def compileStatement (rule : LoopRule) (fs : Table) (f : ArrayFn) (room r last : Bool)
+def compileStatement (rule : LoopRule) (fs : Table) (f : ArrayFn) (room r last : Bool)
     (next : EditContinuation f.params.length r) :
     ArrayStmt → Except String (Tail f.params.length room r)
   | .branch test yes no => do
@@ -217,7 +217,7 @@ theorem compileTail_indexed (rule : LoopRule) (fs : Table) (f : ArrayFn) (room r
 
 /-- Only a read-only guard chain may precede a fallible operation.
     Once a reservation succeeds the tail has a proof of a spare slot. -/
-private def compileProgram (rule : LoopRule) (fs : Table) (f : ArrayFn) (r : Bool) :
+def compileProgram (rule : LoopRule) (fs : Table) (f : ArrayFn) (r : Bool) :
     List ArrayStmt → Except String (Routine f.params.length r)
   | .guardEq word value result :: rest => do
     let index ← wordIndex f word

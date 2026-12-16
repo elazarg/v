@@ -39,7 +39,7 @@ def compare(cli):
     client = EXAMPLE / 'scan.vlib'
     fast = EXAMPLE / 'compact.vlib'
     output = invoke(cli, 'check', fast, '--against', client, '--scan', 'accumulate')
-    require('verified accumulate' in output and '2 leading scans' in output, output)
+    require('verified accumulate' in output and '2 counted scans' in output, output)
     for compact in (False, True):
         _, _, zero, _ = calculate([], 0, compact)
         _, _, one, _ = calculate([0], 0, compact)
@@ -142,7 +142,7 @@ def scope(cli, tmp):
     candidate.write_text(private)
     command = ('check', candidate, '--against', root, '--scan', 'adjustAll')
     report = invoke(cli, *command)
-    require('1 leading scan,' in report, report)
+    require('1 counted scan,' in report, report)
     candidate.write_text(shadow)
     error = invoke(cli, *command, accept=False)
     require('adjust: candidate must preserve result ==' in error, error)
@@ -150,6 +150,165 @@ def scope(cli, tmp):
     candidate.write_text('export other;\n' + private + shadow.replace('adjust', 'other'))
     error = invoke(cli, *command, accept=False)
     require("no word function 'adjust'" in error, error)
+
+
+def control_flow(cli, tmp):
+    # This private operation stays bound in the enclosing function. Only
+    # the four calls in the counted scans need candidate definitions.
+    client = tmp / 'branches.vlib'
+    provider = tmp / 'edits.vlib'
+    declarations = '''
+    fn mix(word x) returns word steps infer { return x + 1; }
+    fn fold(mut array data, word seed) returns word steps infer {
+      for x in data limit 1 { set seed = x + seed; }
+      return seed;
+    }
+    '''
+    scans = '''
+    fn change(mut array data, word flag) returns word steps infer {
+      let x = mix(1);
+      set x = mix(x);
+      if flag == 0 { return x; }
+      if flag == 1 {
+        for i in 0 .. len(data) { store data[i] firstEdit(x); }
+        for it in data limit 2 { set it = it + x; }
+      } else {
+        if flag == 2 {
+          for i in 0 .. len(data) { store data[i] secondEdit(x); }
+          return x;
+        } else {
+          for i in 0 .. len(data) { store data[i] thirdEdit(x); }
+        }
+      }
+      call fold(data, x) into x;
+      for i in 0 .. len(data) {
+        load data[i] into flag;
+        store data[i] lastEdit(x + flag);
+      }
+      return mix(x);
+    }
+    fn ends(mut array data, word x) returns word steps infer {
+      if x == 0 {
+        for i in 0 .. len(data) { store data[i] firstEdit(x); }
+        return x;
+      } else {
+        for i in 0 .. len(data) { store data[i] secondEdit(x); }
+        return x;
+      }
+    }
+    '''
+    names = ('firstEdit', 'secondEdit', 'thirdEdit', 'lastEdit')
+
+    def library(bad=None, padded=False):
+        code = ''
+        for n, name in enumerate(names, 1):
+            delta = n + int(name == bad)
+            extra = ' + 0' if padded else ''
+            code += f'''fn {name}(word v) returns word steps infer
+                        ensures result == v + {delta} {{ return v + {delta}{extra}; }}
+            '''
+        return code
+
+    client.write_text(library(padded=True) + declarations + scans)
+    provider.write_text(library())
+    command = ('check', provider, '--against', client, '--scan')
+    for name, count in [('change', 4), ('ends', 2)]:
+        report = invoke(cli, *command, name)
+        require(f'{count} counted scans' in report, report)
+    error = invoke(cli, *command, 'fold', accept=False)
+    require('no counted index loop' in error, error)
+    for name in names:
+        provider.write_text(library(name))
+        invoke(cli, 'check', provider)
+        message = invoke(cli, *command, 'change', accept=False)
+        require(f'{name}: candidate must preserve result ==' in message, message)
+
+    # Exercise the compiled edit inside an owner that uses the returned
+    # word to choose a tag. Every path has an independently known result.
+    pool = tmp / 'branches.v'
+    original = tmp / 'original.v'
+    compact = tmp / 'compact.v'
+    owner = '''
+    exits Choice { Early(array); Late(array); }
+    own fn selectPath(array, word flag) returns Choice {
+      borrow change(flag) into result;
+      if result == 3 { wrap Choice.Early; } else { wrap Choice.Late; }
+    }
+    own fn finish(Choice) returns array { match { Early {} Late {} } }
+    '''
+    for flag, values in [(0, [9, 8, 7]), (1, [21, 21, 18]), (2, [5, 5, 5]), (3, [19, 19, 19])]:
+        body = f'''array a; push a 9; push a 8; push a 7;
+                   let answer = call selectPath(a, {flag});
+                   let a = call finish(answer); read a 0; drop a;'''
+        for path, pad in ((original, True), (compact, False)):
+            fixture(path, library(padded=pad) + declarations + scans + owner, body,
+                    steps=2048, frames=6)
+        invoke(cli, 'compare', original, compact)
+        fixture(pool, library() + declarations + scans, f'''
+                  array a; push a 9; push a 8; push a 7; array out;
+                  call change(a, {flag}) then push out; drop out; drop a;
+                ''', steps=2048, frames=6)
+        event, _ = trace_event(invoke(cli, 'trace', pool).splitlines(), 'call change(')
+        require(f'words={values}' in event and fields(event)['result'] == [3, 11, 3, 10][flag], event)
+
+
+def growth(cli, tmp):
+    # The same join receives a longer array from one branch, and an
+    # unused spare permission from the other. Refusal bypasses both.
+    word = '''fn bump(word x) returns word steps infer
+        ensures result == x + 1 { return x + 1; }
+    '''
+    padded = word.replace('return x + 1;', 'return x + 1 + 0;')
+    code = '''
+    fn extend(mut array data, word flag) returns word steps infer {
+      let x = 0;
+      if flag == 0 { return flag; }
+      try reserve data else return;
+      if flag == 1 { push data flag; }
+      for i in 0 .. len(data) {
+        load data[i] into x;
+        store data[i] bump(x);
+      }
+      return x;
+    }
+    fn delegate(mut array data, word flag) returns word steps infer {
+      let x = 0;
+      try call extend(data, flag) into x else return;
+      for i in 0 .. len(data) { store data[i] bump(x); }
+      return x;
+    }
+    '''
+    reference = tmp / 'grow.vlib'
+    candidate = tmp / 'bump.vlib'
+    reference.write_text(padded + code)
+    for name in ('extend', 'delegate'):
+        command = ('check', candidate, '--against', reference, '--scan', name)
+        candidate.write_text(word)
+        report = invoke(cli, *command)
+        require('1 counted scan' in report and 'spare ' in report, report)
+        candidate.write_text(word.replace('+ 1', '+ 2'))
+        require('bump: candidate must preserve' in invoke(cli, *command, accept=False), name)
+        left, right = tmp / 'slow.v', tmp / 'fast.v'
+        for flag, cells, spare in [(0, 2, False), (1, 2, False), (1, 4, False),
+                                    (2, 4, False), (1, 4, True), (2, 4, True)]:
+            prep = 'push data 7; pop data;' if spare else ''
+            body = f'''array data; push data 8; {prep}
+                       call {name}(data, {flag}) else {{}};
+                       drop data;'''
+            for path, impl in ((left, padded), (right, word)):
+                fixture(path, impl + code, body, cells=cells)
+            invoke(cli, 'compare', left, right)
+            event, _ = trace_event(invoke(cli, 'trace', right).splitlines(), f'call {name}(')
+            full = cells == 2 and flag != 0
+            require(('-> full' in event) == full, event)
+            if full:
+                require('result=' not in event and 'words=[8]' in event, event)
+                continue
+            expected = [8] if flag == 0 else [9, 2] if flag == 1 else [9]
+            result = {0: 0, 1: 1, 2: 8}[flag]
+            if name == 'delegate':
+                expected = [result + 1] * len(expected)
+            require(f'words={expected}' in event and fields(event)['result'] == result, event)
 
 
 def controls(cli, tmp):
@@ -187,3 +346,5 @@ if __name__ == '__main__':
         controls(sys.argv[1], Path(directory))
         path_cost(sys.argv[1], Path(directory))
         scope(sys.argv[1], Path(directory))
+        control_flow(sys.argv[1], Path(directory))
+        growth(sys.argv[1], Path(directory))

@@ -296,7 +296,7 @@ private def usage := String.intercalate "\n" [
   "  v check CANDIDATE.vlib --against REFERENCE.vlib NAME [NAME ...]",
   "                                   Compare owning, word, fixed edit or capped stream contracts",
   "  v check WORDS.vlib --against CLIENT.vlib --scan NAME",
-  "                                   Relink word calls in the leading counted scans of NAME",
+  "                                   Relink word calls in the counted scans of NAME",
   "  v trace CLIENT.v                 Run a pool client with the full resource ledger",
   "  v trace-index FILE               Also log indexed array accesses to stderr",
   "  v funding FILE                   Show the minimum opening draw for an admitted pool",

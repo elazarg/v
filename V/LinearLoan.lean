@@ -44,7 +44,7 @@ private def runLoan : Except String (Borrow.Result r ×
   let receipt := loanReceipt p b words space
   return (receipt.1, ⟨receipt.2, loan_covers p args price sound xs b space⟩)
 
-private def fixedLoan : WithResult k .array .array (Borrow.Result r) :=
+def fixedLoan : WithResult k .array .array (Borrow.Result r) :=
   ⟨loanFlow p price, runLoan p args price sound⟩
 
 def borrowFixed : Body k .array .array :=
@@ -99,7 +99,7 @@ theorem borrowFixedInto_run {dest : Port} (helper : Borrow.Tail j false true)
     generalize hrun : (bindWord (fun _ _ => w) wordLimit (fun ys _ => withinLimit w ys) 1 body).run xs _ _ _ = t
     cases t <;> erw [hrun] <;> rfl
 
-private theorem fixedLoan_responsive :
+theorem fixedLoan_responsive :
     (fixedLoan p args price sound).Responsive := by
   intro env x s
   let out := loanReceipt p x (args.map (Operand.read env)) s
@@ -109,6 +109,18 @@ private theorem fixedLoan_responsive :
   simp only [fixedLoan, runLoan]
   erw [entry]
   rfl
+
+theorem fixedLoan_flow {q : Borrow.Tail j false r}
+    (other : ∀ n env, q.quote n (args.map (Operand.read env)) ≤ price.eval n env)
+    (depth : q.depth = p.depth) :
+    (fixedLoan p args price sound).flow = (fixedLoan q args price other).flow := by
+  simp only [fixedLoan, loanFlow, depth]
+
+theorem fixedLoan_delivers :
+    ((fixedLoan p args price sound).deliver.run xs b space (fun _ => .ok ())).map
+      (fun u => u.val.out) =
+    let t := p.run b (args.map (Operand.read xs)) (by simp)
+    .ok ⟨t.after, t.result⟩ := rfl
 
 theorem Responsive.borrowFixed : (Code.borrowFixed p args price sound).Responsive :=
   (fixedLoan_responsive p args price sound).discard

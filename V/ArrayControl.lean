@@ -72,7 +72,7 @@ def compile (rules : ControlRules β) (ending : Except String β) : List ArraySt
   | stmt :: rest => rules.statement rest.isEmpty (fun _ => rules.compile ending rest) stmt
 termination_by structural stmts => stmts
 
-private def statement (rules : ControlRules β) (last : Bool) (next : Unit → Except String β) :
+def statement (rules : ControlRules β) (last : Bool) (next : Unit → Except String β) :
     ArrayStmt → Except String β
   | .ret v => do
     unless last do throw "return must end its block"

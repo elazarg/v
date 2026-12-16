@@ -99,8 +99,8 @@ def run : IO Unit := do
   let proof ← fromExcept (Relink.checkClient words fs scope client.decl.body)
   let buf : Buffer := ⟨#[4, 0, 1, 4294967295, 3], 8, by decide⟩
   let vs := Vector.replicate client.decl.params.length (8 : Word)
-  let before := (proof.before.init init.frame).run buf vs (by intro h; contradiction)
-  let after := (proof.after.init init.frame).run buf vs (by intro h; contradiction)
+  let before := (proof.before.init init.frame).code.run buf vs 0
+  let after := (proof.after.init init.frame).code.run buf vs 0
   requireCheck "the relinked executable carries state through both scans and the return"
     (proof.count == 2 && before.after.data == #[14, 8, 8, 0, 17] &&
       before.after.data == after.after.data && before.after.capacity == after.after.capacity &&
