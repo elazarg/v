@@ -237,6 +237,13 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Deriv
     return ⟨c, step.seq rest⟩
   let finish (step : Result f.params.length a) := continueWith ⟨step.1, .last step.2⟩
   match stmt with
+    | .owners line shape =>
+      let _ ← (Pattern.check a shape).mapError (atLine line "owners")
+      unless shape.names.Nodup do throw (atLine line "owners" "duplicate owner label")
+      for name in shape.names do
+        if ["first", "second", "self"].contains name then
+          throw (atLine line "owners" s!"reserved owner label '{name}'")
+      compileBlock arrays ts fs f a tail
     | .checkpoint line claim =>
       let goals ← claim.toList.mapM fun c => do
         let goal ← (measureGoal ts none a f.params c).mapError fun msg => s!"line {line}: checkpoint: {msg}"

@@ -152,6 +152,7 @@ private def ownArg (arg : OwnArg) : List String :=
 
 private partial def ownStmt (s : OwnStmt) : List String :=
   (variants% V.OwnStmt)[s.ctorIdx]! :: match s with
+    | .owners _ shape => ownShape shape
     | .word _ e => expr e
     | .commit args => args.flatMap ownArg
     | .branch test yes no => expr test ++ yes.flatMap ownStmt ++ no.flatMap ownStmt

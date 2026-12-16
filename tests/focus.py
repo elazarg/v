@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 
 from loan import check_array, check_summary, fixture, receipt, reject, total
-from selection_baseline import fields, trace_event
+from selection_baseline import array_words, fields, trace_event
 from shortlist import ROOT, invoke, require
 
 
@@ -224,12 +224,103 @@ def check_product_entry(cli, path):
     total(invoke(cli, 'trace', path).splitlines(), free=0, work=9)
 
 
+def layouts(leaves, path=()):
+    """Enumerate parenthesizations and their positional spellings."""
+    if len(leaves) == 1:
+        yield '{' + leaves[0] + '}', {leaves[0]: path}
+    for i in range(1, len(leaves)):
+        for l, ls in layouts(leaves[:i], path + ('first',)):
+            for r, rs in layouts(leaves[i:], path + ('second',)):
+                yield f'({l}, {r})', ls | rs
+
+
+def check_labels(cli, path):
+    other = path.with_name('positional.v')
+    helper = '''
+      fn bump(mut array a, word amount) returns word steps infer {
+        for x in a { set x = x + amount; return x; }
+        return amount;
+      }
+    '''
+    for size in range(2, 5):
+        # The original contents, lengths and the returned words distinguish
+        # every slot. An incorrect projection can still meet all the budgets.
+        slots = ['west', 'north', 'east', 'south'][:size]
+        data = {slot: [10 * i + 7] + [99] * i for i, slot in enumerate(slots)}
+        seed = ''.join(f'array {k}; ' + ''.join(f'push {k} {v}; ' for v in xs)
+                       for k, xs in data.items())
+        words = {k: data[k][0] + len(data[slots[i-1]]) for i, k in enumerate(slots)}
+        for tree, routes in layouts(slots):
+            types = tree.format(**dict.fromkeys(slots, 'array'))
+            pattern = tree.format(**{name: name for name in slots})
+            body = seed + f'let {pattern} = call blend({pattern}); ' + ''.join(
+                f'drop {name}; ' for name in slots)
+            for target, named in ((path, True), (other, False)):
+                prefix = {k: k if named else '.'.join(routes[k]) for k in slots}
+                steps = [f'owners {pattern};'] if named else []
+                for i, name in enumerate(slots):
+                    length = f'min(len({prefix[slots[i-1]]}), 9)'
+                    steps.append(f'borrow {prefix[name]}.bump({length}) into v{i};')
+                for i, name in enumerate(slots):
+                    stmt = f'borrow bump(v{(i + 1) % size});'
+                    for side in ([f'focus {name}'] if named else reversed(routes[name])):
+                        stmt = f'{side} {{ {stmt} }}'
+                    steps.append(f'if v{i} {{ {stmt} }} else {{}}')
+                code = helper + f'own fn blend({types}) returns {types} {{ {" ".join(steps)} }}'
+                fixture(target, code, body, cells=32, steps=4096)
+            trace = invoke(cli, 'trace', path)
+            require(trace == invoke(cli, 'trace', other), pattern)
+            require('same data' in invoke(cli, 'compare', path, other), pattern)
+            for i, k in enumerate(slots):
+                event, _ = trace_event(trace.splitlines(), f'drop {k} ')
+                expected = [words[k] + words[slots[(i + 1) % size]]] + data[k][1:]
+                require(array_words(event) == expected, (pattern, event, expected))
+
+    def pair(steps):
+        return helper + 'own fn run(array, array) returns (array, array) { ' + steps + ' }'
+
+    labels = 'owners (buffer, output); '
+    move = 'reorder (a, b) to (b, a); '
+    use = 'borrow output.bump(3) into value;'
+    for code, error in (
+        ('owners (x, x);', 'duplicate owner label'),
+        ('owners (x, first);', 'reserved owner label'),
+        ('owners (self, out);', 'reserved owner label'),
+        ('owners x;', 'expected a pair of owner handles'),
+        ('owners (x, (y, z));', 'expected a single handle'),
+        (labels + 'if 0 { focus missing {} } else {}', "unknown owner label 'missing'"),
+        ('if 1 { ' + labels + '} else {} ' + use, "unknown owner label 'output'"),
+        (labels + move + use, "unknown owner label 'output'"),
+        (labels + 'if 0 { ' + move + '} else {} ' + use, "unknown owner label 'output'"),
+        (labels + 'focus buffer { ' + use + ' }', "unknown owner label 'output'"),
+        (labels + 'save 0; take old; ' + use, "unknown owner label 'output'"),
+    ):
+        fixture(path, pair(code))
+        reject(cli, path, error)
+
+    # Labels cannot open a nominal payload, even if the author knows its shape.
+    fixture(path, '''linear Box { Wrapped(array, array); }
+      own fn open(Box) returns Box { owners (a, b); }''')
+    reject(cli, path, 'expected a single handle')
+
+    # Explicit rebinding after a permutation targets the original output
+    # under its new position. A same-typed permutation cannot hide stale names.
+    fixture(path, pair(labels + move + 'owners (output, buffer); ' + use), '''
+      array a; push a 5; array b; push b 7;
+      let (b, a) = call run(a, b); drop a; drop b;
+    ''')
+    lines = invoke(cli, 'trace', path).splitlines()
+    check_array(lines, 'drop a ', [5], 1)
+    check_array(lines, 'drop b ', [10], 1)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('cli', nargs='?', type=Path, default=ROOT / '.lake/build/bin/v')
     cli = parser.parse_args().cli.resolve()
     with tempfile.TemporaryDirectory() as temporary:
         path = Path(temporary) / 'focus.v'
+        check_labels(cli, path)
         check_reorder(cli, path)
         check_focus(cli, path)
         check_focus_zero(cli, path)

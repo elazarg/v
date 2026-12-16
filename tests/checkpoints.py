@@ -27,7 +27,8 @@ def paired(cli, path):
     require('minimum-initial=49' in funding, funding)
     # Changing the proof grouping may tighten the grant. It must not add a
     # frame or change either refusal, the retained capacities or work.
-    for hint in ('checkpoint;', CHECK + ' checkpoint;', ''):
+    named = 'owners (data, index); checkpoint spare data >= records;'
+    for hint in ('checkpoint;', CHECK + ' checkpoint;', named, ''):
         path.write_text(code.replace(CHECK, hint).replace(BUDGET, '' if not hint else BUDGET))
         require(invoke(cli, 'funding', path) == funding, hint)
         invoke(cli, 'trace', path, '--draw', '49')
@@ -36,6 +37,7 @@ def paired(cli, path):
             require(invoke(cli, 'trace', path, '--cells', str(c)) == expected, (hint, c))
 
     for old, new, why in (
+        (CHECK, named.replace('spare data', 'spare index'), 'checkpoint: cannot prove'),
         (CHECK, 'checkpoint spare first >= offsets;', 'checkpoint: cannot prove'),
         (CHECK, 'checkpoint spare second >= offsets;', 'checkpoint: cannot prove'),
         (CHECK, 'checkpoint spare first >= input.first.spare;', 'checkpoint needs a word'),

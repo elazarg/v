@@ -205,7 +205,8 @@ def check_journal(cli, path):
     shutil.copy(LIBRARY / 'journal.vlib', path.parent)
     client = reference.with_suffix('.v').read_text()
     original = reference.read_text()
-    direct = original.replace('first.appendRecord(item)', 'first.append(item, 0)')
+    direct = original.replace('journal.appendRecord(item)', 'journal.append(item, 0)')
+    require(direct != original, 'missing journal helper call')
     summaries = []
     for code, saving in ((original, 0), (direct, 3)):
         candidate.write_text(code)

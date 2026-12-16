@@ -77,7 +77,7 @@ private def OwnStmt.mapExpressions (f : Expr → Except String Expr) :
       return .cases side arms
   | .borrowThen path fn args dest yes no =>
       return .borrowThen path fn args dest (← yes.mapM (mapExpressions f)) (← no.mapM (mapExpressions f))
-  | stmt@(.checkpoint ..) | stmt@(.save ..) | stmt@(.take ..) | stmt@(.commit ..) | stmt@.start
+  | stmt@(.owners ..) | stmt@(.checkpoint ..) | stmt@(.save ..) | stmt@(.take ..) | stmt@(.commit ..) | stmt@.start
   | stmt@(.reserve ..) | stmt@(.trim ..) | stmt@(.fill ..) | stmt@.cancel | stmt@(.wrap ..)
   | stmt@(.call ..) | stmt@(.borrow ..) | stmt@(.borrowInto ..) | stmt@(.reorder ..) => pure stmt
 decreasing_by

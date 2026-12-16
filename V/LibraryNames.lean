@@ -36,7 +36,7 @@ private def renameOwnStmt (names : Names) (stmt : OwnStmt) : OwnStmt :=
   | .focus side body => .focus side (body.map names.renameOwnStmt)
   | .cases side arms => .cases side (arms.map fun arm => (arm.1, arm.2.map names.renameOwnStmt))
   | .checkpoint .. | .save .. | .take .. | .word .. | .commit .. | .start | .advance ..
-  | .reserve .. | .trim .. | .fill .. | .cancel | .reorder .. => stmt
+  | .owners .. | .reserve .. | .trim .. | .fill .. | .cancel | .reorder .. => stmt
 decreasing_by
   all_goals decreasing_tactic
   have := List.sizeOf_lt_of_mem ‹arm ∈ arms›

@@ -1,4 +1,4 @@
-import V.PoolSyntax
+import V.OwnerLabels
 import V.Parser.Tokens
 
 namespace V.Parser
@@ -50,7 +50,7 @@ partial def parseArrayLength (tokens : List Token) (owned : Bool := false) : Exc
   return (array, ← expect (.symbol ')') rest)
 
 inductive ExprMode where
-  | plain | array | owned | pool
+  | plain | array | owned (labels : Option OwnShape) | pool
   deriving BEq, Inhabited
 
 mutual
@@ -83,20 +83,23 @@ mutual
     match mode, tokens with
     | .array, ⟨.word "len", _⟩ :: ⟨.symbol '(', _⟩ :: _ =>
       throw "array word expressions cannot read len(...), pass a checked word count or count during traversal"
-    | .pool, ⟨.word "len", _⟩ :: ⟨.symbol '(', _⟩ :: _
-    | .owned, ⟨.word "len", _⟩ :: ⟨.symbol '(', _⟩ :: _ =>
-      let (path, rest) ← parseArrayLength tokens (mode == .owned)
-      return (.length path, rest)
+    | .pool, ⟨.word "len", _⟩ :: ⟨.symbol '(', _⟩ :: _ =>
+      let (name, rest) ← parseArrayLength tokens
+      return (.length name, rest)
+    | .owned labels, ⟨.word "len", _⟩ :: ⟨.symbol '(', _⟩ :: _ =>
+      let (name, rest) ← parseArrayLength tokens true
+      let path := (labels.bind (·.route name)).map OwnShape.fieldPath
+      return (.length (path.getD name), rest)
     | .array, ⟨.word "min", _⟩ :: ⟨.symbol '(', _⟩ :: rest
     | .pool, ⟨.word "min", _⟩ :: ⟨.symbol '(', _⟩ :: rest
-    | .owned, ⟨.word "min", _⟩ :: ⟨.symbol '(', _⟩ :: rest =>
+    | .owned _, ⟨.word "min", _⟩ :: ⟨.symbol '(', _⟩ :: rest =>
       let (x, rest) ← parseExpr rest mode
       let rest ← expect (.symbol ',') rest
       let (y, rest) ← parseExpr rest mode
       return (.min x y, ← expect (.symbol ')') rest)
     | .array, ⟨.word "select", _⟩ :: ⟨.symbol '(', _⟩ :: rest
     | .pool, ⟨.word "select", _⟩ :: ⟨.symbol '(', _⟩ :: rest
-    | .owned, ⟨.word "select", _⟩ :: ⟨.symbol '(', _⟩ :: rest =>
+    | .owned _, ⟨.word "select", _⟩ :: ⟨.symbol '(', _⟩ :: rest =>
       let (condition, rest) ← parseExpr rest mode
       let rest ← expect (.symbol ',') rest
       let (yes, rest) ← parseExpr rest mode
@@ -104,7 +107,7 @@ mutual
       let (no, rest) ← parseExpr rest mode
       return (.select condition yes no, ← expect (.symbol ')') rest)
     | .array, ⟨.word name, _⟩ :: ⟨.symbol '(', _⟩ :: rest
-    | .owned, ⟨.word name, _⟩ :: ⟨.symbol '(', _⟩ :: rest
+    | .owned _, ⟨.word name, _⟩ :: ⟨.symbol '(', _⟩ :: rest
     | .pool, ⟨.word name, _⟩ :: ⟨.symbol '(', _⟩ :: rest =>
       if let ⟨.symbol ')', _⟩ :: after := rest then return (.invoke name [] none, after)
       let (arg, rest) ← parseExpr rest mode

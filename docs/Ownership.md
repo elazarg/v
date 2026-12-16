@@ -67,6 +67,33 @@ The [stereo library](../examples/library/duplex.vlib) uses this distinction to a
 
 The [print client](../examples/library/spool.v) uses a nested product for three outstanding requests. It releases the original first, retracts the spare, then finishes the archive. Held credits fall from nine to six, three and zero.
 
+### Named owner slots
+
+The [median reader](../examples/library/median.vlib) opens an even-sized median state. It now holds a pair of heaps and a separate report. Name that layout once and use the names in both arms.
+
+```v
+owners ((lower, upper), report);
+word present = min(len(lower), 1);
+if present {
+  borrow lower.rootOr(0) into low;
+  borrow upper.rootOr(0) into high;
+  first { wrap Median.Even; }
+  call publishMiddle(low, high);
+} else {
+  first { wrap Median.Even; }
+  wrap Reading.Empty;
+}
+```
+
+`owners` labels each visible leaf exactly once. The pattern must match the whole current product. A nominal type counts as one leaf until an authorized match exposes its payload. Keep labels distinct and leave `first`, `second` and `self` for positional paths. Labels and local words have separate scopes.
+
+- Use a label in `len(lower)`, a projected loan, `focus lower { ... }` or a checkpoint such as `checkpoint spare report >= 1;`. A label at the root or one level down can also select a `match`. Use `focus` to match deeper inside a product when only that component needs to change.
+- A label names a **slot**. In the [journal example](#using-a-word-only-on-success), `focus index` changes that slot from an array to a tagged result. The next statement can `match index`. The focus body sees only its own component. It cannot access the sibling by name.
+- Word bindings, checkpoints and `borrow ... into` keep the labels. Both arms of an `if` or a `then word` loan inherit them. They survive the join only if both arms preserve the named slots. New labels inside a branch stay local.
+- After a change of layout, declare the new pattern explicitly. For example, after `reorder (a, b) to (b, a);`, write `owners (output, input);` if the original order was input then output. The old names expire even for two arrays of the same type. Whole-owner calls, saves, takes, scratch scopes and matches also end the old scope. A match arm can give its payload fresh names.
+
+The declaration costs no steps, cells or frames. Selecting `lower` for a loan costs the same two projection steps as `first.first`. The [lookup proof](../V/OwnerLabelProof.lean) connects each resolved path to the corresponding pool binding for every value of the checked type. The [tests](../tests/focus.py) compare positional and named traces for every binary grouping of two to four arrays and independently calculate the expected updates.
+
 ## Borrowing an array function
 
 Inside an `own fn`, `borrow encode(previous);` lends the current array to a fixed-length helper. The owner gets the edited array back at the same length and capacity. The bare form discards any returned scalar. The helper cannot retain a reference or suspend the loan. Fixed-length calls preserve existing facts about spare capacity. The [Lean receipt](../V/LinearLoan.lean) covers the returned buffer, frame depth, exact refund and zero extra cells.
@@ -140,9 +167,10 @@ own fn submitReading(array, array, word sample) returns (array, array) {
 The [journal index](../examples/library/journal-index.vlib) appends a record to the first array and uses the returned check word to update the second. The helper computes the additive inverse of the new sum modulo 2³². A correct answer can be zero.
 
 ```v
-borrow first.appendRecord(item) then word check {
-  second { commit(check); }
-  match second {
+owners (journal, index);
+borrow journal.appendRecord(item) then word check {
+  focus index { commit(check); }
+  match index {
     ok { wrap JournalUpdate.Indexed; }
     short { wrap JournalUpdate.Unindexed; }
   }

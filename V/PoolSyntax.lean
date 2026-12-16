@@ -251,6 +251,8 @@ structure MeasureClaim where
   deriving Repr, Inhabited
 
 inductive OwnStmt where
+  /-- Check the shape used for source projections before erasing the labels. -/
+  | owners (line : Nat) (shape : OwnShape)
   | checkpoint (line : Nat) (goal : Option MeasureClaim)
   | save (value : OwnArg)
   | take (name : String)
@@ -293,7 +295,7 @@ def OwnStmt.references : OwnStmt → List OwnReference
   | .branch _ yes no | .scratch yes no => yes.flatMap references ++ no.flatMap references
   | .focus _ body => body.flatMap references
   | .cases _ arms => arms.flatMap fun arm => arm.2.flatMap references
-  | .checkpoint .. | .save .. | .take .. | .word .. | .commit .. | .start | .advance ..
+  | .owners .. | .checkpoint .. | .save .. | .take .. | .word .. | .commit .. | .start | .advance ..
   | .reserve .. | .trim .. | .fill .. | .cancel | .reorder .. => []
 decreasing_by
   all_goals decreasing_tactic

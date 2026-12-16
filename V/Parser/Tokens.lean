@@ -129,15 +129,21 @@ def parseText (tokens : List Token) : Except String (String × List Token) :=
 /-- All braced statement blocks consume the closing brace. The item parser
     consumes any statement terminator. Collect in reverse so both list and
     tree forms can finish with a tail-recursive pass. -/
-private partial def collectBody (context : String)
-    (item : List Token → Except String (α × List Token)) (tokens : List Token)
+partial def collectScopedBody (context : String) (scope : σ)
+    (item : σ → List Token → Except String (α × σ × List Token)) (tokens : List Token)
     (reversed : List α) : Except String (List α × List Token) := do
   match tokens with
   | ⟨.symbol '}', _⟩ :: rest => return (reversed, rest)
   | ⟨.eof, _⟩ :: _ | [] => expected ("'}' to close the " ++ context) tokens
   | _ =>
-    let (x, rest) ← item tokens
-    collectBody context item rest (x :: reversed)
+    let (x, scope, rest) ← item scope tokens
+    collectScopedBody context scope item rest (x :: reversed)
+
+private def collectBody (context : String) (item : List Token → Except String (α × List Token))
+    (tokens : List Token) (reversed : List α) : Except String (List α × List Token) :=
+  collectScopedBody context () (fun _ ts => do
+    let (x, rest) ← item ts
+    return (x, (), rest)) tokens reversed
 
 def parseBody (context : String) (item : List Token → Except String (α × List Token))
     (tokens : List Token) : Except String (List α × List Token) := do

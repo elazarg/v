@@ -40,7 +40,8 @@ prove {
   match {
     Oversize { wrap Kruskal.Oversize; wrap KruskalEdge.Invalid; }
     Active {
-      word vertices = min(2147483648, len(second.second.second));
+      owners (previous, (totalHigh, (totalLow, forest)));
+      word vertices = min(2147483648, len(forest));
       if (left >= vertices) + (right >= vertices) {
         wrap Kruskal.Active;
         wrap KruskalEdge.Invalid;

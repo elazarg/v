@@ -53,14 +53,27 @@ private def projectionPrefix : List Token → List Bool × List Token
     (true :: path, tail)
   | tokens => ([], tokens)
 
-private def parseOperands (tokens : List Token) (allowEmpty : Bool) :
+private def namedPath (labels : Option OwnShape) (name : String) (line : Nat) :
+    Except String (List Bool) := do
+  let some path := labels.bind (·.route name)
+    | throw s!"line {line}: unknown owner label '{name}'"
+  return path
+
+private def loanPath (labels : Option OwnShape) (tokens : List Token) :
+    Except String (List Bool × List Token) := do
+  if let ⟨.word name, line⟩ :: ⟨.symbol '.', _⟩ :: rest := tokens then
+    if name != "first" && name != "second" then
+      return (← namedPath labels name line, rest)
+  return projectionPrefix tokens
+
+private def parseOperands (labels : Option OwnShape) (tokens : List Token) (allowEmpty : Bool) :
     Except String (List Expr × List Token) := do
   let tokens ← expect (.symbol '(') tokens
   if let ⟨.symbol ')', _⟩ :: rest := tokens then
     if allowEmpty then return ([], rest)
     return ← expected "a word expression such as a natural number or word parameter name" tokens
-  let (arg, rest) ← parseExpr tokens .owned
-  let (args, rest) ← parseCommaTail (parseExpr · .owned) rest [arg]
+  let (arg, rest) ← parseExpr tokens (.owned labels)
+  let (args, rest) ← parseCommaTail (parseExpr · (.owned labels)) rest [arg]
   return (args, ← expect (.symbol ')') rest)
 
 /-- Expand a source statement once its index in the block is known.
@@ -107,7 +120,8 @@ private def parseMeasurePath (tokens : List Token) (endToken : Lexeme) :
     else expected s!"'first', 'second', or {endToken.describe}" tokens
   | [] => expected s!"'first', 'second', or {endToken.describe}" tokens
 
-private def parseMeasureClaim (exitTag : Option String) (tokens : List Token) :
+private def parseMeasureClaim (exitTag : Option String) (tokens : List Token)
+    (labels : Option OwnShape := none) :
     Except String (MeasureClaim × List Token) := do
   let (target, rest) ← match tokens with
     | ⟨.word "spare", _⟩ :: rest => pure ("spare", rest)
@@ -115,7 +129,11 @@ private def parseMeasureClaim (exitTag : Option String) (tokens : List Token) :
       let (name, rest) ← parseName (← expect (.word "measure") tokens) "a measure name"
       if name == "spare" then throw "'spare' is reserved for arrays"
       pure (name, rest)
-  let (path, rest) ← parseMeasurePath rest (.paired '>' '=')
+  let (path, rest) ← match labels, rest with
+    | some layout, ⟨.word n, _⟩ :: tail =>
+      if let some path := layout.route n then pure (path, tail)
+      else parseMeasurePath rest (.paired '>' '=')
+    | _, _ => parseMeasurePath rest (.paired '>' '=')
   let rest ← expect (.paired '>' '=') rest
   match rest with
   | ⟨.word "input", _⟩ :: ⟨.symbol '.', _⟩ :: rest =>
@@ -126,11 +144,36 @@ private def parseMeasureClaim (exitTag : Option String) (tokens : List Token) :
     let (width, rest) ← parseProofOperand rest
     return ({ exitTag, path, target, source := .word width }, rest)
 
+/-- A focus may replace a named slot, even changing its type. Its
+    enclosing pair and the sibling are still in place. For deeper paths
+    check that no intervening operation can rearrange named components.
+    A join keeps the incoming names only when both arms preserve them. -/
+private def keepsSlots (shape : OwnShape) : OwnStmt → Bool
+  | .word .. | .checkpoint .. | .borrowInto .. | .owners .. => true
+  | .branch _ yes no | .borrowThen _ _ _ _ yes no =>
+    yes.all (fun x => keepsSlots shape x) && no.all (fun x => keepsSlots shape x)
+  | .focus side body => match shape with
+    | .name _ => false
+    | .pair l r =>
+      let part := if side then r else l
+      match part with
+      | .name _ => true
+      | .pair .. => body.all (fun x => keepsSlots part x)
+  | _ => false
+termination_by stmt => sizeOf stmt
+
+private def afterStep (labels : Option OwnShape) : OwnStmt → Option OwnShape
+  | .owners _ shape => some shape
+  | stmt => labels.filter (keepsSlots · stmt)
+
 mutual
-  private partial def parseOwnBody (depth : Nat) (tokens : List Token) :
-      Except String (List OwnStmt × List Token) := do
-    let (steps, rest) ← parseBody "owned function block" (parseOwnStmt depth) tokens
-    return ((steps.mapIdx fun i step => step i).flatten, rest)
+  private partial def parseOwnBody (depth : Nat) (tokens : List Token)
+      (labels : Option OwnShape := none) : Except String (List OwnStmt × List Token) := do
+    let (steps, rest) ← collectScopedBody "owned function block" (0, labels) (fun (i, names) ts => do
+      let (step, rest) ← parseOwnStmt depth names ts
+      let stmts := step i
+      return (stmts, (i + 1, stmts.foldl afterStep names), rest)) tokens []
+    return (steps.reverse.flatten, rest)
 
   private partial def parseOwnArms (depth : Nat) (tokens : List Token)
       (reversed : List (String × List OwnStmt)) :
@@ -143,39 +186,44 @@ mutual
       let (body, rest) ← parseOwnBody depth rest
       parseOwnArms depth rest ((tag, body) :: reversed)
 
-  private partial def parseOwnStmt (depth : Nat) (tokens : List Token) :
+  private partial def parseOwnStmt (depth : Nat) (labels : Option OwnShape) (tokens : List Token) :
       Except String (OwnStep × List Token) := do
     let simple (stmt : OwnStmt) (rest : List Token) : OwnStep × List Token :=
       (fun _ => [stmt], rest)
     let unary (ctor : OwnArg → OwnStmt) (rest : List Token) := do
-      let (arg, rest) ← parseExpr rest .owned
+      let (arg, rest) ← parseExpr rest (.owned labels)
       return (unaryStep depth arg ctor, ← expect (.symbol ';') rest)
-    let focus (right : Bool) (rest : List Token) := do
+    let focus (path : List Bool) (rest : List Token) := do
+      let side :: inner := path | throw "focus requires a component of a pair"
       let (body, rest) ← parseOwnBody (depth + 1) (← expect (.symbol '{') rest)
-      return simple (.focus right body) rest
-    let alternatives (rest : List Token) := do
-      let (yes, rest) ← parseOwnBody (depth + 1) (← expect (.symbol '{') rest)
+      let nested := inner.foldr (fun right block => [OwnStmt.focus right block]) body
+      return simple (.focus side nested) rest
+    let alternatives (rest : List Token) (success : Option OwnShape) := do
+      let (yes, rest) ← parseOwnBody (depth + 1) (← expect (.symbol '{') rest) success
       let rest ← expect (.word "else") rest
-      let (no, rest) ← parseOwnBody (depth + 1) (← expect (.symbol '{') rest)
+      let (no, rest) ← parseOwnBody (depth + 1) (← expect (.symbol '{') rest) labels
       return (yes, no, rest)
     let invocation (description : String) (rest : List Token) := do
       let (fn, rest) ← parseName rest description
-      let (args, rest) ← parseOperands rest true
+      let (args, rest) ← parseOperands labels rest true
       return (fn, args, rest)
     match tokens with
+    | ⟨.word "owners", line⟩ :: rest =>
+      let (shape, rest) ← parseOwnShape rest "an owner label"
+      return simple (.owners line shape) (← expect (.symbol ';') rest)
     | ⟨.word "word", _⟩ :: rest =>
       let (name, rest) ← parseName rest "a local word name"
-      let (expr, rest) ← parseExpr (← expect (.symbol '=') rest) .owned
+      let (expr, rest) ← parseExpr (← expect (.symbol '=') rest) (.owned labels)
       return simple (.word name expr) (← expect (.symbol ';') rest)
     | ⟨.word "if", _⟩ :: rest =>
-      let (test, rest) ← parseExpr rest .owned
-      let (yes, no, rest) ← alternatives rest
+      let (test, rest) ← parseExpr rest (.owned labels)
+      let (yes, no, rest) ← alternatives rest labels
       return simple (.branch test yes no) rest
     | ⟨.word "checkpoint", line⟩ :: rest =>
       let (goal, rest) ← match rest with
         | ⟨.symbol ';', _⟩ :: _ => pure (none, rest)
         | ⟨.word "measure", _⟩ :: _ | ⟨.word "spare", _⟩ :: _ => do
-          let (claim, rest) ← parseMeasureClaim none rest
+          let (claim, rest) ← parseMeasureClaim none rest labels
           pure (some claim, rest)
         | _ => expected "'spare', 'measure' or ';' after 'checkpoint'" rest
       return simple (.checkpoint line goal) (← expect (.symbol ';') rest)
@@ -184,10 +232,10 @@ mutual
       let (name, rest) ← parseName rest "a local word name"
       return simple (.take name) (← expect (.symbol ';') rest)
     | ⟨.word "scratch", _⟩ :: rest =>
-      let (yes, no, rest) ← alternatives rest
+      let (yes, no, rest) ← alternatives rest none
       return simple (.scratch yes no) rest
     | ⟨.word "commit", _⟩ :: rest =>
-      let (args, rest) ← parseOperands rest false
+      let (args, rest) ← parseOperands labels rest false
       return (operandStep depth args .commit, ← expect (.symbol ';') rest)
     | ⟨.word "start", _⟩ :: rest => return simple .start (← expect (.symbol ';') rest)
     | ⟨.word "advance", _⟩ :: rest =>
@@ -197,7 +245,7 @@ mutual
       return simple (.advance item edit) (← expect (.symbol ';') rest)
     | ⟨.word "reserve", _⟩ :: rest => unary .reserve rest
     | ⟨.word "trim", _⟩ :: rest => do
-      let (arg, rest) ← parseExpr rest .owned
+      let (arg, rest) ← parseExpr rest (.owned labels)
       let (side, rest) ← match rest with
         | ⟨.word "from", _⟩ :: more => match more with
           | ⟨.word "front", _⟩ :: tail => pure (TrimEnd.front, tail)
@@ -213,18 +261,28 @@ mutual
       let (tag, rest) ← parseName rest "a linear type case tag"
       return simple (.wrap typeName tag) (← expect (.symbol ';') rest)
     | ⟨.word "match", _⟩ :: rest =>
-      let (side, rest) := match rest with
-        | ⟨.word "first", _⟩ :: rest => (some false, rest)
-        | ⟨.word "second", _⟩ :: rest => (some true, rest)
-        | _ => (none, rest)
+      let (side, rest) ← match rest with
+        | ⟨.word "first", _⟩ :: rest => pure (some false, rest)
+        | ⟨.word "second", _⟩ :: rest => pure (some true, rest)
+        | ⟨.word name, line⟩ :: rest => do
+          match ← namedPath labels name line with
+          | [] => pure (none, rest)
+          | [side] => pure (some side, rest)
+          | _ => throw s!"line {line}: use focus {name} to match a nested owner"
+        | _ => pure (none, rest)
       let (arms, rest) ← parseOwnArms (depth + 1) (← expect (.symbol '{') rest) []
       return simple (.cases side arms) rest
     | ⟨.word "reorder", _⟩ :: rest =>
       let (source, rest) ← parseOwnShape rest "an input owner label"
       let (target, rest) ← parseOwnShape (← expect (.word "to") rest) "an output owner label"
       return simple (.reorder source target) (← expect (.symbol ';') rest)
-    | ⟨.word "first", _⟩ :: rest => focus false rest
-    | ⟨.word "second", _⟩ :: rest => focus true rest
+    | ⟨.word "first", _⟩ :: rest => focus [false] rest
+    | ⟨.word "second", _⟩ :: rest => focus [true] rest
+    | ⟨.word "focus", line⟩ :: rest =>
+      let (name, rest) ← parseName rest "an owner label"
+      let path ← namedPath labels name line
+      if path.isEmpty then throw s!"line {line}: focus requires a component of a pair"
+      focus path rest
     | ⟨.word "call", _⟩ :: rest =>
       let (mode, rest) := match rest with
         | ⟨.word "contract", _⟩ :: (tail@(⟨.word _, _⟩ :: _)) => (CallMode.contract, tail)
@@ -232,7 +290,7 @@ mutual
       let (fn, args, rest) ← invocation "an owned function name" rest
       return (operandStep depth args (.call mode fn), ← expect (.symbol ';') rest)
     | ⟨.word "borrow", _⟩ :: rest =>
-      let (path, rest) := projectionPrefix rest
+      let (path, rest) ← loanPath labels rest
       let (fn, args, rest) ← invocation "an array function name" rest
       match rest with
       | ⟨.word "into", _⟩ :: rest =>
@@ -240,7 +298,7 @@ mutual
         return (operandStep depth args (.borrowInto path fn · dest), ← expect (.symbol ';') rest)
       | ⟨.word "then", _⟩ :: rest =>
         let (dest, rest) ← parseName (← expect (.word "word") rest) "a local word name"
-        let (yes, no, rest) ← alternatives rest
+        let (yes, no, rest) ← alternatives rest labels
         let stmt := operandStep depth args (.borrowThen path fn · dest yes no)
         return (stmt, ← expect (.symbol ';') rest)
       | _ =>

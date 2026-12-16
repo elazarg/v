@@ -221,6 +221,7 @@ import V
 #check V.Relink.Client.receipt
 #check V.Relink.Tails.into
 #check V.Pool.State.same_call
+#check V.Linear.Pattern.route_lookup
 #check V.Pool.ownerValue_injective
 #check V.Pool.Comparison.sound
 #check V.Pool.check_sound

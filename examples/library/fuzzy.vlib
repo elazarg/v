@@ -21,9 +21,10 @@ prove {
   on TooLong grant <= 23, extra_cells <= 0, growth <= 0;
   progress with 0 free_cells;
 } {
-  word report = min(len(second), 1);
-  word rows = min(len(first.first), 4294967295);
-  word columns = min(len(first.second), 4294967295);
+  owners ((text, pattern), output);
+  word report = min(len(output), 1);
+  word rows = min(len(text), 4294967295);
+  word columns = min(len(pattern), 4294967295);
   if report == 0 { wrap Similarity.NoReport; } else {
     if (rows == 4294967295) + (columns >= limit) {
       wrap Similarity.TooLong;

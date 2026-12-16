@@ -93,12 +93,14 @@ prove {
   grant <= 41, extra_cells <= 0, frames <= 2;
   progress with 0 free_cells;
 } {
-  match first {
+  owners (heaps, report);
+  match heaps {
     Even {
-      word present = min(len(first.first), 1);
+      owners ((lower, upper), report);
+      word present = min(len(lower), 1);
       if present {
-        borrow first.first.rootOr(0) into low;
-        borrow first.second.rootOr(0) into high;
+        borrow lower.rootOr(0) into low;
+        borrow upper.rootOr(0) into high;
         first { wrap Median.Even; }
         call publishMiddle(low, high);
       } else {
@@ -107,7 +109,8 @@ prove {
       }
     }
     Odd {
-      borrow first.first.rootOr(0) into mid;
+      owners ((lower, upper), report);
+      borrow lower.rootOr(0) into mid;
       first { wrap Median.Odd; }
       call publishMiddle(mid, mid);
     }
