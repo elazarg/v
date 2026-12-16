@@ -53,6 +53,13 @@ def State.preflightCall (s : State p) (need frames : Nat) : Except String Unit :
   let _ ← s.requireSteps need
   let _ ← s.requireFrames frames
 
+theorem State.preflight_ok (s : State p) {need frames : Nat}
+    (ok : s.preflightCall need frames = .ok ()) : need ≤ s.free ∧ frames ≤ p.frames := by
+  unfold preflightCall requireSteps requireFrames requireLimit at ok
+  split at ok <;> try contradiction
+  split at ok <;> try contradiction
+  exact ⟨by assumption, by assumption⟩
+
 theorem State.preflight_funded (s : State p) {reads grant depth : Nat}
     (steps : reads + grant ≤ s.free) (frames : depth ≤ p.frames) :
     ∀ n, n ≤ grant → s.preflightCall (reads + n) depth = .ok () := by

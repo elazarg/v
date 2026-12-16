@@ -59,14 +59,15 @@ private theorem residual_slots {rest : Store} {pat : Pattern a} {x : a.El}
   simpa [Store.slots, Store.total, binding_slots] using
     Store.sum_perm (h.map (fun e => e.2.slots))
 
-private theorem OwnerBinding.of_run (plan : Plan p) (env : List Entry)
+/-- The actual entry requirement is sufficient when execution is known.
+    The specialized grant may overestimate a particular path. -/
+theorem OwnerBinding.of_receipt (plan : Plan p) (env : List Entry)
     (c : OwnerBinding plan.state.store a b) {xs : Vector Word k} {body : Body k a b}
     (lookup : ResolvesOwner plan.functions.owners c.fn c.values (a := a) (b := b) xs body)
-    (steps : c.reads + ((body.charge 1).estimate xs c.taken.value).grant.eval
-      (Owned.cells c.taken.value - 1) xs ≤ plan.state.free)
     (frames : ((body.charge 1).estimate xs c.taken.value).depth ≤ p.frames)
     {r} (run : (body.charge 1).runChecked xs c.taken.value (p.cells - plan.state.store.cells)
-      (fun need depth => plan.state.preflightCall (c.reads + need) depth) = .ok r) :
+      (fun need depth => plan.state.preflightCall (c.reads + need) depth) = .ok r)
+    (enough : c.reads + r.val.need ≤ plan.state.free) :
     c.Admitted plan env xs body := by
   cases lookup with
   | resolved f xs resolved =>
@@ -83,7 +84,7 @@ private theorem OwnerBinding.of_run (plan : Plan p) (env : List Entry)
         ite_self, Bind.bind, Except.bind]
       exact ⟨_, rfl⟩
     obtain ⟨msg, bound⟩ := bind
-    have readSteps : c.reads ≤ plan.state.free := Nat.le_trans (Nat.le_add_right _ _) steps
+    have readSteps : c.reads ≤ plan.state.free := Nat.le_trans (Nat.le_add_right _ _) enough
     have pre : plan.state.preflightCall c.reads 0 = .ok () :=
       plan.state.preflight_funded (reads := c.reads) (grant := 0) readSteps (Nat.zero_le _) 0 (Nat.zero_le _)
     have q : quote env plan.state.store (.bindOwner c.dest c.fn c.source c.args) plan.functions
@@ -99,7 +100,6 @@ private theorem OwnerBinding.of_run (plan : Plan p) (env : List Entry)
       unfold OwnerBinding.values at bound
       simp only [Bind.bind, Except.bind, bound]
       rfl
-    have enough := Nat.le_trans (Nat.add_le_add_left r.property.2.1 c.reads) steps
     have cells : (transfer msg).after.cells + (transfer msg).scratch ≤ p.cells := by
       have peak := (replaceOwners c.taken c.outputs r.val store installed msg).property.2.2.2.2.2.2
       exact Nat.le_trans (Nat.le_of_eq peak) (by
@@ -123,6 +123,18 @@ private theorem OwnerBinding.of_run (plan : Plan p) (env : List Entry)
       have paid : c.arguments.spent ≤ c.reads := c.arguments.paid
       unfold Owned.Receipt.returned
       omega
+
+private theorem OwnerBinding.of_run (plan : Plan p) (env : List Entry)
+    (c : OwnerBinding plan.state.store a b) {xs : Vector Word k} {body : Body k a b}
+    (lookup : ResolvesOwner plan.functions.owners c.fn c.values (a := a) (b := b) xs body)
+    (steps : c.reads + ((body.charge 1).estimate xs c.taken.value).grant.eval
+      (Owned.cells c.taken.value - 1) xs ≤ plan.state.free)
+    (frames : ((body.charge 1).estimate xs c.taken.value).depth ≤ p.frames)
+    {r} (run : (body.charge 1).runChecked xs c.taken.value (p.cells - plan.state.store.cells)
+      (fun need depth => plan.state.preflightCall (c.reads + need) depth) = .ok r) :
+    c.Admitted plan env xs body := by
+  exact c.of_receipt plan env lookup frames run
+    (Nat.le_trans (Nat.add_le_add_left r.property.2.1 c.reads) steps)
 
 /-- The compiled allowance, grant and depth suffice all the way through
     the pool's binding operation, including the initial argument gate. -/

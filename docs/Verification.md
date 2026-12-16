@@ -145,6 +145,20 @@ The proof recovers the source declarations in order, including unused ones. [Suc
 
 [Two concrete declarations](../V/ReservationSource.lean) additionally prove acceptance and give explicit models for fill and cancellation. [The differential tests](../tests/owner_machine.py) exercise nested retries when a larger allocation fails and a smaller one can still fit. They distinguish the frames on an executed path from the full allowance needed at pool admission.
 
+[Plan.reservation_binding](../V/ReservationBinding.lean) connects that source meaning to **one pool call**. It assumes a checked input pattern, fresh destinations, successful argument reads and a resolved function in the compiled library. The model uses the pool's preflight check, including the credits reserved for argument reads and the frame bound selected by the compiled body. It predicts the same result or gate error as the checked call. Success is equivalent to `OwnerBinding.Admitted`.
+
+[Meaning.gated](../V/ReservationAdmission.lean) proves that the charged entry can succeed only if the gate accepted the reported need. [OwnerBinding.of_receipt](../V/FundedBinding.lean) uses that funding to prove that appending the call installs the predicted output, preserves the other live handles and accounts for the frame peak, free credit, settled work and deferred savings. The caller need not fund the full published grant. A funded request can still return `refused` when there is too little space.
+
+In the [guarded test](../tests/owner_machine.py), the pool creates an array, pushes 41, calls `write` and drops the result. `write` reserves three slots. If they fit, `finish` fills them with 23 for a nonzero flag or cancels for zero. Then `write` tries to reserve two slots for 29. The helper publishes a grant of 100. Calling it directly or through its contract gives the same measurements.
+
+| Flag | Pool cells | Call need | Spent | Returned | Minimum pool draw | Array before drop |
+| ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 0 | 6 | 12 | 12 | 0 | 16 | `[41, 29, 29]` |
+| 4294967295 | 6 | 18 | 13 | 5 | 21 | `[41, 23, 23, 23]` |
+| 4294967295 | 13 | 19 | 19 | 0 | 23 | `[41, 23, 23, 23, 29, 29]` |
+
+Cancelling leaves enough capacity for the second request. After a fill, growing the array requires 13 cells while the old and new storage overlap. With six cells, the pool must fund the 18-step request before the refusal returns five credits. The test also checks the first failing operation and the exact credit shortfall with one less step than the minimum draw.
+
 The [amortized bounds](../V/LinearPotential.lean) also cover products, tag routing and calls between eligible compiled bodies. `Estimate.valid` quantifies over successful gated receipts, including funded refusals. It bounds the request, net debit, additional cells and growth with the [potential invariant](CoreLanguage.md#the-invariant-behind-the-grant). [Estimate.same_run](../V/LinearPotentialPrice.lean) proves that repricing preserves the result of the gated execution, including failures. The existing readiness proof then transfers to the new code. A structural [routing proof](../V/LinearRouting.lean) preserves potential across a permutation or a side match. `Function.alternative_ok` covers the second printed grant for every successful charged execution. These are resource and preservation results. An arbitrary owning program still needs a separate proof of its intended data transformations.
 
 [Interface.Conforms](../V/LinearContract.lean) requires a separate proof of the amortized relation on the charged body whenever the provider publishes it. [Interface.linkEstimate_budget](../V/LinearAmortized.lean) identifies exactly what crosses the boundary after argument substitution. [Replacement.check_contract](../V/ReplacementProgress.lean) gives equal flows and equal optional amortized pairs, with a sufficient progress allowance. `Elaborated.Refines.pricedSeq` preserves this relation under the sequence rule used during elaboration. `Refines.checkAmortized` preserves a successful wrapper declaration. The result covers these typed compositions with fixed ports. The [provider swap](Modularity.md#repeating-a-call-through-a-contract) exercises parsing and relinking independently.
@@ -237,6 +251,9 @@ import V
 #check V.Pool.LinkedExit.linked
 #check V.Pool.LinkedExit.settled
 #print V.Pool.OwnerBinding.Admitted
+#check V.Linear.ReservationSemantics.Source.library_adequate
+#check V.Pool.Plan.reservation_binding
+#print axioms V.Pool.Plan.reservation_binding
 #check V.Pool.LinkedExit.different_exits
 #check V.Pool.LinkedExit.different_results
 #check V.Pool.Plan.settle_links_cleanup

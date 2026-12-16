@@ -17,8 +17,9 @@ from shortlist import invoke, require
 def block(code):
     def statement(op):
         match op:
-            case ('linked', fn, *args):
-                return f'call {fn}({", ".join(map(str, args))});'
+            case (('linked' | 'contract') as mode, fn, *args):
+                call = 'call contract' if mode == 'contract' else 'call'
+                return f'{call} {fn}({", ".join(map(str, args))});'
             case ('test', expr, _, yes, no):
                 return f'if {expr} {block(yes)} else {block(no)}'
             case ('match', arms):
@@ -40,8 +41,9 @@ def block(code):
 def source(functions, ops, steps, cells, frames):
     lines = [f'pool steps {steps} cells {cells} slots 0 frames {frames} {{',
              'exits Run { Open(pending); Closed(array); }']
-    for name, (args, result, code) in functions.items():
-        lines.append(f'own fn {name}({args}) returns {result} {block(code)}')
+    for name, (args, result, code, *promises) in functions.items():
+        proof = ' prove { ' + ' '.join(promises) + ' }' if promises else ''
+        lines.append(f'own fn {name}({args}) returns {result}{proof} {block(code)}')
     lines.append(f'draw {steps};')
     for op in ops:
         match op:
@@ -123,7 +125,7 @@ class Machine:
         for op in code:
             b = owners[0]
             match op:
-                case ('linked', name, *values):
+                case ('linked' | 'contract', name, *values):
                     self.dispatch(name, owners, functions, values)
                 case ('test', _, on_zero, yes, no):
                     self.work += 1
@@ -219,7 +221,7 @@ def frame_bound(functions, ops):
 
     def visit(op):
         match op:
-            case ('linked', name, *_):
+            case ('linked' | 'contract', name, *_):
                 return depth[name]
             case ('test', _, _, yes, no):
                 return max(block_depth(yes), block_depth(no))
@@ -233,7 +235,7 @@ def frame_bound(functions, ops):
     def block_depth(body):
         return max(map(visit, body), default=0)
 
-    for name, (_, _, body) in functions.items():
+    for name, (_, _, body, *_) in functions.items():
         depth[name] = 1 + block_depth(body)
     return max((depth[op[1]] for op in ops if op[0] == 'call'), default=0)
 
@@ -270,7 +272,8 @@ def check(cli, path, functions, ops, cells):
     require(f'peak cells={m.peak} slots=0 frames={frames}' in invoke(cli, 'check', path), path)
     path.write_text(source(functions, ops, m.minimum - 1, cells, frames))
     error = invoke(cli, 'check', path, accept=False)
-    require(f'pool operation {m.limiting}:' in error and 'free steps' in error, error)
+    require(f'pool operation {m.limiting}:' in error and
+            f'need {m.request} free steps, only {m.request-1} guaranteed' in error, error)
 
 
 def repeated(cancel, pair):
@@ -307,14 +310,16 @@ def retry(width, cancel):
                        ('call', 'twice', 'a', 'a'), ('drop', 'a')]
 
 
-def guarded(test, on_zero, flag):
+def guarded(test, on_zero, flag, mode):
     # The pending obligation leaves the helper through exactly one arm.
     # A second reservation observes the first arm's refund and spare slots.
     functions = {
         'finish': ('pending, word flag', 'array',
-                   [('test', test, on_zero, [('fill', 23)], [('cancel',)])]),
+                   [('test', test, on_zero, [('fill', 23)], [('cancel',)])],
+                   'grant <= 100, extra_cells <= 0, frames <= 1;',
+                   'progress with 0 free_cells; amortized steps <= 2, slots <= 0;'),
         'write': ('array', 'array', [
-            ('reserve', 3), ('match', {'ready': [('linked', 'finish', flag)], 'refused': []}),
+            ('reserve', 3), ('match', {'ready': [(mode, 'finish', flag)], 'refused': []}),
             ('reserve', 2), ('match', {'refused': [], 'ready': [('fill', 29)]})]),
     }
     return functions, [('array', 'a'), ('push', 'a', 41),
@@ -367,8 +372,9 @@ if __name__ == '__main__':
                     check(cli, client, *retry(width, cancel), cells)
         for expr in ('flag', 'flag == 0', '0 == flag', 'flag != 0', '0 != flag'):
             for flag in (0, 2**32 - 1):
-                for cells in (6, 14):
-                    check(cli, client, *guarded(expr, '==' in expr, flag), cells)
+                for cells in (5, 6, 12, 13, 14):
+                    for mode in ('linked', 'contract'):
+                        check(cli, client, *guarded(expr, '==' in expr, flag, mode), cells)
         for width in (0, 1, 5, 20):
             for cancel in (False, True):
                 functions, ops = program(rng, width, cancel)
