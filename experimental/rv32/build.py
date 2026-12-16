@@ -12,7 +12,8 @@ from tempfile import TemporaryDirectory
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 STACK_BYTES = 1024
-FLAGS = ('--target=riscv32-none-elf', '-march=rv32im_zicsr', '-mabi=ilp32',
+LLVM = os.environ.get('LLVM_VERSION', '21')
+FLAGS = ('--target=riscv32-unknown-none-elf', '-march=rv32im_zicsr', '-mabi=ilp32',
          '-mcmodel=medany', '-msmall-data-limit=0', '-ffreestanding', '-O2',
          '-fstack-usage', '-Wall', '-Wextra', '-Werror')
 
@@ -68,17 +69,17 @@ def stack_frame(path, function):
 
 
 def link(out, width):
-    run('opt-21', '-S', '-passes=default<O2>', out / 'controller.ll',
+    run(f'opt-{LLVM}', '-S', '-passes=default<O2>', out / 'controller.ll',
         '-o', out / 'optimized.ll')
-    run('clang-21', *FLAGS, '-c', out / 'optimized.ll', '-o', out / 'controller.o')
+    run(f'clang-{LLVM}', *FLAGS, '-c', out / 'optimized.ll', '-o', out / 'controller.o')
     controller = stack_frame(out / 'controller.su', 'v_step')
-    run('clang-21', *FLAGS, '-c', HERE / 'memory.S', '-o', out / 'memory.o')
+    run(f'clang-{LLVM}', *FLAGS, '-c', HERE / 'memory.S', '-o', out / 'memory.o')
     for mode in ('uart', 'audit'):
         define = ['-DAUDIT'] if mode == 'audit' else []
-        run('clang-21', *FLAGS, f'-DWIDTH={width}', f'-DSTACK_BYTES={STACK_BYTES}',
+        run(f'clang-{LLVM}', *FLAGS, f'-DWIDTH={width}', f'-DSTACK_BYTES={STACK_BYTES}',
             *define, '-c', HERE / 'virt.c',
             '-o', out / f'{mode}.o')
-        run('clang-21', *FLAGS, *define, '-c', HERE / 'boot.S', '-o', out / f'{mode}-boot.o')
+        run(f'clang-{LLVM}', *FLAGS, *define, '-c', HERE / 'boot.S', '-o', out / f'{mode}-boot.o')
         total = controller + stack_frame(out / f'{mode}.su', 'run')
         if total > STACK_BYTES:
             raise ValueError(f'{mode} frames exceed stack reservation')
@@ -87,7 +88,7 @@ def link(out, width):
             '-T', HERE / 'virt.ld', '-o', elf,
             out / f'{mode}-boot.o', out / f'{mode}.o', out / 'controller.o', out / 'memory.o')
         print(f'{mode} static frame sum={total} bytes (controller={controller})', flush=True)
-        run('llvm-size-21', '-A', elf)
+        run(f'llvm-size-{LLVM}', '-A', elf)
 
 
 def main():

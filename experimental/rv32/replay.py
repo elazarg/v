@@ -1,7 +1,10 @@
 #!/usr/bin/env -S python3 -B
 """Compare checked V, the controller IR, and freestanding RV32 execution."""
 
+import argparse
 from dataclasses import replace
+from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import random
@@ -50,6 +53,14 @@ def audit(out, width, vectors):
             'invalid guest counters')
     print(f'{len(expected)} dispatches matched, minstret delta {min(counts)}..{max(counts)}, '
           f'audit stack touched {watermark} bytes', flush=True)
+    # Keep raw per-event pairs in their respective units. A failed
+    # mutation never reaches this point and cannot overwrite a good run.
+    (out / 'counters.json').write_text(json.dumps({
+        'audit_sha256': sha256((out / 'audit.elf').read_bytes()).hexdigest(),
+        'stack_watermark_bytes': watermark,
+        'dispatches': [dict(input=row, steps=ref[-1], minstret=count)
+                       for row, ref, count in zip(vectors, expected, counts, strict=True)]
+    }, sort_keys=True))
     return expected
 
 
@@ -224,6 +235,9 @@ def limbs(env, folder):
 
 
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--measurements', type=Path, help='write the four successful audit runs')
+    options = parser.parse_args()
     with TemporaryDirectory() as tmp:
         folder = Path(tmp)
         env = prepare(folder)
@@ -231,4 +245,8 @@ if __name__ == '__main__':
         packet(env, folder)
         editor(env, folder)
         limbs(env, folder)
+        if options.measurements:
+            results = {name: json.loads((folder / name / 'counters.json').read_text())
+                       for name in ('indicator', 'packet', 'editor', 'limbs')}
+            options.measurements.write_text(json.dumps(results, sort_keys=True, indent=2) + '\n')
     print('Freestanding controller replay passed.')

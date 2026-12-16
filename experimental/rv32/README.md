@@ -18,6 +18,8 @@ qemu-system-riscv32 -M virt -smp 1 -bios none -display none -monitor none \
   -serial stdio -kernel "$out/uart.elf"
 ```
 
+[CI](../../.github/workflows/check.yml) uses LLVM 18 and QEMU from the runner distribution. To reproduce that selection, put the corresponding `ld.lld` on PATH and set `LLVM_VERSION=18`. The default remains LLVM 21. Pass `--measurements measurements.json` to the replay to retain the input, abstract steps and instruction delta of every dispatch, the audit image digest and the stack watermark. CI uploads this file only after all four images and the mutation controls pass. Tool versions appear in the job log. Counter ranges can vary with the toolchain.
+
 The UART reads raw bytes. In a terminal, type a space, Enter and then the digit `1`. Enter (CR or LF) is below 31 and turns the lamp on. The ASCII byte for `1` is 49 and turns it off. Stop QEMU with Ctrl-C. The live loop has no EOF signal. The replay uses a separate binary protocol for EOF and state inspection.
 
 ## Try the line editor

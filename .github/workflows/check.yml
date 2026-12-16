@@ -47,3 +47,23 @@ jobs:
           fi
       - name: Replay the archived library trials
         run: bash tests/replay.sh --baseline "$BASELINE"
+      - name: Compare checked V, RV32 IR and guest execution
+        env:
+          LLVM_VERSION: "18"
+        run: |
+          emulator=qemu-system-misc
+          if apt-cache show qemu-system-riscv >/dev/null 2>&1; then
+            emulator=qemu-system-riscv
+          fi
+          sudo apt-get install -y clang-18 llvm-18 lld-18 "$emulator"
+          export PATH="/usr/lib/llvm-18/bin:$PATH"
+          qemu-system-riscv32 --version
+          clang-18 --version
+          ld.lld --version
+          python3 -B experimental/rv32/replay.py --measurements "$RUNNER_TEMP/rv32.json"
+      - name: Archive RV32 observations
+        uses: actions/upload-artifact@v4
+        with:
+          name: rv32-${{ github.sha }}
+          path: ${{ runner.temp }}/rv32.json
+          if-no-files-found: error

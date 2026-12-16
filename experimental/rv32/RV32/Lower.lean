@@ -114,6 +114,7 @@ private def tag : String → Except String Tag
   | t => .error s!"unsupported exit '{t}'"
 
 private def route (c : Context) (edits : List String) : List OwnStmt → Except String Route
+  | .owners .. :: next => route c edits next
   | [.wrap _ label] => return .exit (← tag label)
   | [.branch test yes no] => return .branch (← term c test) (← route c edits yes) (← route c edits no)
   | .word x v :: next => return .bind (← term c v) (← route {c with vars := c.vars ++ [x]} edits next)
