@@ -1,0 +1,161 @@
+import V.LinearElaboration
+
+namespace V.Linear.ReservationSemantics.Source
+
+/-- The three single-buffer states that the reference rules can observe. -/
+inductive Single : Port → Prop where
+  | array : Single .array
+  | pending : Single .pending
+  | result : Single reservation
+
+@[instance_reducible] def Single.view {a : Port} (s : Single a) : View a.El :=
+  if ha : a = .array then ha.symm ▸ (inferInstanceAs (View Buffer) : View Port.array.El)
+  else if hp : a = .pending then hp.symm ▸ (inferInstanceAs (View Owned.Pending) : View Port.pending.El)
+  else
+    have eq : a = reservation := by cases s <;> first | rfl | contradiction
+    eq.symm ▸ (inferInstance : View reservation.El)
+
+/-- The tag determines which block receives the live obligation. -/
+def arms (reversed : Bool) (ready refused : List OwnStmt) : List (String × List OwnStmt) :=
+  if reversed then [("refused", refused), ("ready", ready)]
+  else [("ready", ready), ("refused", refused)]
+
+/-- Syntax only. No assumption about ownership, names, arity, funding,
+    or success of the two arms. The ordinary compiler checks all of these. -/
+inductive Fragment : List OwnStmt → Prop where
+  | done : Fragment []
+  | reserve : Fragment rest → Fragment (.reserve count :: rest)
+  | fill : Fragment rest → Fragment (.fill value :: rest)
+  | cancel : Fragment rest → Fragment (.cancel :: rest)
+  | select : Fragment yes → Fragment no → Fragment rest →
+      Fragment (.cases none (arms order yes no) :: rest)
+  | call : Fragment rest → Fragment (.call mode name args :: rest)
+
+/-- The source judgment uses the shared operand resolver. It describes
+    calls by the callee's source, never its code, grant or inferred flow. -/
+inductive Meaning (decls : List OwnFn) : (names : List String) → List OwnStmt → Model names.length → Prop where
+  | done {names : List String} : Meaning decls names [] Model.skip
+  | reserve {names : List String} {op : Operand names.length} {n : Model names.length} :
+      Operand.compile names count = .ok op → Meaning decls names rest n →
+      Meaning decls names (.reserve count :: rest) ((Model.reserve op).seq n)
+  | fill {names : List String} {op : Operand names.length} {n : Model names.length} :
+      Operand.compile names value = .ok op → Meaning decls names rest n →
+      Meaning decls names (.fill value :: rest) ((Model.close (some op)).seq n)
+  | cancel {names : List String} {n : Model names.length} : Meaning decls names rest n →
+      Meaning decls names (.cancel :: rest) ((Model.close none).seq n)
+  | select {names : List String} {m p n : Model names.length} :
+      Meaning decls names yes m → Meaning decls names no p → Meaning decls names rest n →
+      Meaning decls names (.cases none (arms order yes no) :: rest) (((m.select p).charge 0).seq n)
+  | call {names : List String} {f : OwnFn} {args : List OwnArg} {actual : List (Operand names.length)}
+      {pass : Vector (Operand names.length) f.params.length} {m : Model f.params.length} {n : Model names.length} :
+      f ∈ decls → f.name = name → args.mapM (Operand.compile names) = .ok actual →
+      Elaborated.arguments name f.params.length actual = .ok pass →
+      Meaning decls f.params f.body m → Meaning decls names rest n →
+      Meaning decls names (.call mode name args :: rest) ((m.call pass).seq n)
+
+variable {k : Nat} {a b c : Port} {m n : Model k}
+
+def Models (f : Body k a b) (m : Model k) : Prop :=
+  ∃ i : Single a, ∃ o : Single b, letI := i.view; letI := o.view; Implements f m
+
+namespace Models
+
+theorem output {f : Body k a b} (h : Models f m) : Single b := by
+  obtain ⟨_,o,_⟩ := h
+  exact o
+
+theorem skip (s : Single a) : Models (a := a) (b := a) (Code.skip (k := k)) Model.skip :=
+  ⟨s, s, by letI := s.view; exact Implements.skip⟩
+
+theorem reserve (op : Operand k) :
+    Models (a := .array) (b := reservation) (Code.reserve op) (Model.reserve op) :=
+  ⟨.array, .result, Implements.reserve op⟩
+
+theorem fill (op : Operand k) :
+    Models (a := .pending) (b := .array) (Code.fill op) (Model.close (some op)) :=
+  ⟨.pending, .array, Implements.fill op⟩
+
+theorem cancel : Models (a := .pending) (b := .array) (Code.cancel (k := k)) (Model.close none) :=
+  ⟨.pending, .array, Implements.cancel⟩
+
+theorem transfer {f g : Body k a b} (h : Models f m)
+    (same : ∀ xs x s gate, (g.run xs x s gate).map Subtype.val =
+      (f.run xs x s gate).map Subtype.val) : Models g m := by
+  obtain ⟨i,o,h⟩ := h
+  refine ⟨i,o,?_⟩
+  intro xs x s gate
+  specialize h xs x s gate
+  specialize same xs x s gate
+  unfold observe at *
+  rw [← h]
+  cases ef : f.run xs x s gate <;> cases eg : g.run xs x s gate <;>
+    simp only [ef, eg, Except.map] at same ⊢ <;> simp_all only [Except.ok.injEq, Except.error.injEq, reduceCtorEq]
+
+theorem seq {f : Body k a b} {g : Body k b c} (h : Models f m) (l : Models g n) :
+    Models (a := a) (b := c) (f.seq g) (m.seq n) := by
+  obtain ⟨i,p,h⟩ := h
+  obtain ⟨_,o,l⟩ := l
+  letI := i.view
+  letI := p.view
+  letI := o.view
+  exact ⟨i, o, Implements.seq h l⟩
+
+theorem reprice {u : Elaborated k a b} (h : Models u.code m) : Models u.reprice.code m := by
+  unfold Elaborated.reprice
+  split
+  · exact h.transfer (Potential.Estimate.same_run _)
+  · exact h
+
+theorem pricedSeq {u : Elaborated k a b} {v : Elaborated k b c}
+    (h : Models u.code m) (l : Models v.code n) : Models (u.pricedSeq v).code (m.seq n) := by
+  have joined : Models (u.seq v).code (m.seq n) := h.seq l
+  unfold Elaborated.pricedSeq
+  split
+  · exact reprice (u := u.seq v) joined
+  · exact joined
+
+theorem charge {f : Body k a b} (h : Models f m) (frames : Nat) :
+    Models (a := a) (b := b) (f.charge frames) (m.charge frames) := by
+  obtain ⟨i,o,h⟩ := h
+  letI := i.view
+  letI := o.view
+  exact ⟨i, o, Implements.charge h frames⟩
+
+theorem select {f : Body k .pending b} {g : Body k .array b} (h : Models f m) (l : Models g n) :
+    Models (a := reservation) (b := b) (Code.branch f (Code.branch g Code.absurd)) (m.select n) := by
+  obtain ⟨_,o,h⟩ := h
+  obtain ⟨_,_,l⟩ := l
+  letI := o.view
+  exact ⟨.result, o, Implements.select (B := b.El) h l⟩
+
+theorem linked {g : Function} {model : Model g.decl.params.length} (h : Models g.body model)
+    (args : Vector (Operand k) g.decl.params.length) (est : Option (Potential.Estimate g.body)) :
+    Models (Elaborated.linked g args est).code (model.call args) := by
+  have exposed : Models g.exportBody model := h.transfer g.run_export
+  obtain ⟨i,o,ok⟩ := exposed
+  letI := i.view
+  letI := o.view
+  exact ⟨i, o, Implements.call ok args⟩
+
+theorem contract {g : Function} {model : Model g.decl.params.length} (h : Models g.body model)
+    (args : Vector (Operand k) g.decl.params.length) (spec : Interface g.decl.params.length)
+    (ok : spec.Conforms (a := g.input) (out := g.output) (g.body.charge 1)) :
+    Models (Elaborated.contract g spec ok args).code (model.call args) := by
+  let provider := g.body.charge 1
+  have regular : Models (a := g.input) (b := g.output) (provider.withArgs args) (model.call args) := by
+    obtain ⟨i,o,run⟩ := h.charge 1
+    refine ⟨i,o,?_⟩
+    intro xs x s gate
+    specialize run (args.map (Operand.read xs)) x s gate
+    simp only [observe, Model.call, ← run, Code.withArgs, provider]
+    cases (g.body.charge 1).run (args.map (Operand.read xs)) x s gate <;> rfl
+  apply regular.transfer
+  intro xs x s gate
+  have body : (Elaborated.contract g spec ok args).code =
+      spec.link (g.body.charge 1) ok.accepts args := by unfold Elaborated.contract; split <;> rfl
+  rw [body, spec.run_link]
+  simp only [provider, Code.withArgs]
+  cases (g.body.charge 1).run (args.map (Operand.read xs)) x s gate <;> rfl
+
+end Models
+end V.Linear.ReservationSemantics.Source

@@ -205,12 +205,41 @@ class Machine:
         self.events.append((op, self.used, ledger, detail, None if buffer is None else buffer.words.copy()))
 
 
+def frame_bound(functions, ops):
+    # Admission needs the callee's full frame bound, including a deeper
+    # match arm that this particular request may never take.
+    depth = {}
+
+    def visit(op):
+        match op:
+            case ('linked', name):
+                return depth[name]
+            case ('match', arms):
+                return max(block_depth(body) for body in arms.values())
+            case ('focus', _, body):
+                return block_depth(body)
+            case _:
+                return 0
+
+    def block_depth(body):
+        return max(map(visit, body), default=0)
+
+    for name, (_, _, body) in functions.items():
+        depth[name] = 1 + block_depth(body)
+    return max((depth[op[1]] for op in ops if op[0] == 'call'), default=0)
+
+
 def check(cli, path, functions, ops, cells):
     m = Machine(cells)
     for op in ops:
         m.step(op, functions)
     require(not m.live and m.peak <= cells, 'bad generated pool')
-    path.write_text(source(functions, ops, m.minimum, cells, m.frames))
+    frames = frame_bound(functions, ops)
+    require(m.frames <= frames, 'invalid call depth')
+    if frames > m.frames:
+        path.write_text(source(functions, ops, m.minimum, cells, frames - 1))
+        require(f'dispatch needs {frames} frames' in invoke(cli, 'check', path, accept=False), path)
+    path.write_text(source(functions, ops, m.minimum, cells, frames))
     lines = invoke(cli, 'trace', path).splitlines()
     require(len(lines) == len(m.events) + 2, lines)
     require(fields(lines[0]) == dict(work=0, host=0, free=m.minimum, held=0,
@@ -229,8 +258,8 @@ def check(cli, path, functions, ops, cells):
     key = 'minimum-first-draw' if any(op[0] in ('release', 'draw') for op in ops) else 'minimum-initial'
     require(f'{key}={m.minimum} ' in funding and
             f'limiting-transfer={m.limiting} gate={m.request}' in funding, funding)
-    require(f'peak cells={m.peak} slots=0 frames={m.frames}' in invoke(cli, 'check', path), path)
-    path.write_text(source(functions, ops, m.minimum - 1, cells, m.frames))
+    require(f'peak cells={m.peak} slots=0 frames={frames}' in invoke(cli, 'check', path), path)
+    path.write_text(source(functions, ops, m.minimum - 1, cells, frames))
     error = invoke(cli, 'check', path, accept=False)
     require(f'pool operation {m.limiting}:' in error and 'free steps' in error, error)
 
@@ -248,6 +277,25 @@ def repeated(cancel, pair):
     names = 'ab' if pair else 'a'
     ops = [('array', name) for name in names] + [('push', 'a', 41), ('call', 'f3', names, names)]
     return functions, ops + [('drop', name) for name in names]
+
+
+def retry(width, cancel):
+    # The first helper returns a live reservation. On refusal, try a
+    # narrower request with the returned credits. Reverse the arm order
+    # for this nested match and close both possible obligations by call.
+    close = ('cancel',) if cancel else ('fill', 17)
+    fallback = [('reserve', 1),
+                ('match', {'ready': [('linked', 'appendOne')], 'refused': []})]
+    functions = {
+        'book': ('array', 'reservation', [('reserve', width)]),
+        'settle': ('pending', 'array', [close]),
+        'appendOne': ('pending', 'array', [('fill', 99)]),
+        'resolve': ('reservation', 'array', [('match', {
+            'refused': fallback, 'ready': [('linked', 'settle')]})]),
+        'twice': ('array', 'array', [('linked', 'book'), ('linked', 'resolve')] * 2),
+    }
+    return functions, [('array', 'a'), ('push', 'a', 41),
+                       ('call', 'twice', 'a', 'a'), ('drop', 'a')]
 
 
 def program(rng, width, cancel):
@@ -290,6 +338,10 @@ if __name__ == '__main__':
             for cancel in (False, True):
                 for cells in (3, 5, 6, 10, 15, 32, 96):
                     check(cli, client, *repeated(cancel, pair), cells)
+        for width in (0, 4):
+            for cancel in (False, True):
+                for cells in (2, 4, 7, 12, 20):
+                    check(cli, client, *retry(width, cancel), cells)
         for width in (0, 1, 5, 20):
             for cancel in (False, True):
                 functions, ops = program(rng, width, cancel)

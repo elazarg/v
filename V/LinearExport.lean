@@ -73,4 +73,16 @@ def Function.exportBody (f : Function) : Body f.decl.params.length f.input f.out
       obtain ⟨p, e, mem, rel, bound, facts⟩ := h
       exact ⟨p.expose allow, e, List.mem_map.mpr ⟨_, mem, rfl⟩, rel.expose allow, bound, facts⟩⟩⟩
 
+/-- Hiding unpromised measure facts changes no gated receipt. -/
+theorem Function.run_export (fn : Function) (xs : Vector Word fn.decl.params.length)
+    (a : fn.input.El) (s : Nat) (gate : Nat → Except String Unit) :
+    (fn.exportBody.run xs a s gate).map Subtype.val =
+      (fn.body.run xs a s gate).map Subtype.val := by
+  unfold Function.exportBody
+  by_cases hm : fn.measures.isEmpty = true
+  · rw [ite_eq_left hm]
+  rw [ite_eq_right hm]
+  simp only
+  cases fn.body.run xs a s gate <;> rfl
+
 end V.Linear

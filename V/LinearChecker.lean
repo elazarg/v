@@ -48,11 +48,13 @@ private def inject (k : Nat) (a : Port) (tag : String) : (p : Port) → Except S
     return (← inject k a tag rest).seq (.proved Responsive.right (some .right))
   | _ => .error s!"unknown constructor '{tag}'"
 
-private def payload (tag : String) : Port → Except String Port
+namespace Checker
+
+def payload (tag : String) : Port → Except String Port
   | .choice _ name a rest => if tag == name then .ok a else payload tag rest
   | _ => .error s!"unexpected match arm '{tag}'"
 
-private structure Arm (k : Nat) where
+structure Arm (k : Nat) where
   tag : String
   input : Port
   output : Port
@@ -60,7 +62,7 @@ private structure Arm (k : Nat) where
 
 /-- Assemble alternatives in declaration order. Each branch receives only
     its own payload, and the join requires a common nominal result. -/
-private def dispatch (arms : List (Arm k)) (out : Port) :
+def dispatch (arms : List (Arm k)) (out : Port) :
     (p : Port) → Except String (Stages k p out)
   | .choice _ label a rest => do
     let some arm := arms.find? (·.tag == label) | throw s!"missing match arm '{label}'"
@@ -76,7 +78,7 @@ private def route {k : Nat} {a b : Port} (step : Routing k a b) : Elaborated k a
 
 /-- A side match distributes the sibling into every arm. The selected
     type still controls visibility, even under several layers of pairs. -/
-private def prepareMatch (ts : TypeEnv) (origin : String) (k : Nat) (a : Port)
+def prepareMatch (ts : TypeEnv) (origin : String) (k : Nat) (a : Port)
     (side : Option Bool) : Except String (Result k a) := do
   match side, h : a with
   | none, p =>
@@ -107,17 +109,17 @@ private def consecutive (x y : Port) (reverse : Bool)
 
 /-- A linked caller can reuse a proof about this exact body. The estimate
     is private to this compilation and never part of a replacement contract. -/
-private structure Checked where
+structure Checked where
   fn : Function
   estimate : Option (Potential.Estimate fn.body)
 
 /-- Keep a second checked derivation available to linked callers. A
     contract call always uses the original published interface. -/
-private structure Derivations where
+structure Derivations where
   primary : Checked
   byCapacity : Thunk Checked
 
-private def Derivations.select (d : Derivations) (mode : CallMode)
+def Derivations.select (d : Derivations) (mode : CallMode)
     (bound : Code.ExtentBound) : Checked :=
   match mode, bound with
   | .linked, .capacity => d.byCapacity.get
@@ -125,7 +127,7 @@ private def Derivations.select (d : Derivations) (mode : CallMode)
 
 /-- Track which locals will lose their bound at scope exit. This guides
     selection between proven upper bounds, never the runtime calculation. -/
-private structure Scope where
+structure Scope where
   origin : String
   params : List String
   fullRange : Fin params.length → Bool
@@ -140,9 +142,9 @@ private def Scope.bind (f : Scope) (name : String) (wide : Bool) : Scope :=
 
 /-- A word test sends the same owner down either path. This internal
     sum is consumed immediately by the ordinary branch combinator. -/
-private abbrev TestResult (a : Port) := Port.choice "test" "zero" a a
+abbrev TestResult (a : Port) := Port.choice "test" "zero" a a
 
-private def testWord (a : Port) (op : Operand k) :
+def testWord (a : Port) (op : Operand k) :
     Elaborated k a (TestResult a) :=
   ⟨Code.testZero op, _, Ready.testZero op, some (.testZero op)⟩
 
@@ -166,7 +168,7 @@ private def bindTimed (read : Vector Word k → a.El → Timed Word cost)
 /-- Keep the single-tick instruction and its flow facts for operand
     tests. For a computed predicate, bind a temporary only inside the
     test. Its zero exit corresponds to the false arm. -/
-private def condition (f : Scope) (a : Port) (expr : Expr) :
+def condition (f : Scope) (a : Port) (expr : Expr) :
     Except String (Elaborated f.params.length a (TestResult a) × Bool) := do
   let operand : Expr → Option OwnArg
     | .lit n => some (.lit n)
@@ -182,6 +184,10 @@ private def condition (f : Scope) (a : Port) (expr : Expr) :
     return (bindTimed (← timedLocal f a expr) (testWord a (.param ⟨0, by omega⟩)), false)
   let v ← LocalWord.compile f.params a expr f.uninformative
   return (bindLocal v expr.cost (testWord a (.param ⟨0, by omega⟩)), false)
+
+end Checker
+
+open Checker
 
 private def publicExit (ts : TypeEnv) (out : Port) (tag : String) : Except String (List Bool) := do
   unless ts.publicExits out do throw s!"'{out.name}.{tag}' is not a public exit"
@@ -229,7 +235,9 @@ private def checkMeasure (ts : TypeEnv) (input out : Port) (names : List String)
     throw (if claim.target == "spare" then "spare requires a reachable exit" else "measure requires a reachable exit")
   MeasureProof.check flow claim.exitTag goal.statement goal.claim
 
-private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Derivations) (f : Scope)
+namespace Checker
+
+def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Derivations) (f : Scope)
     (a : Port) (body : List OwnStmt) : Except String (Stages.Result f.params.length a) := do
   if let .focus right leftBlock :: .focus other rightBlock :: rest := body then
     if right != other then
@@ -393,7 +401,7 @@ decreasing_by
     simp_all
     omega
 
-private def elaborate (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Derivations)
+def elaborate (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Derivations)
     (f : OwnFn) (bound : Code.ExtentBound) : Except String Checked := do
   unless f.params.Nodup do throw "duplicate word parameter"
   let a ← ts.resolveShape f.input
@@ -421,7 +429,7 @@ private def elaborate (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Derivati
     time budget, try capacity throughout its linked dependencies. Each
     alternative is checked against the helper's own promises and shared
     across callers. Keep the first diagnostic if neither proof works. -/
-private def choose (f : OwnFn) (build : Code.ExtentBound → Except String Checked) :
+def choose (f : OwnFn) (build : Code.ExtentBound → Except String Checked) :
     Except String Derivations := do
   match build .width with
   | .ok impl =>
@@ -432,6 +440,13 @@ private def choose (f : OwnFn) (build : Code.ExtentBound → Except String Check
       if let .ok impl := build .capacity then return ⟨impl, Thunk.pure impl⟩
     throw err
 
+def checkNext (arrays : Borrow.Table) (ts : TypeEnv) (previous : List Derivations) (f : OwnFn) :
+    Except String (List Derivations) := do
+  let impl ← (choose f (elaborate arrays ts previous f)).mapError fun msg => f.source.addContext s!"in {f.name}: {msg}"
+  return impl :: previous
+
+end Checker
+
 def compile (types : List LinearType) (owners : List OwnFn) (arrays : Borrow.Table := {}) :
     Except String (List Function) := do
   let ts ← TypeEnv.build types
@@ -440,9 +455,7 @@ def compile (types : List LinearType) (owners : List OwnFn) (arrays : Borrow.Tab
     (f.body.flatMap OwnStmt.references).any fun
       | .owner _ name => bad.contains name
       | _ => false
-  let fs ← checkDeclarations ([] : List Derivations) owners OwnFn.name blocked fun fs f => do
-    let impl ← (choose f (elaborate arrays ts fs f)).mapError fun msg => f.source.addContext s!"in {f.name}: {msg}"
-    return impl :: fs
+  let fs ← checkDeclarations [] owners OwnFn.name blocked (checkNext arrays ts)
   return fs.reverse.map (·.primary.fn)
 
 end V.Linear

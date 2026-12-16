@@ -203,16 +203,7 @@ def transfer (x : Estimate f) {alt : Body k a b}
 def exportCall (fn : Function) (x : Estimate fn.body)
     (args : Vector (Operand j) fn.decl.params.length) :
     Estimate (a := fn.input) (b := fn.output) (fn.exportBody.call args) := by
-  have same : ∀ xs a s gate, (fn.exportBody.run xs a s gate).map Subtype.val =
-      (fn.body.run xs a s gate).map Subtype.val := by
-    intro xs a s gate
-    unfold Function.exportBody
-    by_cases hm : fn.measures.isEmpty = true
-    · rw [ite_eq_left hm]
-    rw [ite_eq_right hm]
-    simp only
-    cases fn.body.run xs a s gate <;> rfl
-  exact ((x.transfer same).withArgs args).charge 1
+  exact ((x.transfer fn.run_export).withArgs args).charge 1
 
 
 def first (x : Estimate f) (c : Port) : Estimate (Code.first (c := c) f) :=
