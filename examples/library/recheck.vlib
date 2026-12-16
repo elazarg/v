@@ -14,12 +14,14 @@ own fn compareAudits(array, (array, array), word k, word strictLimit, word loose
 returns (array, (array, array))
 prove { extra_cells <= 3*capacity + 8, growth <= 0; } {
   reorder (weights, (strict, loose)) to ((weights, strict), loose);
-  first {
+  owners (strictAudit, loose);
+  focus strictAudit {
     call contract auditParcel(k, strictLimit);
     match { Ready {} Short {} LowFull {} HighFull {} }
   }
   reorder ((weights, strict), loose) to ((weights, loose), strict);
-  first {
+  owners (looseAudit, strict);
+  focus looseAudit {
     call contract auditParcel(k, looseLimit);
     match { Ready {} Short {} LowFull {} HighFull {} }
   }

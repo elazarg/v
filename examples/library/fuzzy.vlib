@@ -31,16 +31,20 @@ prove {
     } else {
       scratch {
         word size = min(limit, columns + 1);
-        first { reserve size; }
-        match first {
+        owners (row, request);
+        focus row { reserve size; }
+        match row {
           ready {
             first { fill 0; }
             reorder (row, ((text, pattern), report)) to ((row, (text, pattern)), report);
-            borrow first.editDistance(mode) into score;
+            owners (workspace, report);
+            borrow workspace.editDistance(mode) into score;
             reorder ((row, (text, pattern)), report) to (row, ((text, pattern), report));
-            second {
-              second { commit(score); }
-              match second {
+            owners (row, request);
+            focus request {
+              owners (inputs, report);
+              focus report { commit(score); }
+              match report {
                 ok { wrap Similarity.Scored; }
                 short { wrap Similarity.NoReport; }
               }

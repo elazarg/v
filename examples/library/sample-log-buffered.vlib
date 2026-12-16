@@ -8,8 +8,9 @@ prove {
   progress with 1 free_cells;
 } {
   save sample;
-  second { reserve count; }
-  match second {
+  owners (saved, log);
+  focus log { reserve count; }
+  match log {
     ready { take reading; fill reading; wrap SampleAppend.Appended; }
     refused { take unused; wrap SampleAppend.Full; }
   }

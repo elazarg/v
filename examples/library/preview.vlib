@@ -6,19 +6,23 @@ exits Preview { Ready(array, array); Empty(array, array); Refused(array, array);
 // The inputs and all three exits carry (jobs, report).
 own fn previewJobs(array, array, word limit) returns Preview
 prove { when limit == 0 grant <= 9, extra_cells <= 0, frames <= 1; } {
-  word count = min(limit, len(first) / 2);
+  owners (jobs, report);
+  word count = min(limit, len(jobs) / 2);
   if count == 0 {
     wrap Preview.Empty;
   } else {
     scratch {
       reorder (shortlist, (jobs, report)) to ((shortlist, jobs), report);
-      first { borrow smallest(count); }
-      match first {
+      owners (selection, report);
+      focus selection { borrow smallest(count); }
+      match selection {
         ok {
-          first { first { borrow accumulate_completion_times(); } }
+          owners ((shortlist, jobs), report);
+          borrow shortlist.accumulate_completion_times();
           reorder ((shortlist, jobs), report) to ((report, shortlist), jobs);
-          first { borrow append_completion_times(); }
-          match first {
+          owners (delivery, jobs);
+          focus delivery { borrow append_completion_times(); }
+          match delivery {
             ok {
               reorder ((report, shortlist), jobs) to (shortlist, (jobs, report));
               second { wrap Preview.Ready; }

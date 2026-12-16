@@ -14,10 +14,11 @@ own fn restoreScratch((array, (array, array)), array) returns (array, (array, (a
 
 own fn auditWeights(array, array, word k, word tolerance) returns ParcelAudit
 prove { when k == 0 grant <= 17, extra_cells <= 0, frames <= 1; } {
-  word count = min(k, len(first) / 2);
+  owners (weights, report);
+  word count = min(k, len(weights) / 2);
   if count == 0 {
-    second { commit(0, 0); }
-    match second {
+    focus report { commit(0, 0); }
+    match report {
       ok { wrap ParcelAudit.Ready; }
       short { wrap ParcelAudit.Short; }
     }

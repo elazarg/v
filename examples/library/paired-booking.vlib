@@ -16,12 +16,14 @@ prove {
   on Booked measure data >= records;
   on Booked measure index >= offsets;
 } {
-  first { call contract order(records); }
-  match first {
+  owners (data, index);
+  focus data { call contract order(records); }
+  match data {
     Refused { wrap PairBooking.Full; }
     Ready {
-      second { call contract order(offsets); }
-      match second {
+      owners (ticket, index);
+      focus index { call contract order(offsets); }
+      match index {
         Refused {
           first { call contract releaseTicket(); }
           wrap PairBooking.Full;
@@ -41,8 +43,9 @@ prove {
 } {
   match {
     Pair {
-      first { call contract releaseTicket(); }
-      second { call contract releaseTicket(); }
+      owners (dataTicket, indexTicket);
+      focus dataTicket { call contract releaseTicket(); }
+      focus indexTicket { call contract releaseTicket(); }
     }
   }
 }

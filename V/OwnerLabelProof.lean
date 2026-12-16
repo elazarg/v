@@ -16,15 +16,15 @@ private def layout : {p : Port} → Pattern p → OwnShape
   | _, .pair l r => .pair l.layout r.layout
 
 private theorem checked {p : Port} {pat : Pattern p} {shape : OwnShape}
-    (ok : check p shape = .ok pat) : pat.layout = shape := by
-  induction shape generalizing p with
+    {use : Use} (ok : checkAs use p shape = .ok pat) : pat.layout = shape := by
+  induction shape generalizing p use with
   | name n =>
-    cases p <;> simp [check] at ok <;> subst pat <;> rfl
+    cases p <;> cases use <;> simp [checkAs] at ok <;> subst pat <;> rfl
   | pair l r ih jh =>
-    cases p <;> simp [check] at ok
+    cases p <;> simp [checkAs] at ok
     rename_i a b
-    cases hl : check a l <;> simp [hl, Bind.bind, Except.bind] at ok
-    cases hr : check b r <;> simp [hr, Functor.map, Except.map] at ok
+    cases hl : checkAs use.child a l <;> simp [hl, Bind.bind, Except.bind] at ok
+    cases hr : checkAs use.child b r <;> simp [hr, Functor.map, Except.map] at ok
     subst pat
     simp [layout, ih hl, jh hr]
 
@@ -49,9 +49,9 @@ private theorem lookup {p : Port} (pat : Pattern p) (x : p.El) (label : String) 
       exact ⟨v, hv, by rw [found]; rfl⟩
 
 /-- For every input, resolving a source label selects exactly the asset
-    with that name in the independently flattened pool binding list. -/
+    with that name in the flattened binding list, including named subproducts. -/
 theorem route_lookup {p : Port} {pat : Pattern p} {shape : OwnShape}
-    (ok : check p shape = .ok pat) (x : p.El) (label : String) :
+    {use : Use} (ok : checkAs use p shape = .ok pat) (x : p.El) (label : String) :
     match shape.route label with
     | none => (pat.bindings x).lookup label = none
     | some path => ∃ value, project p x path = some value ∧

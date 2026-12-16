@@ -5,8 +5,9 @@ exits Forecast { Ready(array, array); ReportFull(array, array); InputFull(array,
 // Add a run of estimated jobs to the input, then report the longest jobs.
 // If the report cannot grow, the caller still gets the extended input.
 own fn forecast(array, array, word count, word estimate, word limit) returns Forecast {
-  second { reserve count; }
-  match second {
+  owners (report, jobs);
+  focus jobs { reserve count; }
+  match jobs {
     ready {
       second { fill estimate; }
       borrow largest(limit);

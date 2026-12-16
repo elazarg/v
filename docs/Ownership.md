@@ -85,14 +85,14 @@ if present {
 }
 ```
 
-`owners` labels each visible leaf exactly once. The pattern must match the whole current product. A nominal type counts as one leaf until an authorized match exposes its payload. Keep labels distinct and leave `first`, `second` and `self` for positional paths. Labels and local words have separate scopes.
+`owners` partitions the current product into disjoint named slots. Show the top pair and choose whether to name each component as a unit or expose its children. In [sample capture](../examples/library/sample-capture.vlib), `owners (batch, receipt);` lets a stream borrow the log and readings together as `batch`. Declaring `owners ((log, readings), receipt);` instead gives separate access to each array. A slot cannot overlap another slot. Pool bindings and `reorder` still require every visible leaf. A nominal type counts as one leaf until an authorized match exposes its payload. Keep labels distinct and leave `first`, `second` and `self` for positional paths. Labels and local words have separate scopes.
 
 - Use a label in `len(lower)`, a projected loan, `focus lower { ... }` or a checkpoint such as `checkpoint spare report >= 1;`. A label at the root or one level down can also select a `match`. Use `focus` to match deeper inside a product when only that component needs to change.
 - A label names a **slot**. In the [journal example](#using-a-word-only-on-success), `focus index` changes that slot from an array to a tagged result. The next statement can `match index`. The focus body sees only its own component. It cannot access the sibling by name.
 - Word bindings, checkpoints and `borrow ... into` keep the labels. Both arms of an `if` or a `then word` loan inherit them. They survive the join only if both arms preserve the named slots. New labels inside a branch stay local.
 - After a change of layout, declare the new pattern explicitly. For example, after `reorder (a, b) to (b, a);`, write `owners (output, input);` if the original order was input then output. The old names expire even for two arrays of the same type. Whole-owner calls, saves, takes, scratch scopes and matches also end the old scope. A match arm can give its payload fresh names.
 
-The declaration costs no steps, cells or frames. Selecting `lower` for a loan costs the same two projection steps as `first.first`. The [lookup proof](../V/OwnerLabelProof.lean) connects each resolved path to the corresponding pool binding for every value of the checked type. The [tests](../tests/focus.py) compare positional and named traces for every binary grouping of two to four arrays and independently calculate the expected updates.
+The declaration costs no steps, cells or frames. Selecting `lower` for a loan costs the same two projection steps as `first.first`. The [lookup proof](../V/OwnerLabelProof.lean) connects each resolved path to the corresponding value in the flattened pattern for every input, including a group held in one slot. The [tests](../tests/focus.py) compare positional and named traces for every binary grouping of two to four arrays and independently calculate the expected updates.
 
 ## Borrowing an array function
 
@@ -125,8 +125,9 @@ A projection on the helper name identifies the array to lend. In the [backfill l
 ```v
 own fn backfill(array, array, word fallback) returns (array, array)
 prove { extra_cells <= 0, frames <= 2; } {
-  borrow first.latestReading(fallback) into value;
-  borrow second.fillGap(value);
+  owners (reference, samples);
+  borrow reference.latestReading(fallback) into value;
+  borrow samples.fillGap(value);
 }
 ```
 
@@ -231,9 +232,10 @@ In the [log policy](../examples/library/log-policy.vlib), the nine-cell run star
 The [sample capture library](../examples/library/sample-capture.vlib) appends readings until a log reaches its length limit. The batch ends with `return call sumCapturedSamples(log);`. It computes the wrapping sum of the *whole* updated log, including any old entries. The caller owns `((log, readings), checksum)`. It lends the first pair through a capped contract and uses the answer in the other array.
 
 ```v
-borrow first.captureBatch(limit) then word checksum {
-  second { commit(checksum); }
-  match second {
+owners (batch, receipt);
+borrow batch.captureBatch(limit) then word checksum {
+  focus receipt { commit(checksum); }
+  match receipt {
     ok { wrap CaptureResult.Captured; }
     short { wrap CaptureResult.MissingChecksumSlot; }
   }
@@ -292,10 +294,11 @@ The [two-owner interface](../examples/library/parcel-audit.vlib) takes care of b
 ```v
 own fn auditWeights(array, array, word k, word tolerance) returns ParcelAudit
 prove { when k == 0 grant <= 17, extra_cells <= 0, frames <= 1; } {
-  word count = min(k, len(first) / 2);
+  owners (weights, report);
+  word count = min(k, len(weights) / 2);
   if count == 0 {
-    second { commit(0, 0); }
-    match second {
+    focus report { commit(0, 0); }
+    match report {
       ok { wrap ParcelAudit.Ready; }
       short { wrap ParcelAudit.Short; }
     }
@@ -749,8 +752,9 @@ prove {
   grant <= capacity + width + 14, extra_cells <= 2*capacity + width, frames <= 2;
   on Ready spare first >= width;
 } {
-  second { call begin(width); }
-  match second {
+  owners (reference, samples);
+  focus samples { call begin(width); }
+  match samples {
     Ready {
       second { call abort(); }
       reorder (reference, samples) to (samples, reference);

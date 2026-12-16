@@ -784,8 +784,9 @@ An ownership function can call a borrowed array helper on the current buffer. Th
 ```v
 own fn encodeStereo(array, array, word leftBase, word rightBase) returns StereoPacket
 prove { grant <= 9*capacity + 10, extra_cells <= 0, frames <= 2; } {
-  first { borrow encode(leftBase); }
-  second { borrow encode(rightBase); }
+  owners (leftChannel, rightChannel);
+  focus leftChannel { borrow encode(leftBase); }
+  focus rightChannel { borrow encode(rightBase); }
   wrap StereoPacket.Deltas;
 }
 ```
@@ -843,7 +844,8 @@ The [audit library](../examples/library/audit.vlib) selects the lightest parcels
 
 ```v
 reorder ((low, weights), (high, report)) to ((high, weights), (low, report));
-first { borrow largest(count); }
+owners (highScan, lowAndReport);
+focus highScan { borrow largest(count); }
 ```
 
 Each name must occur once on each side. After both selections, the library groups the arrays as `((report, (low, high)), weights)` and calls the [report function](../examples/library/parcel-report.vlib) on the first component.

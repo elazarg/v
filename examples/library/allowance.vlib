@@ -10,8 +10,9 @@ prove {
   grant <= capacity + count + 12, extra_cells <= 2*capacity + count, frames <= 1;
   on Ready measure allowance >= count;
 } {
-  second { reserve count; }
-  match second {
+  owners (ids, log);
+  focus log { reserve count; }
+  match log {
     ready { second { cancel; } wrap PreparedLog.Packed; wrap LogPreparation.Ready; }
     refused { wrap LogPreparation.Full; }
   }

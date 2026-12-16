@@ -7,8 +7,9 @@ The source can choose [a contract boundary](Modularity.md). An ordinary call com
 The [parcel audit](../examples/library/audit.vlib) is a useful test. Its last call operates on a report and two shortlists, with the original weights still live beside them.
 
 ```v
-first { call summarize(tolerance); }
-match first {
+owners (summary, weights);
+focus summary { call summarize(tolerance); }
+match summary {
   ok    { wrap Audit.Ready; }
   short { wrap Audit.Short; }
 }

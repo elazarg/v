@@ -11,24 +11,27 @@ exits Audit {
 // Supply empty low and high arrays. A refusal returns completed work,
 // including the low shortlist when only the high one failed to fit.
 own fn audit((array, array), (array, array), word count, word tolerance) returns Audit {
-  first { borrow smallest(count); }
-  match first {
+  owners (lowScan, highAndReport);
+  focus lowScan { borrow smallest(count); }
+  match lowScan {
     full {
       reorder ((low, weights), (high, report)) to ((report, (low, high)), weights);
       wrap Audit.LowFull;
     }
     ok {
       reorder ((low, weights), (high, report)) to ((high, weights), (low, report));
-      first { borrow largest(count); }
-      match first {
+      owners (highScan, lowAndReport);
+      focus highScan { borrow largest(count); }
+      match highScan {
         full {
           reorder ((high, weights), (low, report)) to ((report, (low, high)), weights);
           wrap Audit.HighFull;
         }
         ok {
           reorder ((high, weights), (low, report)) to ((report, (low, high)), weights);
-          first { call summarize(tolerance); }
-          match first {
+          owners (summary, weights);
+          focus summary { call summarize(tolerance); }
+          match summary {
             ok { wrap Audit.Ready; }
             short { wrap Audit.Short; }
           }

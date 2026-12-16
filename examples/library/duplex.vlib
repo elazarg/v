@@ -3,11 +3,13 @@ exits StereoAttempt { Ready(StereoBlock); Refused(array, array); }
 
 // Acquire both channel reservations before making samples visible.
 own fn reserveStereo(array, array, word count) returns StereoAttempt {
-  first { reserve count; }
-  match first {
+  owners (leftChannel, rightChannel);
+  focus leftChannel { reserve count; }
+  match leftChannel {
     ready {
-      second { reserve count; }
-      match second {
+      owners (leftBlock, rightChannel);
+      focus rightChannel { reserve count; }
+      match rightChannel {
         ready { wrap StereoBlock.Channels; wrap StereoAttempt.Ready; }
         refused { first { cancel; } wrap StereoAttempt.Refused; }
       }
@@ -19,8 +21,9 @@ own fn reserveStereo(array, array, word count) returns StereoAttempt {
 own fn fillStereo(StereoBlock, word left, word right) returns (array, array) {
   match {
     Channels {
-      first { fill left; }
-      second { fill right; }
+      owners (leftBlock, rightBlock);
+      focus leftBlock { fill left; }
+      focus rightBlock { fill right; }
     }
   }
 }
@@ -28,8 +31,9 @@ own fn fillStereo(StereoBlock, word left, word right) returns (array, array) {
 own fn cancelStereo(StereoBlock) returns (array, array) {
   match {
     Channels {
-      first { cancel; }
-      second { cancel; }
+      owners (leftBlock, rightBlock);
+      focus leftBlock { cancel; }
+      focus rightBlock { cancel; }
     }
   }
 }

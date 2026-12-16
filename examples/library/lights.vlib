@@ -23,16 +23,18 @@ own fn disconnect(Strip) returns array {
 }
 
 own fn powerOn(array, array) returns Lights {
-  first { call connect(); }
-  second { call connect(); }
+  owners (leftStrip, rightStrip);
+  focus leftStrip { call connect(); }
+  focus rightStrip { call connect(); }
   wrap Lights.Bank;
 }
 
 own fn pulse(Lights, word amount) returns Lights {
   match {
     Bank {
-      first { call dim(amount); }
-      second { call dim(amount); }
+      owners (leftStrip, rightStrip);
+      focus leftStrip { call dim(amount); }
+      focus rightStrip { call dim(amount); }
       wrap Lights.Bank;
     }
   }
@@ -42,8 +44,9 @@ own fn powerOff(Lights) returns (array, array)
 prove { grant <= 8, extra_cells <= 0, frames <= 2; } {
   match {
     Bank {
-      first { call disconnect(); }
-      second { call disconnect(); }
+      owners (leftStrip, rightStrip);
+      focus leftStrip { call disconnect(); }
+      focus rightStrip { call disconnect(); }
     }
   }
 }

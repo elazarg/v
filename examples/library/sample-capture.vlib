@@ -36,9 +36,10 @@ prove {
   progress with 0 free_cells;
   on Full extra_cells <= 0, growth <= 0, net_debit <= 8;
 } {
-  borrow first.captureBatch(limit) then word checksum {
-    second { commit(checksum); }
-    match second {
+  owners (batch, receipt);
+  borrow batch.captureBatch(limit) then word checksum {
+    focus receipt { commit(checksum); }
+    match receipt {
       ok { wrap CaptureResult.Captured; }
       short { wrap CaptureResult.MissingChecksumSlot; }
     }

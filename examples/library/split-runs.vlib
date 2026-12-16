@@ -40,9 +40,10 @@ prove {
     extra_cells <= 0, frames <= 2, growth <= 0;
   progress with 0 free_cells;
 } {
-  borrow first.selectionSort();
-  borrow second.selectionSort();
-  borrow first.reverseCapture();
+  owners (low, high);
+  borrow low.selectionSort();
+  borrow high.selectionSort();
+  borrow low.reverseCapture();
 
   // Compare opposite ranks so unpaired words are already on the correct side.
   // Word subtraction recovers a summand even when addition wraps.

@@ -276,6 +276,41 @@ def check_labels(cli, path):
                 expected = [words[k] + words[slots[(i + 1) % size]]] + data[k][1:]
                 require(array_words(event) == expected, (pattern, event, expected))
 
+    # A slot can hold a whole subproduct. A local permutation changes
+    # its contents, leaving the slot and its sibling accessible.
+    grouped = helper + """
+      own fn edit((array, array), array) returns ((array, array), array) {
+        owners (channels, output);
+        focus channels { reorder (l, r) to (r, l); }
+        focus channels {
+          owners (right, left);
+          borrow left.bump(4);
+        }
+        borrow output.bump(8);
+      }
+    """
+    body = """
+      array a; push a 1; array b; push b 2; array c; push c 3;
+      let ((x, y), z) = call edit((a, b), c);
+      drop x; drop y; drop z;
+    """
+    fixture(path, grouped, body)
+    lines = invoke(cli, 'trace', path).splitlines()
+    for label, expected in zip('xyz', [2, 5, 11]):
+        check_array(lines, f'drop {label} ', [expected], 1)
+    # Neither the calling convention nor reorder can collapse handles.
+    for old, new in [('((x, y), z)', '(x, z)'), ('edit((a, b), c)', 'edit(a, c)')]:
+        fixture(path, grouped, body.replace(old, new))
+        reject(cli, path, 'expected a pair of owner handles')
+    fixture(path, '''
+      own fn invalid((array, array), array) returns (array, (array, array)) {
+        reorder (channels, output) to (output, channels);
+      }
+    ''')
+    reject(cli, path, 'expected a pair of owner handles')
+    fixture(path, grouped.replace('borrow output.bump(8);', 'borrow left.bump(8);'))
+    reject(cli, path, "unknown owner label 'left'")
+
     def pair(steps):
         return helper + 'own fn run(array, array) returns (array, array) { ' + steps + ' }'
 

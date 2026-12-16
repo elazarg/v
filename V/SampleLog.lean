@@ -26,7 +26,8 @@ def provider (buffered : Bool) : OwnFn := {
   exitBudgets := [("Full", { extra := some (.lit 1), debit := some (.lit 9), growth := some (.lit 1) })]
   progress := some (.lit 1)
   body := if buffered then
-    [.save (.var "sample"), .focus true [.reserve (.var "count")], .cases (some true)
+    [.save (.var "sample"), .owners 0 (.pair (.name "saved") (.name "log")),
+     .focus true [.reserve (.var "count")], .cases (some true)
       [("ready", [.take "reading", .fill (.var "reading"), .wrap "SampleAppend" "Appended"]),
        ("refused", [.take "unused", .wrap "SampleAppend" "Full"])]]
     else

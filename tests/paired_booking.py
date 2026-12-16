@@ -122,8 +122,8 @@ def check_access(cli, path):
 
 def check_replacement(cli, reference, source):
     candidate = reference.with_name('candidate.vlib')
-    first = '      first { call contract releaseTicket(); }\n'
-    second = '      second { call contract releaseTicket(); }\n'
+    first = '      focus dataTicket { call contract releaseTicket(); }\n'
+    second = '      focus indexTicket { call contract releaseTicket(); }\n'
     require(first + second in source, 'openPair release sequence missing')
     reordered = source.replace(first + second, second + first)
     candidate.write_text(reordered)

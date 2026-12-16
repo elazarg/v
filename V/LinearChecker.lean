@@ -238,7 +238,7 @@ private def compileBlock (arrays : Borrow.Table) (ts : TypeEnv) (fs : List Deriv
   let finish (step : Result f.params.length a) := continueWith ⟨step.1, .last step.2⟩
   match stmt with
     | .owners line shape =>
-      let _ ← (Pattern.check a shape).mapError (atLine line "owners")
+      let _ ← (Pattern.checkAs .slots a shape).mapError (atLine line "owners")
       unless shape.names.Nodup do throw (atLine line "owners" "duplicate owner label")
       for name in shape.names do
         if ["first", "second", "self"].contains name then

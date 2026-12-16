@@ -8,8 +8,9 @@ prove {
   grant <= capacity + width + 14, extra_cells <= 2*capacity + width, frames <= 2;
   on Ready spare first >= width;
 } {
-  second { call begin(width); }
-  match second {
+  owners (reference, samples);
+  focus samples { call begin(width); }
+  match samples {
     Ready {
       second { call abort(); }
       reorder (reference, samples) to (samples, reference);

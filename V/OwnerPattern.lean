@@ -11,11 +11,29 @@ inductive Pattern : Port → Type where
 
 namespace Pattern
 
-def check : (p : Port) → OwnShape → Except String (Pattern p)
-  | .pair a b, .pair x y => return .pair (← check a x) (← check b y)
-  | .pair .., .name n => .error s!"expected a pair of owner handles, found '{n}'"
+/-- Handles and permutations must expose every product. Local names
+    partition the owner at any depth below the root. Naming a whole
+    component hides all its descendants from the current layout. -/
+inductive Use where
+  | handles
+  | slots
+  | component
+
+def Use.child : Use → Use
+  | .handles => .handles
+  | .slots | .component => .component
+
+def checkAs (use : Use) : (p : Port) → OwnShape → Except String (Pattern p)
+  | .pair a b, .pair x y =>
+    return .pair (← checkAs use.child a x) (← checkAs use.child b y)
+  | .pair .., .name n =>
+    match use with
+    | .component => .ok (.leaf n)
+    | _ => .error s!"expected a pair of owner handles, found '{n}'"
   | p, .pair .. => .error s!"expected a single handle for '{p.name}', found a pair"
   | _, .name name => .ok (.leaf name)
+
+abbrev check := checkAs .handles
 
 private def checkDistinct (side : String) (shape : OwnShape) : Except String Unit := do
   let mut seen : Std.HashSet String := {}
