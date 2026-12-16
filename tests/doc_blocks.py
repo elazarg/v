@@ -1,11 +1,13 @@
 #!/usr/bin/env -S python3 -B
 """Compile every V fence in the user documentation, including fragments."""
 
+from functools import cache
 from pathlib import Path
 import re
 import shutil
 import sys
 from tempfile import TemporaryDirectory
+from urllib.parse import unquote, urlsplit
 
 from pipe import invoke_pipe, meter_fields
 from shortlist import LIBRARY, ROOT, invoke, require
@@ -100,6 +102,42 @@ def context(code, examples):
     return 'library', '.vlib', extra + '\n' + code
 
 
+# The guides use inline relative links and Markdown headings. Check the
+# fragment too, so a section renamed or demoted to bold text breaks CI.
+LINK = re.compile(r'\[[^\]\n]*\]\(([^)\s]+)\)')
+
+
+@cache
+def anchors(path):
+    seen = set()
+    text = re.sub(r'^```.*?^```[ \t]*$', '', path.read_text(), flags=re.M | re.S)
+    for heading in re.findall(r'^#+[ \t]+(.+?)\s*$', text, re.M):
+        title = re.sub(r'\[([^]]+)\]\([^)]+\)', r'\1', heading)
+        slug = re.sub(r'[^\w\s-]', '', title.lower()).replace(' ', '-')
+        anchor, i = slug, 0
+        while anchor in seen:
+            i += 1
+            anchor = f'{slug}-{i}'
+        seen.add(anchor)
+    return seen
+
+
+def check_links(docs):
+    count = 0
+    for doc in docs:
+        for raw in LINK.findall(doc.read_text()):
+            url = urlsplit(raw)
+            if url.scheme or url.netloc:
+                continue
+            target = (doc.parent / unquote(url.path)).resolve() if url.path else doc
+            location = f'{doc.relative_to(ROOT)} links to {raw}'
+            require(target.is_relative_to(ROOT) and target.exists(), location)
+            if target.suffix == '.md' and url.fragment:
+                require(unquote(url.fragment) in anchors(target), location)
+            count += 1
+    print(f'Checked {count} relative documentation links.')
+
+
 def check_docs(cli, tmp):
     examples = []
     for folder in (LIBRARY, ROOT / 'examples/io'):
@@ -113,6 +151,8 @@ def check_docs(cli, tmp):
     count = 0
     docs = [ROOT / 'README.md', *sorted((ROOT / 'docs').rglob('*.md')),
             *sorted((ROOT / 'examples').rglob('*.md'))]
+    check_links([*docs, *sorted((ROOT / 'experimental').rglob('*.md')),
+                 *sorted((ROOT / 'trials').rglob('*.md'))])
     for doc in docs:
         text = doc.read_text()
         for match in FENCE.finditer(text):

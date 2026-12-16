@@ -167,7 +167,7 @@ The [scan experiment](../experimental/generic/README.md) deliberately reverses t
 lake exe v check experimental/generic/descending.vlib --against experimental/generic/order.vlib precedes
 ```
 
-**Checking word replacements inside array code**
+### Checking word replacements inside array code
 
 ```sh
 lake exe v check examples/exact-words/compact.vlib --against examples/exact-words/scan.vlib --scan accumulate
