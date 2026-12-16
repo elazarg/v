@@ -9,6 +9,16 @@ def WordReplacement.Satisfies {f g : WordCode} (h : WordReplacement f g)
     (post : Vector Word f.params.length → Word → Prop) : Prop :=
   ∀ args, post args (g.read (args.cast h.arity.symm))
 
+/-- Transfer a client predicate once the reference has an exact promise.
+    The client need not know the replacement's formula or implementation. -/
+theorem WordReplacement.transfer {f g : WordCode} (h : WordReplacement f g)
+    {t : WordTerm f.params.length} (published : f.resultEq = some t)
+    {post : Vector Word f.params.length → Word → Prop}
+    (valid : ∀ xs, post xs (f.read xs)) : h.Satisfies post := by
+  intro xs
+  rw [← h.same_result published]
+  exact valid xs
+
 theorem WordReplacement.Satisfies.call {price : Nat} {f g : WordCode} {h : WordReplacement f g}
     {post : Vector Word f.params.length → Word → Prop} (ok : h.Satisfies post)
     (args : Timed (Vector Word f.params.length) price) :
@@ -70,7 +80,8 @@ theorem satisfies :
       ∃ (arity : f.params.length = 1) (ok : WordReplacement f f),
         ok.Satisfies (fun xs => result (xs.cast arity)) := by
   obtain ⟨f, compiled, _, arity, exactRun⟩ := receipt
-  refine ⟨f, compiled, arity, ⟨rfl, Nat.le_refl _, by cases f.resultCap <;> simp [preservesCap]⟩, ?_⟩
+  refine ⟨f, compiled, arity, ⟨rfl, Nat.le_refl _, by cases f.resultCap <;> simp [preservesCap],
+    preservesFormula.refl _⟩, ?_⟩
   intro xs
   exact congrArg Prod.fst (exactRun (xs.cast arity))
 
@@ -83,7 +94,7 @@ theorem control :
         ¬ok.Satisfies (fun xs => result (xs.cast arity)) := by
   simp only [compile, WordEnv.compile, Std.HashMap.contains_empty, resolved]
   refine ⟨_, _, rfl, rfl, ?_⟩
-  refine ⟨rfl, ⟨rfl, by decide, rfl⟩, rfl, ?_⟩
+  refine ⟨rfl, ⟨rfl, by decide, rfl, rfl⟩, rfl, ?_⟩
   intro ok
   have wrong := ok #v[⟨0, by decide⟩]
   change (0 + radix - 1) % radix = 0 - 1 at wrong

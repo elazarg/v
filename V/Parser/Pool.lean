@@ -11,6 +11,22 @@ structure Preamble where
   functions : List ArrayFn
   words : List WordFn
 
+private partial def wordPromises (tokens : List Token) (cap : Option Nat) (eq : Option Expr) :
+    Except String (Option Nat × Option Expr × List Token) := do
+  let ⟨.word "ensures", _⟩ :: rest := tokens | return (cap, eq, tokens)
+  let rest ← expect (.word "result") rest
+  match rest with
+  | ⟨.paired '<' '=', _⟩ :: rest =>
+    if cap.isSome then throw "duplicate result upper bound"
+    let (n, rest) ← parseNat rest
+    unless n < radix do throw "word result bound exceeds 4294967295"
+    wordPromises rest (some n) eq
+  | ⟨.paired '=' '=', _⟩ :: rest =>
+    if eq.isSome then throw "duplicate exact result contract"
+    let (e, rest) ← parseArrayExpr rest
+    wordPromises rest cap (some e)
+  | _ => expected "'<=' or '==' after 'ensures result'" rest
+
 private def parseWordFn (line : Nat) (tokens : List Token) : Except String (WordFn × List Token) := do
   let (name, rest) ← parseName tokens
   let rest ← expect (.symbol '(') rest
@@ -28,17 +44,11 @@ private def parseWordFn (line : Nat) (tokens : List Token) : Except String (Word
     | _ => do
       let (cap, rest) ← parseNat (← expect (.word "at_most") rest)
       pure (some cap, rest)
-  let (resultCap, rest) ← match rest with
-    | ⟨.word "ensures", _⟩ :: rest => do
-      let rest ← expect (.word "result") rest
-      let (cap, rest) ← parseNat (← expect (.paired '<' '=') rest)
-      unless cap < radix do throw "word result bound exceeds 4294967295"
-      pure (some cap, rest)
-    | _ => pure (none, rest)
+  let (resultCap, resultEq, rest) ← wordPromises rest none none
   let rest ← expect (.symbol '{') rest
   let (locals, rest) ← parseLocals rest params []
   let (body, rest) ← parseArrayFnBody rest
-  return ({ name, params, budget, body, locals, resultCap, source := { line } }, rest)
+  return ({ name, params, budget, body, locals, resultCap, resultEq, source := { line } }, rest)
 
 /-- Declarations retain source order within each dependency chain. -/
 private partial def parseDeclarations (tokens : List Token) (acc : Preamble) :

@@ -75,6 +75,12 @@ Add `ensures result <= N` after the step clause to publish an inclusive word bou
 
 In this example, `score` clamps its final total to 15. The two calls in `pairScore` therefore establish a bound of 30. Removing the promise from `score` leaves the implementation unchanged but prevents the caller from proving 30. A [replacement](Modularity.md) must publish an equal or tighter bound. The guarantee allows different results within the range.
 
+To specify **which word** the function returns, add `ensures result == expression`. For example, `ensures result == select(x, x - 1, 0)` requires saturating subtraction. Ordinary subtraction wraps to 4294967295 at zero. A function may publish one exact formula and one upper bound in either order. V checks each independently. The upper bound still controls range-based pricing.
+
+Use entry parameters, word literals, arithmetic, comparisons, `min` and `select` in the formula. The usual word semantics apply, including wraparound. A formula cannot refer to locals, lengths or other functions. A body may call earlier helpers. To prove an exact result, V substitutes each helper’s published formula at the call site. A missing formula can prevent the proof even if the call's result is later discarded. Contracts add no runtime steps.
+
+The [loop in advance](../examples/exact-words/reference.vlib) illustrates the proof rule. Adding a stride three times gives the same word as [multiplying it by three](../examples/exact-words/compact.vlib), for all initial values. V compares affine expressions modulo 2³² and simplifies common tests and selections. It can reject true nonlinear identities such as `x * (x + 1) == x * x + x`. The checker explores both arms and expands literal loops under a limit of 65,536 symbolic work units per exact declaration. It charges for visits, branch processing and traversal of intermediate terms. Exhaustion rejects the proof. Functions without exact promises skip this analysis.
+
 ### Returning early from a word function
 
 ```v

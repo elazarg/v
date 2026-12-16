@@ -1,0 +1,166 @@
+#!/usr/bin/env -S python3 -B
+"""Check exact word guarantees across provider, import and control-flow boundaries."""
+
+from pathlib import Path
+import random
+import sys
+from tempfile import TemporaryDirectory
+
+from loan import fixture
+from selection_baseline import fields, trace_event
+from shortlist import ROOT, invoke, require
+
+EXAMPLE = ROOT / 'examples/exact-words'
+RADIX = 2**32
+
+
+def providers(cli, tmp):
+    ref = EXAMPLE / 'reference.vlib'
+    compact = EXAMPLE / 'compact.vlib'
+    names = ('remaining', 'active', 'advance')
+    report = invoke(cli, 'check', compact, '--against', ref, *names)
+    for name in names:
+        require(any(f'verified {name} ' in line and 'result ==' in line
+                    for line in report.splitlines()), report)
+
+    # The same caller is verified against each imported interface. Relabel
+    # and permute the actual arguments to catch positional substitution bugs.
+    provider = tmp / 'provider.vlib'
+    caller = tmp / 'caller.vlib'
+    caller.write_text('''use "provider.vlib";
+    fn jump(word d, word x) returns word steps infer
+        ensures result == x + 6 * d {
+      return advance(advance(x, d), d);
+    }
+    fn status(word x) returns word steps infer
+        ensures result == (select(x, x - 1, 0) != 0) ensures result <= 1 {
+      return active(remaining(x));
+    }
+    ''')
+    for source in (ref, compact):
+        provider.write_text(source.read_text())
+        invoke(cli, 'check', caller)
+        client = tmp / 'run.v'
+        for x, d in [(0, 1), (1, RADIX - 1), (2, 0), (RADIX - 1, RADIX - 2)]:
+            fixture(client, 'use "caller.vlib";', f'''
+            word a = jump({d}, {x}); word b = status({x});
+            drop a; drop b;''')
+            trace = invoke(cli, 'trace', client)
+            for slot, val in [('a', (x + 6*d) % RADIX), ('b', int(x > 1))]:
+                require(f'drop {slot} value={val} ' in trace, trace)
+
+    def incompatible(name, old, new, diagnostic):
+        source = compact.read_text()
+        require(old in source, old)
+        provider.write_text(source.replace(old, new))
+        invoke(cli, 'check', provider)
+        error = invoke(cli, 'check', provider, '--against', ref, name, accept=False)
+        require(diagnostic in error, error)
+
+    incompatible('active', 'ticks != 0', '0', 'must preserve result ==')
+    incompatible('active', 'ensures result <= 1', '', 'must publish result <= 1')
+    incompatible('remaining', 'select(ticks, ticks - 1, 0) {\n  if ticks == 0 { return 0; }',
+                 'ticks - 1 {', 'must preserve result ==')
+    incompatible('advance', 'ensures result == 3 * d + x', '', 'must preserve result ==')
+    error = invoke(cli, 'check', caller, accept=False)
+    require('no exact result contract' in error, error)
+    error = invoke(cli, 'check', ref, '--against', compact, 'advance', accept=False)
+    require('steps' in error, error)
+
+
+def maps(cli, tmp):
+    template = (EXAMPLE / 'countdown.v').read_text().replace('compact.vlib', 'provider.vlib')
+    start = template.index('  push')
+    end = template.index('  call')
+    path = tmp / 'scan.v'
+    for name, price in [('reference', 7), ('compact', 5)]:
+        (tmp / 'provider.vlib').write_text((EXAMPLE / f'{name}.vlib').read_text())
+        for words in ([], [0], [RADIX - 1], [0, 1, RADIX - 1], [3, 2, 1, 0]):
+            pushes = ''.join(f'  push data {w};\n' for w in words)
+            path.write_text(template[:start] + pushes + template[end:])
+            event, ledger = trace_event(invoke(cli, 'trace', path).splitlines(), 'call transformAll(')
+            expected = [max(0, w - 1) for w in words]
+            require(f'words={expected}' in event, event)
+            # Setup, final test, then load, argument, store and loop control.
+            fixed = 3 + len(words) * (2 + 1 + 2 + 2)
+            reserved = fixed + price * len(words)
+            spent = fixed + sum(3 if name == 'compact' and w == 0 else price for w in words)
+            require(fields(event)['reserved'] == reserved, event)
+            require(fields(event)['spent'] == spent, event)
+            require(fields(ledger)['work'] == spent + 1, ledger)
+
+
+def control(cli, tmp):
+    path = tmp / 'control.vlib'
+
+    def check(post, body, diagnostic=None):
+        path.write_text(f'fn f(word x) returns word steps infer ensures result == {post} {{ {body} }}')
+        result = invoke(cli, 'check', path, accept=diagnostic is None)
+        if diagnostic:
+            require(diagnostic in result, result)
+
+    check('select(x, x - 1, 0)', 'return x - 1;', 'x=0) expected 0, got 4294967295')
+    check('x + 1', 'return select(x == 4294967295, x, x + 1);',
+          'x=4294967295) expected 0, got 4294967295')
+    check('y', 'let y = x; return y;', "unknown word 'y'")
+    check('f(x)', 'return x;', 'cannot call')
+    check('x ensures result == x', 'return x;', 'duplicate exact result')
+    check('x', 'let a = x; repeat 0 { set a = 0; } return a;')
+    check('x', 'let a = x; repeat 512 { next; } return a;')
+    check('x', 'let a = x; repeat 1000000000 { next; } return a;', 'symbolic work limit')
+    check('x', 'let a = x; repeat 25 { set a = a + a; } return a;', 'symbolic work limit')
+    check('select(x, 3*x, x-1)', '''
+      let a = x;
+      if x { set a = a + a + a; } else { set a = a + 4294967295; }
+      return a;''')
+    # Inner break commits its preceding write and resumes the outer body.
+    body = '''let a = x;
+      repeat 3 {
+        repeat 4 { set a = a + 2; break; }
+        set a = a - 1;
+        next;
+      }
+      return a;'''
+    check('x + 3', body)
+    check('x + 3', body.replace('break;', 'next;'), 'expected 3, got 21')
+    check('select(x, x + 2, x + 5)', '''
+      let a = x;
+      repeat 1 {
+        set a = a + 2;
+        if x { break; }
+        set a = a + 3;
+      }
+      return a;''')
+    # Beyond the affine fragment a true identity can remain unproved.
+    check('x * (x + 1)', 'return x*x + x;', 'derived')
+
+
+def affine(cli, tmp):
+    rng = random.Random(173)
+    source = []
+    for i in range(40):
+        a, b, c = (rng.randrange(RADIX) for _ in range(3))
+        n = rng.randrange(1, 9)
+        # Compute the invariant independently in Python's unbounded integers.
+        u, v, w = 1, 0, 0
+        for _ in range(n):
+            u, v, w = (a*u) % RADIX, (a*v-b) % RADIX, (a*w+c) % RADIX
+        source.append(f'''fn iterate{i}(word x, word y) returns word steps infer
+          ensures result == {u}*x + {v}*y + {w} {{
+          let r = x;
+          repeat {n} {{ set r = {a}*r - y*{b} + {c}; }}
+          return r;
+        }}''')
+    path = tmp / 'affine.vlib'
+    path.write_text('\n'.join(source))
+    invoke(cli, 'check', path)
+    # Equal at zero and every diagonal input, different on the basis.
+    path.write_text(source[-1].replace(f'+ {w} {{', f'+ {w} + x - y {{'))
+    error = invoke(cli, 'check', path, accept=False)
+    require('x=1, y=0' in error, error)
+
+
+if __name__ == '__main__':
+    with TemporaryDirectory() as directory:
+        for suite in (providers, maps, control, affine):
+            suite(sys.argv[1], Path(directory))

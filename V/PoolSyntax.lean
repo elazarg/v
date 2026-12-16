@@ -1,5 +1,5 @@
 import V.Syntax
-import V.Buffer
+import V.WordTerm
 
 namespace V
 
@@ -17,22 +17,6 @@ def SourceLocation.addContext (loc : SourceLocation) (msg : String) : String :=
     if loc.path.isEmpty then msg else s!"{loc.path}: {msg}"
   else if loc.path.isEmpty then s!"{msg}\n  at line {loc.line}"
   else s!"{msg}\n  at {loc.path}:{loc.line}"
-
-inductive Bin where
-  | add | sub | mul | div | mod
-  deriving Repr, Inhabited
-
-inductive Cmp where
-  | eq | ne | lt | le | gt | ge
-  deriving Repr, Inhabited
-
-def Cmp.test : Cmp → Nat → Nat → Bool
-  | .eq => (· == ·)
-  | .ne => (· != ·)
-  | .lt => (· < ·)
-  | .le => (· ≤ ·)
-  | .gt => (· > ·)
-  | .ge => (· ≥ ·)
 
 /-- An evaluated value and the work spent under a static allowance. -/
 structure Timed (α : Type) (cost : Nat) where
@@ -57,6 +41,8 @@ structure WordCode where
   run : Vector Word params.length → Timed Word cost
   variableCost : Bool := false
   resultCap : Option Nat := none
+  resultEq : Option (WordTerm params.length) := none
+  correct : ∀ t, resultEq = some t → ∀ xs, (run xs).val = t.eval xs
   within : ∀ xs, (run xs).val.val ≤ resultCap.getD (radix - 1)
   interpret : Vector Word params.length → Word × Nat
   adequate : ∀ xs, ((run xs).val, (run xs).spent) = interpret xs
@@ -169,6 +155,7 @@ structure WordFn where
   params : List String
   budget : Option Nat
   resultCap : Option Nat := none
+  resultEq : Option Expr := none
   body : List ArrayStmt
   locals : List (String × Expr) := []
   source : SourceLocation := {}

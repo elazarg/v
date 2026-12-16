@@ -50,7 +50,24 @@ fn remaining(word t) returns word steps infer {
 
 [WordReplacement.Satisfies](../V/WordPostcondition.lean) lets a Lean client state a predicate on the arguments and result. Its `call` theorem combines that predicate with the existing resource bound, including argument evaluation. `Timer.satisfies` proves the timer promise. `Timer.control` proves the checker admits the unguarded version at four steps against five, even though it returns 4294967295 at zero. The [CLI regression](../tests/reference.py) checks both implementations at the boundaries.
 
-The exact timer predicate requires a Lean proof. V syntax and `check --against` also support a [constant upper bound](Language.md#bounded-word-loops-and-result-promises). Such a bound alone cannot express how the result depends on the input.
+The control above has no exact promise. The [source-level timer](../examples/exact-words/reference.vlib) publishes `ensures result == select(x, x - 1, 0)`. Removing the guard from the [cheaper implementation](../examples/exact-words/compact.vlib) now fails at zero.
+
+### How an exact formula reaches a client
+
+1. [WordContract.declared](../V/WordContract.lean) resolves names in the declaration’s parameter list. Each argument index carries a proof that it fits the arity. [WordTerm.eval_subst](../V/WordTerm.lean) relates substitution to evaluation on a new argument vector. A caller uses the callee’s published formula and proof.
+2. [Symbolic.Change](../V/Symbolic.lean) works backwards from the returned word. An assignment substitutes the right-hand side for the edited slot. A visit has separate formulas for continuing and stopping, so writes before a break reach the correct continuation. Unwinding uses the reference loop semantics. Every successful step returns a term with a proof for **all** input vectors.
+3. [Normalization](../V/WordNormalize.lean) simplifies constants and conditional tests. [WordTerm.same_sound](../V/WordAffine.lean) compares affine regions by their constant and every parameter coefficient in the finite word ring. It also compares corresponding guards and arms. [WordEnv.exact_result](../V/WordLink.lean) identifies the resolved formula’s value with the reference interpreter’s result. This proof shares primitive arithmetic with the implementation and starts from the parsed declaration.
+4. [WordReplacement.same_result](../V/Replacement.lean) gives equality of the two implementations on every common argument vector. [WordReplacement.transfer](../V/WordPostcondition.lean) transports any client predicate proved for the reference. Applying `Satisfies.call` also bounds the replacement’s actual work by the reference price plus the argument budget.
+
+The [CLI tests](../tests/word_exact.py) independently derive coefficients of generated recurrences and exercise imported calls and faulty providers. A failed proof may report inputs that distinguish the two expressions. The diagnostic probes never establish equality. These results cover pure word calls. They give no equivalence theorem for a whole linked pool, array contents or owning exits.
+
+### A compiled array caller
+
+Run `.lake/build/bin/v trace examples/exact-words/countdown.v`. The [caller](../examples/exact-words/countdown.v) loads each word, calls the countdown helper, then stores the result in the same slot. It turns `[0, 1, 4294967295]` into `[0, 0, 4294967294]`.
+
+[ExactMap.map_scan](../V/ExactMap.lean) starts with this resolved instruction pattern and **any unary word helper**. It runs the indexed compiler and proves that the final data vector equals a pointwise map over the original vector. The induction tracks the unvisited suffix. A write at the cursor leaves every later input intact. `ExactMap.replace` uses an exact reference promise and a checked replacement to prove equal output vectors and a bound on the candidate's work at the reference rate, for every length and initial register.
+
+For a helper priced at `p`, the reserved scan cost is `3 + n*(7 + p)`. The seven steps cover load, argument read, store, successful test and advance. The eager reference uses 45 steps for three elements. The guarded replacement reserves 39 and spends 37 because zero returns early. Dispatch adds one step outside the theorem. This proof fixes the loop shape and begins after linking. It does not cover an arbitrary array program or the pool ledger.
 
 ## Audit one replacement
 

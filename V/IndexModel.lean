@@ -49,7 +49,7 @@ def swap (a b : Location scope) : Single k scope where
   target := none
   preserves _ _ _ _ _ := rfl
 
-def store (a : Location scope) (v : WordCore.Value (Vector Word k)) : Single k scope where
+def store (a : Location scope) (v : WordCore.Value k) : Single k scope where
   action := .store a v.code.run
   model ctx s :=
     let i := a.read ctx
@@ -59,7 +59,7 @@ def store (a : Location scope) (v : WordCore.Value (Vector Word k)) : Single k s
   target := none
   preserves _ _ _ _ _ := rfl
 
-def assign (i : Fin k) (v : WordCore.Value (Vector Word k)) : Single k scope where
+def assign (i : Fin k) (v : WordCore.Value k) : Single k scope where
   action := .assign i v.code.run
   model _ s :=
     let (w, ticks) := v.code.program.eval s.vars

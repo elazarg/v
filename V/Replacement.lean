@@ -2,6 +2,7 @@ import Init.ShareCommon
 import V.LinearComposition
 import V.CappedReplacement
 import V.FixedReplacement
+import V.WordAffine
 
 namespace V.Linear
 
@@ -139,10 +140,42 @@ def preservesCap (reference candidate : Option Nat) : Bool :=
   | some a, some b => b ≤ a
   | some _, none => false
 
+def preservesFormula {k j : Nat} (arity : j = k) (f : Option (WordTerm k))
+    (g : Option (WordTerm j)) : Bool :=
+  match f, g with
+  | none, _ => true
+  | some a, some b => a.same (cast (congrArg WordTerm arity) b)
+  | some _, none => false
+
+theorem preservesFormula.refl (f : Option (WordTerm k)) : preservesFormula rfl f f := by
+  cases f <;> simp [preservesFormula]
+
+private theorem same_formula {k j : Nat} (arity : j = k) {a : WordTerm k}
+    {g : Option (WordTerm j)} (ok : preservesFormula arity (some a) g)
+    (xs : Vector Word k) :
+    ∃ b, g = some b ∧ a.eval xs = b.eval (xs.cast arity.symm) := by
+  subst j
+  cases g with
+  | none => contradiction
+  | some b =>
+    simp [preservesFormula] at ok
+    exact ⟨b, rfl, WordTerm.same_sound ok xs⟩
+
 structure WordReplacement (reference candidate : WordCode) : Prop where
   arity : candidate.params.length = reference.params.length
   price : candidate.cost ≤ reference.cost
   data : preservesCap reference.resultCap candidate.resultCap
+  formula : preservesFormula arity reference.resultEq candidate.resultEq
+
+/-- An exact public contract upgrades admission to equality of the returned
+    words. The two paths may still have different charges. -/
+theorem WordReplacement.same_result {f g : WordCode} {t : WordTerm f.params.length} (h : WordReplacement f g)
+    (published : f.resultEq = some t) (xs : Vector Word f.params.length) :
+    f.read xs = g.read (xs.cast h.arity.symm) := by
+  have ok := h.formula
+  rw [published] at ok
+  obtain ⟨b, hb, same⟩ := same_formula h.arity ok xs
+  exact (f.correct t published xs).trans (same.trans (g.correct b hb _).symm)
 
 theorem WordReplacement.result_le {f g : WordCode} (h : WordReplacement f g)
     (promise : f.resultCap = some cap) (xs : Vector Word g.params.length) :
@@ -167,7 +200,10 @@ theorem WordReplacement.spent_le {price : Nat} {f g : WordCode} (h : WordReplace
 def WordReplacement.check (f g : WordCode) : Except String (PLift (WordReplacement f g)) := do
   if arity : g.params.length = f.params.length then
     if price : g.cost ≤ f.cost then
-      if data : preservesCap f.resultCap g.resultCap then return ⟨⟨arity, price, data⟩⟩
+      if data : preservesCap f.resultCap g.resultCap then
+        if eq : preservesFormula arity f.resultEq g.resultEq then
+          return ⟨⟨arity, price, data, eq⟩⟩
+        else throw s!"candidate must preserve result == {(f.resultEq.map (·.render f.params)).getD ""}"
       else throw s!"candidate must publish result <= {f.resultCap.getD (radix - 1)} or tighter"
     else throw s!"cannot prove {g.cost} ≤ {f.cost} steps"
   else throw s!"expected {f.params.length} word parameters, found {g.params.length}"
@@ -186,7 +222,8 @@ def replacements (reference candidate : Table) (names : List String) :
         | throw s!"candidate has no word function '{name}'"
       let _ ← (WordReplacement.check f g).mapError fun err => s!"in {name}: {err}"
       let post := (f.resultCap.map fun n => s!", result <= {n}").getD ""
-      return s!"{success}, word body {g.cost} ≤ {f.cost} steps{post}"
+      let eq := (f.resultEq.map fun t => s!", result == {t.render f.params}").getD ""
+      return s!"{success}, word body {g.cost} ≤ {f.cost} steps{post}{eq}"
     if let some f := reference.owners.find? (·.decl.name == name) then
       let some g := candidate.owners.find? (·.decl.name == name)
         | throw s!"candidate has no owning function '{name}'"
