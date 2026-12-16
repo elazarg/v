@@ -17,7 +17,7 @@ REPLAY = SERVICE.with_suffix('.replay')
 SAMPLE = bytes([31, 30, 44, 101, 45, 29, 255, 32, 254, 30])
 
 
-def command(cli, *, width=2, steps=88, frames=2, cells=8):
+def command(cli, *, width=2, steps=82, frames=2, cells=8):
     return [cli, 'pipe', SERVICE, 'indicator', '--width', str(width),
             '--steps', str(steps), '--frames', str(frames), '--cells', str(cells)]
 
@@ -47,6 +47,23 @@ def oracle(wire):
     return b''.join(commands), rejected
 
 
+def expected_work(wire):
+    # Four immediate tests and a return on the longest path through
+    # nextCommand. A fault stops at the first test and reset at the second.
+    # The handler's reject, read and write paths have distinct base costs.
+    lit, work = False, 0
+    for event in (*wire, 256):
+        if 100 < event < 254:
+            work += 33
+            continue
+        tests = 1 if event == 255 else 2 if event == 254 else 4
+        after = event < (45 if lit else 31)
+        write = (after != lit or event in (254, 255))
+        work += (76 if write else 55) + tests + 2
+        lit = after
+    return work
+
+
 def check_sequences(cli):
     rng = Random(20261215)
     all_bytes = b''.join(bytes([254, event, 45, 30, event, 45]) for event in range(256))
@@ -58,7 +75,8 @@ def check_sequences(cli):
         fields = meter_fields(result, read=len(wire), written=len(expected), rejected=rejected,
                               waits=0, held=0, peak_held=0,
                               attempts=len(wire) + 1 + len(expected) // 2)
-        require(fields['needed'] <= 88 * (len(wire) + 1), fields)
+        require(fields['needed'] <= 82 * (len(wire) + 1), fields)
+        require(fields['spent'] == expected_work(wire), fields)
 
     narrow = indicator(cli, SAMPLE, width=1)
     verify(narrow, b'')
@@ -71,7 +89,7 @@ def check_replay(cli, path):
     replay = indicator(cli, extra=('--replay', REPLAY, '--attempts', '23', '--output-limit', '14'))
     verify(live, expected)
     verify(replay, expected)
-    live_fields = meter_fields(live, attempts=18, waits=0, needed=848, spent=833, returned=15)
+    live_fields = meter_fields(live, attempts=18, waits=0, spent=expected_work(SAMPLE))
     replay_fields = meter_fields(replay, attempts=23, waits=4, read=len(SAMPLE),
                                  written=len(expected), rejected=rejected)
     for key in ('needed', 'spent', 'returned', 'held', 'opening'):
@@ -99,13 +117,13 @@ def check_replay(cli, path):
 def check_admission(cli, source):
     result = run([cli, 'pipe', SERVICE, 'indicator', '--width', '2', '--quote'],
                  capture_output=True, timeout=15)
-    verify(result, b'grant=88 frames=2 cells=8\n')
+    verify(result, b'grant=82 frames=2 cells=8\n')
     tight = source.with_suffix('.vlib')
-    tight.write_text(SERVICE.read_text().replace('grant <= 88', 'grant <= 87'))
+    tight.write_text(SERVICE.read_text().replace('grant <= 82', 'grant <= 81'))
     msg = invoke(cli, 'check', tight, accept=False)
-    require('cannot prove 88 ≤ 87' in msg, msg)
+    require('cannot prove 82 ≤ 81' in msg, msg)
     source.write_bytes(SAMPLE)
-    for budget, message in [({'steps': 87}, b'steps per event'),
+    for budget, message in [({'steps': 81}, b'steps per event'),
                             ({'frames': 1}, b'frames'), ({'cells': 7}, b'cells')]:
         with source.open('rb') as stream:
             result = run(command(cli, **budget), stdin=stream, capture_output=True, timeout=15)

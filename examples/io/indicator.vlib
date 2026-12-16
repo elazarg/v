@@ -11,7 +11,7 @@ exits Action {
 // The host starts with zeroed state and supplies at least two output words.
 own fn indicator(array, array, word event) returns Action
 prove {
-  grant <= 88, extra_cells <= 0, frames <= 2, growth <= 0;
+  grant <= 82, extra_cells <= 0, frames <= 2, growth <= 0;
   progress with 0 free_cells;
 } {
   borrow second.commandSpace() into space;
@@ -43,7 +43,7 @@ fn commandSpace(mut array output) returns word steps infer {
 }
 
 // ASCII commands 0, 1 and !. A zero word means no command.
-fn nextCommand(word event, word lit) returns word steps at_most 12 {
+fn nextCommand(word event, word lit) returns word steps at_most 6 {
   if event == 255 { return 33; }
   if event == 254 { return 48; }
   if lit == 0 {

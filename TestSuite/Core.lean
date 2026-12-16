@@ -38,9 +38,9 @@ private def sourceChecks : IO Unit := do
     let some (result, ticks) := WordSource.runFunction {} fn args
       | throw (IO.userError "source execution failed")
     -- Each outer visit pays two for the inner loop, four for the
-    -- assignment and one for break, then four to test and one to leave.
+    -- assignment and one for break, then one to test and one to leave.
     requireCheck "break exits only its own repeat and keeps the previous edit"
-      (result.val == (n + visits) % radix && ticks == 2 + 2 + visits * (2 + 4 + 1 + 4 + 1) + 2)
+      (result.val == (n + visits) % radix && ticks == 2 + 2 + visits * (2 + 4 + 1 + 1 + 1) + 2)
 
 def run : IO Unit := do
   sourceChecks

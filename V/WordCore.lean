@@ -160,11 +160,20 @@ def context (names : List String) : ScalarContext (Value names.length) (Value na
 def expression (names : List String) (e : Expr) : Except String (Value names.length) :=
   e.scalar (context names)
 
+/-- A direct comparison between one slot and an immediate can be tested
+    in a single step. No arithmetic, calls or nested expressions qualify. -/
+def direct : Expr → Bool
+  | .compare _ (.var _) (.lit _) | .compare _ (.lit _) (.var _) => true
+  | _ => false
+
 def condition (names : List String) (e : Expr) : Except String (Test names.length) := do
   let v ← expression names e
-  return ⟨v.code.seq (.pure (fun w => w.val != 0) 1), do
+  let test := fun xs => (v.code.run xs).val.val != 0
+  let explanation : Symbolic.Check { t : WordTerm names.length // ∀ xs, ((t.eval xs).val != 0) = test xs } := do
     let t ← v.explain
-    return ⟨t.val, fun xs => by rw [t.property]; rfl⟩⟩
+    return ⟨t.val, fun xs => by rw [t.property]⟩
+  if direct e then return ⟨.pure test 1, explanation⟩
+  return ⟨v.code.seq (.pure (fun w => w.val != 0) 1), explanation⟩
 
 structure Context (params : List String) where
   names : List String

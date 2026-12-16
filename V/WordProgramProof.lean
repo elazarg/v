@@ -18,11 +18,12 @@ private theorem expr {ns : List String} {e : Expr} {v : Value ns.length}
 
 private theorem condition_ok {e : Expr} {t : Symbolic.Test ctx.names.length}
     (ok : condition ctx.names e = .ok t) : Models (truth ctx.names e) t.code.program.eval := by
-  simp only [condition, bind_ok, pure, Except.pure, Except.ok.injEq] at ok
-  obtain ⟨v, hv, rfl⟩ := ok
-  intro xs
-  rw [truth, expr hv]
-  rfl
+  simp only [condition, bind_ok, pure, Except.pure] at ok
+  obtain ⟨v, hv, ok⟩ := ok
+  split at ok <;> rename_i h <;> cases ok <;> intro xs <;>
+    rw [truth, expr hv, ← v.code.agrees] <;>
+    simp only [bind, Option.bind, pure]
+  all_goals rw [← Core.Code.agrees]; split <;> first | rfl | simp [direct] at h
 
 private theorem store_ok {name : String} {e : Expr} {a}
     (ok : assign ctx name e = .ok a) : Models (store ctx.names name e) a.code.program.eval := by

@@ -12,7 +12,7 @@ python3 -B experimental/rv32/replay.py
 
 out=$(mktemp -d)
 python3 -B experimental/rv32/build.py examples/io/indicator.vlib indicator "$out" \
-  --width 2 --steps 88 --frames 2 --cells 8
+  --width 2 --steps 82 --frames 2 --cells 8
 cat "$out/controller.ll"
 qemu-system-riscv32 -M virt -smp 1 -bios none -display none -monitor none \
   -serial stdio -kernel "$out/uart.elf"
@@ -61,7 +61,7 @@ The [replay](replay.py) compares the ordinary V handler, the IR interpreter and 
 
 | LLVM 21, QEMU 10.2, RV32IM with Zicsr | Indicator | Checksum | Editor | Limbs |
 | --- | ---: | ---: | ---: | ---: |
-| Abstract steps per dispatch, upper bound | 88 | 75 | 455 | 164 |
+| Abstract steps per dispatch, upper bound | 82 | 75 | 455 | 164 |
 | Dispatches compared | 525 | 513 | 321 | 70 |
 | Live UART bytes compared | 22 | 1,024 | 81 | — |
 | Live code bytes | 508 | 448 | 720 | 480 |

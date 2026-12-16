@@ -22,15 +22,15 @@ v=.lake/build/bin/v
 lib=examples/io/indicator.vlib
 "$v" pipe "$lib" indicator --width 2 --quote
 printf '\037\036\054\145\055\035\377\040\376\036' |
-  "$v" pipe "$lib" indicator --width 2 --steps 88 --frames 2 --cells 8 --meter
+  "$v" pipe "$lib" indicator --width 2 --steps 82 --frames 2 --cells 8 --meter
 ```
 
-The quote is `grant=88 frames=2 cells=8`. The run emits the lines `1`, `0`, `1`, `!`, `0`, `1`, `0` in order. The input crosses both thresholds, includes a rejected byte, reports a fault, issues a reset and ends while the lamp is on. The last `0` is the EOF command. With an output width of 1 the handler has no space for a complete command and rejects each input byte.
+The quote is `grant=82 frames=2 cells=8`. The run emits the lines `1`, `0`, `1`, `!`, `0`, `1`, `0` in order. The input crosses both thresholds, includes a rejected byte, reports a fault, issues a reset and ends while the lamp is on. The last `0` is the EOF command. With an output width of 1 the handler has no space for a complete command and rejects each input byte.
 
 The same bytes appear in the [replay](../examples/io/indicator.replay). It waits once for input, splits the first on command around a wait and delays delivery of the final off command.
 
 ```sh
-"$v" pipe "$lib" indicator --width 2 --steps 88 --frames 2 --cells 8 \
+"$v" pipe "$lib" indicator --width 2 --steps 82 --frames 2 --cells 8 \
   --replay examples/io/indicator.replay --attempts 23 --output-limit 14 --meter
 ```
 
@@ -41,7 +41,7 @@ The same bytes appear in the [replay](../examples/io/indicator.replay). It waits
 | Rejected bytes | 1 | 1 |
 | Transport waits | 0 | 4 |
 | Transport attempts | 18 | 23 |
-| V steps spent | 833 | 833 |
+| V steps spent | 785 | 785 |
 
 The driver drains each command before reading the next byte. Reduce the replay to `--attempts 6` to stop midway through the first on command. Stdout contains only the byte `1`, with its newline still pending. A consumer should apply a command once it has the complete line. The EOF off command runs during normal input closure. Delivery and physical actuation depend on the host and adapter.
 
@@ -53,9 +53,9 @@ This client needs **nine cells during setup** because it grows the output array 
 
 ## What V checks
 
-The [pure helper](Language.md#returning-early-from-a-word-function) `nextCommand` has a 12-step body limit. A fault can return after just three steps. The tag 256 is the host's EOF event. If the lamp is lit, the handler emits an off command. The driver closes the session once that final command drains.
+The [pure helper](Language.md#returning-early-from-a-word-function) `nextCommand` has a six-step body limit. A fault can return after just three steps. The tag 256 is the host's EOF event. If the lamp is lit, the handler emits an off command. The driver closes the session once that final command drains.
 
-The handler keeps its on/off state in the four-word state array and writes each command into a two-word output array. Those arrays and their headers occupy eight cells. The checked contract bounds every dispatch, including EOF and rejected input, by 88 steps and two frames and proves progress with zero additional free cells. The [pipe driver](Pipes.md) checks the budget before reading input. Transport waits consume attempts and leave the V step count unchanged. The dispatch bound covers V work, while host scheduling, I/O and physical actuation determine elapsed time.
+The handler keeps its on/off state in the four-word state array and writes each command into a two-word output array. Those arrays and their headers occupy eight cells. The checked contract bounds every dispatch, including EOF and rejected input, by 82 steps and two frames and proves progress with zero additional free cells. The [pipe driver](Pipes.md) checks the budget before reading input. Transport waits consume attempts and leave the V step count unchanged. The dispatch bound covers V work, while host scheduling, I/O and physical actuation determine elapsed time.
 
 ```sh
 "$v" check "$lib"

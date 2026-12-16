@@ -46,7 +46,7 @@ class DeviceTests(unittest.TestCase):
         with TemporaryFile() as stderr:
             run_device(self.command, sensor(), self.lamp, self.record, stderr=stderr)
             self.meter(stderr, read=10, written=14, rejected=rejected, waits=0,
-                       attempts=18, grant=88, frames=2, cells=8, spent=833, held=0)
+                       attempts=18, grant=82, frames=2, cells=8, spent=785, held=0)
         self.assertEqual(b''.join(command for command, _ in self.applied), expected)
         self.assertEqual([state for _, state in self.applied],
                          [True, False, True, False, False, True, False])

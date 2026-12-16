@@ -2,7 +2,9 @@
 """Check exact word guarantees across provider, import and control-flow boundaries."""
 
 from pathlib import Path
+import os
 import random
+import secrets
 import sys
 from tempfile import TemporaryDirectory
 
@@ -131,8 +133,61 @@ def control(cli, tmp):
         set a = a + 3;
       }
       return a;''')
-    # Beyond the affine fragment a true identity can remain unproved.
-    check('x * (x + 1)', 'return x*x + x;', 'derived')
+    check('x * (x + 1)', 'return x*x + x;')
+    # Every pair of successive integers includes an even one. Equality
+    # as functions on this finite ring can go beyond coefficient equality.
+    check('0', 'return 2147483648*x*(x-1);', 'derived')
+    check('0', 'return 65536*x*65536*x;')
+    check('select(x, x - 1, 0)', 'if x < 1 { return 0; } else { return x - 1; }')
+
+
+def polynomial(cli, tmp):
+    # Compare across actual provider boundaries. Other checks below exercise
+    # body vs formula, including identities with zero divisors in the ring.
+    left = tmp / 'left.vlib'
+    right = tmp / 'right.vlib'
+    pairs = [('a*b', 'b*a'), ('min(a,b)', 'min(b,a)'), ('a/1', 'a'),
+             ('a*(b+1)', 'b*a+a'), ('a*b-b*a', '0'), ('min(a,a)', 'a'),
+             ('(a*b)*4294967295', '0-b*a'), ('a/0', 'a/0')]
+    for first, second in pairs:
+        for path, post in ((left, first), (right, second)):
+            path.write_text(f'fn f(word a, word b) returns word steps infer '
+                            f'ensures result == {post} {{ return {second}; }}')
+        invoke(cli, 'check', right, '--against', left, 'f')
+    for first, second in [('a-b', 'b-a'), ('a/b', 'b/a'), ('a%b', 'b%a'),
+                          ('(a/b)*b', 'a'), ('a*a', 'a'), ('a*b', 'a+b'),
+                          ('min(a,b)+1', 'min(a+1,b+1)')]:
+        right.write_text(f'fn f(word a, word b) returns word steps infer '
+                         f'ensures result == {first} {{ return {second}; }}')
+        require('cannot prove result' in invoke(cli, 'check', right, accept=False), first)
+
+    seed = int(os.environ.get('V_TEST_SEED', secrets.randbits(63)))
+    print(f'Polynomial differential tests using V_TEST_SEED={seed}', flush=True)
+    rng = random.Random(seed)
+    funcs, cases = [], []
+    for i in range(48):
+        # Multiply two independent linear forms in Python. The V checker
+        # receives a shuffled, expanded polynomial and a factored body.
+        names = ['a', 'b', 'c', '1']
+        rows = [[rng.randrange(RADIX) for _ in names] for _ in range(2)]
+        terms = [f'{(u*v) % RADIX}*{y}*{x}'
+                 for u, x in zip(rows[0], names) for v, y in zip(rows[1], names)]
+        rng.shuffle(terms)
+        forms = [' + '.join(f'{x}*{c}' for c, x in zip(row, names)) for row in rows]
+        funcs.append(f'fn poly{i}(word a, word b, word c) returns word steps infer '
+                     f'ensures result == {" + ".join(terms)} {{ return ({forms[0]}) * ({forms[1]}); }}')
+        args = [rng.randrange(RADIX) for _ in range(3)]
+        u, v = [sum(x*c for x, c in zip(args + [1], row)) for row in rows]
+        cases.append((f'poly{i}({", ".join(map(str, args))})', (u*v) % RADIX))
+    calls = '\n'.join(f'word result = {call}; drop result;' for call, _ in cases)
+    path = tmp / 'poly.v'
+    fixture(path, '\n'.join(funcs), calls, steps=10000)
+    trace = invoke(cli, 'trace', path)
+    values = [fields(line)['value'] for line in trace.splitlines() if line.startswith('word result ')]
+    require(values == [v for _, v in cases], (seed, values, cases))
+    # Change one mixed coefficient. Diagonal samples alone cannot see it.
+    right.write_text(funcs[-1].replace(' { return', ' + a*b - a*c { return'))
+    require('cannot prove result' in invoke(cli, 'check', right, accept=False), seed)
 
 
 def affine(cli, tmp):
@@ -162,5 +217,5 @@ def affine(cli, tmp):
 
 if __name__ == '__main__':
     with TemporaryDirectory() as directory:
-        for suite in (providers, maps, control, affine):
+        for suite in (providers, maps, control, affine, polynomial):
             suite(sys.argv[1], Path(directory))

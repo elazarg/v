@@ -101,9 +101,27 @@ def check_nested(cli, path):
     lines = invoke(cli, 'trace', path).splitlines()
     observed = [(fields(line)['value'], fields(line)['work']) for line in lines
                 if line.startswith(('word x ', 'set x '))]
-    require(observed == [(0, 16), (3, 20), (8, 15), (0, 9), (2, 13),
-                         (0, 7), (2, 9), (0, 9)], lines)
-    require('steps at_most 18' in invoke(cli, 'price', path, 'again', 'auto'), lines)
+    # An increment call pays for one argument, a direct test, the chosen
+    # expression and the return. Count each invocation, including both
+    # operands of eager select. A pool binding adds one tick.
+    def inc_cost(x):
+        return 1 + 1 + (1 if x == 0 else 3) + 1
+
+    def again(x):
+        previous = x + 1 if x else 0
+        value = previous if previous > 3 or not previous else previous + 1
+        arm = 1 if previous > 3 else inc_cost(previous)
+        return value, 1 + inc_cost(x) + 1 + 1 + arm + 1 + 1
+
+    expected = [again(x) for x in (0, 1, 7)] + [
+        (0, inc_cost(0) + 4 + 1),
+        (2, 1 + inc_cost(0) + inc_cost(1) + 1 + 1),
+        (0, inc_cost(2**32-1) + 1),
+        (2, inc_cost(1) + 1 + 1 + 1),
+        (0, inc_cost(7) + 1 + 1 + 1)]
+    require(observed == expected, (expected, observed))
+    ceiling = max(cost for _, cost in expected[:3]) - 2
+    require(f'steps at_most {ceiling}' in invoke(cli, 'price', path, 'again', 'auto'), lines)
 
 
 def check_owner_test(cli, path):

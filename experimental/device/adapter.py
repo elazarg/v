@@ -48,7 +48,7 @@ class Lamp:
 
 
 def controller_command(cli):
-    return [cli, 'pipe', SERVICE, 'indicator', '--width', '2', '--steps', '88',
+    return [cli, 'pipe', SERVICE, 'indicator', '--width', '2', '--steps', '82',
             '--frames', '2', '--cells', '8']
 
 

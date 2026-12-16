@@ -18,8 +18,8 @@ def score_cost(x):
     # Each live digit pays a comparison and branch, two assignments and next.
     # Exhausting the limit skips the break visit.
     digits = len(str(x)) if x else 0
-    full = 4 + 6 + 4 + 1
-    final = 4 + 1 if digits < 10 else 0
+    full = 1 + 6 + 4 + 1
+    final = 1 + 1 if digits < 10 else 0
     return 4 + 2 + full * digits + final + 4
 
 
@@ -117,6 +117,29 @@ def differential(cli, path):
             require(actual == expected, f'{function}\ninput {x}: expected {expected}, got {actual}')
 
 
+def immediate_conditions(cli, path):
+    # Same register-immediate transfer regardless of arm layout, comparison
+    # direction or fallthrough. Check exact receipts on both paths.
+    for test in ('t == 0', '0 == t', 't < 1', '1 > t', 't <= 0', '0 >= t'):
+        for second in ('return t - 1;', 'else { return t - 1; }'):
+            code = f'''fn remaining(word t) returns word steps infer {{
+              if {test} {{ return 0; }} {second}
+            }}'''
+            for t in (0, 1, 4294967295):
+                fixture(path, code, f'word y = remaining({t}); drop y;')
+                event, state = trace_event(invoke(cli, 'trace', path).splitlines(), 'word y ')
+                require(fields(event)['value'] == max(0, t-1), event)
+                # One argument and one pool binding, then test and chosen return.
+                require(fields(state)['work'] == 2 + 1 + (2 if t == 0 else 4), state)
+            fixture(path, code.replace('steps infer', 'steps at_most 4'))
+            reject(cli, path, 'cannot prove 5')
+    # An expression in the predicate still pays for the entire computation.
+    fixture(path, '''fn f(word x) returns word steps at_most 5 {
+      if x + 1 == 0 { return 0; } else { return x - 1; }
+    }''')
+    reject(cli, path, 'cannot prove 10')
+
+
 def control(cli, path):
     source = """
     fn nested(word x) returns word steps infer {
@@ -193,6 +216,7 @@ if __name__ == '__main__':
         digits(cli, folder / 'digits.v')
         choices(cli, folder / 'choices.v')
         differential(cli, folder / 'differential.v')
+        immediate_conditions(cli, folder / 'immediate.v')
         control(cli, folder / 'control.v')
         contracts(cli, folder)
     print('Word loop semantics, result bounds, substitution and reservation passed.')

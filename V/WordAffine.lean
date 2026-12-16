@@ -5,59 +5,84 @@ namespace V.WordTerm
 local instance : NeZero radix := ⟨by decide⟩
 variable {k : Nat}
 
-/-- A linear combination over the word ring, including its constant term.
-    Coefficients wrap during checking just like operands during execution. -/
-private structure Row (k : Nat) where
-  base : Word
-  coef : Fin k → Word
+/-- A sparse polynomial over the word ring. Each monomial records its
+    factors with multiplicity. Division, minima, comparisons and selections
+    can be opaque factors, so no field laws or order laws are assumed. -/
+private abbrev Factors (k : Nat) := List (WordTerm k)
+private abbrev Row (k : Nat) := List (Factors k × Word)
 
-private def dot (xs : Vector Word k) (f : Fin k → Word) : List (Fin k) → Word
+private def product (xs : Vector Word k) : Factors k → Word
+  | [] => 1
+  | t :: ts => t.eval xs * product xs ts
+
+private def read (xs : Vector Word k) : Row k → Word
   | [] => 0
-  | i :: is => f i * xs[i] + dot xs f is
+  | (m, c) :: rest => c * product xs m + read xs rest
 
-private def Row.read (a : Row k) (xs : Vector Word k) :=
-  a.base + dot xs a.coef (List.finRange k)
+private def factors (l r : Factors k) :=
+  (l ++ r).mergeSort (fun x y => compare x y != .gt)
 
-private theorem unit_dot (xs : Vector Word k) (i : Fin k) (is : List (Fin k))
-    (nd : is.Nodup) :
-    dot xs (fun j => if j = i then 1 else 0) is = if i ∈ is then xs[i] else 0 := by
-  induction is with
-  | nil => simp [dot]
-  | cons j js ih =>
-    rw [List.nodup_cons] at nd
-    rw [dot, ih nd.2]
-    simp only [List.mem_cons]
-    grind
+private theorem product_factors (xs : Vector Word k) (l r : Factors k) :
+    product xs (factors l r) = product xs l * product xs r := by
+  have perm {a b : Factors k} (h : a.Perm b) : product xs a = product xs b := by
+    induction h <;> simp_all only [product] <;> grind
+  rw [factors, perm (List.mergeSort_perm ..)]
+  induction l <;> simp only [List.nil_append, List.cons_append, product] <;> grind
 
-private theorem scale_dot (xs : Vector Word k) (a : Word) (f : Fin k → Word)
-    (is : List (Fin k)) : dot xs (fun i => a * f i) is = a * dot xs f is := by
-  induction is <;> simp only [dot] <;> grind
+private def emit (m : Factors k) (c : Word) (tail : Row k) : Row k :=
+  if c = 0 then tail else (m, c) :: tail
 
-private theorem add_dot (xs : Vector Word k) (f g : Fin k → Word)
-    (is : List (Fin k)) : dot xs (fun i => f i + g i) is = dot xs f is + dot xs g is := by
-  induction is with
-  | nil => rfl
-  | cons => simp only [dot]; grind
+private def addTerm (m : Factors k) (c : Word) : Row k → Row k
+  | [] => emit m c []
+  | (n, d) :: tail =>
+    if m = n then emit n (c + d) tail
+    else if compare m n == .lt then emit m c ((n, d) :: tail)
+    else (n, d) :: addTerm m c tail
 
-private abbrev Linear (t : WordTerm k) := {a : Row k // ∀ xs, a.read xs = t.eval xs}
+private theorem read_emit (xs : Vector Word k) (m : Factors k) (c : Word) (p : Row k) :
+    read xs (emit m c p) = c * product xs m + read xs p := by
+  unfold emit
+  split
+  · grind
+  · rfl
 
-private def plus {a b : WordTerm k} (p : Linear a) (q : Linear b) :
-    Linear (.bin .add a b) :=
-  ⟨⟨p.val.base + q.val.base, fun i => p.val.coef i + q.val.coef i⟩, by
-    intro xs
-    rw [eval, ← p.property, ← q.property]
-    change _ = p.val.read xs + q.val.read xs
-    simp only [Row.read, add_dot]
-    grind⟩
+private theorem read_addTerm (xs : Vector Word k) (m : Factors k) (c : Word) (p : Row k) :
+    read xs (addTerm m c p) = c * product xs m + read xs p := by
+  induction p with
+  | nil => exact read_emit ..
+  | cons t p ih =>
+    obtain ⟨n, d⟩ := t
+    rw [addTerm]
+    split
+    · subst n; rw [read_emit, read]; grind
+    split
+    · exact read_emit ..
+    · simp only [read, ih]; grind
 
-private def scale {a : WordTerm k} (c : Word) (p : Linear a) :
-    Linear (.bin .mul (.lit c) a) :=
-  ⟨⟨c * p.val.base, fun i => c * p.val.coef i⟩, by
-    intro xs
-    rw [eval, eval, ← p.property]
-    change _ = c * _
-    simp only [Row.read, scale_dot]
-    grind⟩
+/-- Accumulate a scaled row without allocating the full Cartesian product. -/
+private def accumulate (m : Factors k) (c : Word) (p q : Row k) : Row k :=
+  p.foldl (fun out t => addTerm (factors m t.1) (c * t.2) out) q
+
+private theorem read_accumulate (xs : Vector Word k) (m : Factors k) (c : Word) (p q : Row k) :
+    read xs (accumulate m c p q) = c * product xs m * read xs p + read xs q := by
+  induction p generalizing q with
+  | nil => simp only [accumulate, List.foldl_nil, read]; grind
+  | cons t p ih =>
+    obtain ⟨n, d⟩ := t
+    change read xs (accumulate m c p (addTerm (factors m n) (c * d) q)) = _
+    rw [ih, read_addTerm, product_factors, read]; grind
+
+private def times (p q : Row k) : Row k :=
+  p.foldr (fun t out => accumulate t.1 t.2 q out) []
+
+private theorem read_times (xs : Vector Word k) (p q : Row k) :
+    read xs (times p q) = read xs p * read xs q := by
+  induction p with
+  | nil => simp only [times, List.foldr_nil, read]; grind
+  | cons t p ih =>
+    obtain ⟨m, c⟩ := t
+    change read xs (accumulate m c q (times p q)) = _
+    rw [read_accumulate, ih, read]; grind
 
 private theorem sub_word (x y : Word) : Bin.sub.evalWord x y = x - y := by
   apply Fin.ext
@@ -66,45 +91,47 @@ private theorem sub_word (x y : Word) : Bin.sub.evalWord x y = x - y := by
   congr 1
   omega
 
-private def linear : (t : WordTerm k) → Option (Linear t)
-  | .arg i => some ⟨⟨0, fun j => if j = i then 1 else 0⟩, by
+private abbrev Expansion (t : WordTerm k) := {p : Row k // ∀ xs, read xs p = t.eval xs}
+
+/-- Reject a large intermediate expansion before distributing. The guard
+    affects proof search alone. Sorting is used only to discover equality. -/
+private def expand : (t : WordTerm k) → Option (Expansion t)
+  | .lit c => some ⟨emit [] c [], by intro xs; rw [read_emit, product, read, eval]; grind⟩
+  | .bin .add a b => do
+    let p ← expand a
+    let q ← expand b
+    guard (p.val.length + q.val.length ≤ 1024)
+    return ⟨accumulate [] 1 p.val q.val, by
       intro xs
-      simp only [Row.read, unit_dot xs i _ (List.nodup_finRange k), List.mem_finRange, ite_true, eval]
+      rw [read_accumulate, product, p.property, q.property, eval]
+      change _ = a.eval xs + b.eval xs
       grind⟩
-  | .lit c => some ⟨⟨c, fun _ => 0⟩, by
-      intro xs
-      have zero (is : List (Fin k)) : dot xs (fun _ => 0) is = 0 := by
-        induction is <;> simp only [dot] <;> grind
-      simp only [Row.read, zero, eval]
-      grind⟩
-  | .bin .add a b => return plus (← linear a) (← linear b)
   | .bin .sub a b => do
-      let r := plus (← linear a) (scale (-1) (← linear b))
-      return ⟨r.val, by
-        intro xs
-        rw [r.property, eval, eval, eval, eval, sub_word]
-        change a.eval xs + (-1) * b.eval xs = _
-        grind⟩
-  | .bin .mul (.lit c) a => return scale c (← linear a)
-  | .bin .mul a (.lit c) => do
-      let r := scale c (← linear a)
-      return ⟨r.val, by
-        intro xs
-        rw [r.property, eval, eval, eval, eval]
-        change c * a.eval xs = a.eval xs * c
-        grind⟩
-  | _ => none
+    let p ← expand a
+    let q ← expand b
+    guard (p.val.length + q.val.length ≤ 1024)
+    return ⟨accumulate [] (-1) q.val p.val, by
+      intro xs
+      rw [read_accumulate, product, p.property, q.property, eval, sub_word]
+      grind⟩
+  | .bin .mul a b => do
+    let p ← expand a
+    let q ← expand b
+    guard (p.val.length * q.val.length ≤ 1024)
+    return ⟨times p.val q.val, by
+      intro xs
+      rw [read_times, p.property, q.property, eval]
+      rfl⟩
+  | t => some ⟨[([t], 1)], by intro xs; simp only [read, product]; grind⟩
 
 private def compareRows (a b : WordTerm k) : Option (PLift (∀ xs, a.eval xs = b.eval xs)) := do
-  let p ← linear a
-  let q ← linear b
-  if h : p.val.base = q.val.base ∧ ∀ i, p.val.coef i = q.val.coef i then
-    return ⟨by
-      intro xs
-      rw [← p.property, ← q.property, Row.read, Row.read, h.1, funext h.2]⟩
+  let p ← expand a
+  let q ← expand b
+  if h : p.val = q.val then
+    return ⟨by intro xs; rw [← p.property, ← q.property, h]⟩
   else none
 
-/-- Compare affine regions independently on both sides of a conditional.
+/-- Compare polynomial regions independently on both sides of a conditional.
     A guard must itself agree on all inputs, even in a nested branch. -/
 private def align (a b : WordTerm k) : Option (PLift (∀ xs, a.eval xs = b.eval xs)) :=
   if h : a = b then some ⟨fun _ => by rw [h]⟩ else

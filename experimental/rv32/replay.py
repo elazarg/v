@@ -16,7 +16,7 @@ from tempfile import TemporaryDirectory
 from build import Budget, HERE, ROOT, STACK_BYTES, driver, link, lower, prepare
 
 sys.path.insert(0, str(ROOT / 'tests'))
-from indicator import SAMPLE, SERVICE, oracle
+from indicator import SAMPLE, SERVICE, expected_work, oracle
 from shortlist import require
 
 
@@ -112,7 +112,7 @@ def mutation(out, budget, vectors):
 
 def indicator(env, folder):
     out = folder / 'indicator'
-    budget = Budget(2, 88, 2, 8)
+    budget = Budget(2, 82, 2, 8)
     vectors = [(x,) for x in (*SAMPLE, 256)]
     vectors += [(event, 0, lamp, 123, 456, 77, 88)
                 for lamp in (0, 1) for event in range(257)]
@@ -121,17 +121,17 @@ def indicator(env, folder):
     rows = audit(out, budget.width, vectors)
     sample = rows[:len(SAMPLE) + 1]
     commands = b''.join(bytes(row[5:7]) for row in sample if row[0] == 1)
-    require(commands == oracle(SAMPLE)[0] and sum(row[-1] for row in sample) == 833,
+    require(commands == oracle(SAMPLE)[0] and sum(row[-1] for row in sample) == expected_work(SAMPLE),
             'indicator replay changed')
     # Drive the lamp off explicitly at the end of the open-ended stream.
     wire = bytes(range(256)) + SAMPLE + bytes([45])
     live(out, wire, oracle(wire)[0])
     mutation(out, budget, vectors)
-    for limit, value, msg in [('steps', 87, 'needs 88 steps'), ('frames', 1, 'needs 2 frames'),
+    for limit, value, msg in [('steps', 81, 'needs 82 steps'), ('frames', 1, 'needs 2 frames'),
                               ('cells', 7, 'needs 8 cells')]:
         rejected(env, SERVICE, replace(budget, **{limit: value}), folder / limit, msg)
     for name, before, after, msg in [
-        ('underpriced', 'grant <= 88', 'grant <= 87', 'grant'),
+        ('underpriced', 'grant <= 82', 'grant <= 81', 'grant'),
         ('unsupported', 'let space = 0;',
          'let space = 0; if index at = 0 in output { swap output[at] output[at]; }',
          'swap is outside the native subset'),
@@ -141,7 +141,7 @@ def indicator(env, folder):
         if name == 'unsupported':
             # The swap is valid V. Let it reach lowering so this specifically
             # checks rejection by the target and not by source admission.
-            source = source.replace('grant <= 88', 'grant <= 100')
+            source = source.replace('grant <= 82', 'grant <= 100')
         path.write_text(source)
         rejected(env, path, budget, folder / name, msg)
 

@@ -1,10 +1,10 @@
 draw 1000 | work=0 host=0 free=1000 held=0 cells=0 slots=0 burned=0
-word combined value=20 | work=97 host=0 free=903 held=0 cells=1 slots=0 burned=0
-drop combined value=20 | work=1 host=0 free=902 held=0 cells=0 slots=0 burned=0
-array data length=0 capacity=0 words=[] | work=1 host=0 free=901 held=0 cells=1 slots=0 burned=0
-push data 0 length=1 capacity=1 words=[0] | work=2 host=0 free=899 held=0 cells=2 slots=0 burned=0
-push data 41 length=2 capacity=2 words=[0, 41] | work=3 host=0 free=896 held=0 cells=3 during=4 slots=0 burned=0
-push data 4294967295 length=3 capacity=4 words=[0, 41, 4294967295] | work=4 host=0 free=892 held=0 cells=5 during=7 slots=0 burned=0
-call scoreAll(data, 0) -> ok reserved=504 spent=244 returned=260 length=3 capacity=4 words=[0, 5, 15] | work=245 host=0 free=647 held=0 cells=5 slots=0 burned=0
-drop data length=3 capacity=4 words=[0, 5, 15] | work=1 host=0 free=646 held=0 cells=0 slots=0 burned=0
-total host=0 free=646 work=354 burned=0
+word combined value=20 | work=79 host=0 free=921 held=0 cells=1 slots=0 burned=0
+drop combined value=20 | work=1 host=0 free=920 held=0 cells=0 slots=0 burned=0
+array data length=0 capacity=0 words=[] | work=1 host=0 free=919 held=0 cells=1 slots=0 burned=0
+push data 0 length=1 capacity=1 words=[0] | work=2 host=0 free=917 held=0 cells=2 slots=0 burned=0
+push data 41 length=2 capacity=2 words=[0, 41] | work=3 host=0 free=914 held=0 cells=3 during=4 slots=0 burned=0
+push data 4294967295 length=3 capacity=4 words=[0, 41, 4294967295] | work=4 host=0 free=910 held=0 cells=5 during=7 slots=0 burned=0
+call scoreAll(data, 0) -> ok reserved=414 spent=202 returned=212 length=3 capacity=4 words=[0, 5, 15] | work=203 host=0 free=707 held=0 cells=5 slots=0 burned=0
+drop data length=3 capacity=4 words=[0, 5, 15] | work=1 host=0 free=706 held=0 cells=0 slots=0 burned=0
+total host=0 free=706 work=294 burned=0

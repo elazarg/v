@@ -43,7 +43,10 @@ def store (name : String) (e : Expr) : Run (Frame ns) (Frame ns) := fun xs => do
 
 def truth (e : Expr) : Run (Frame ns) Bool := fun xs => do
   let (w, ticks) ← eval ns xs e
-  return (w.val != 0, ticks + 1)
+  let work := match e with
+    | .compare _ (.lit _) (.var _) | .compare _ (.var _) (.lit _) => 1
+    | _ => ticks + 1
+  return (w.val != 0, work)
 
 def immediate (name : String) (n : Nat) : Run (Frame ns) Bool := fun xs => do
   let w ← xs[ns.idxOf name]?
