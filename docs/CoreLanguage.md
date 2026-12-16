@@ -1,6 +1,6 @@
 # A core language for checked libraries
 
-Research and implementation notes based on *Review of the V core language* (revision `32f4e36`, 16 December 2026). [Language](Language.md) describes today's syntax. The [implementation record](#fix-the-checker-before-widening-the-language) distinguishes shipped changes from remaining proposals.
+[Language](Language.md) describes today's syntax. The [implementation record](#fix-the-checker-before-widening-the-language) distinguishes shipped changes from remaining proposals.
 
 **Keep the contract as the unit of review. Unify how blocks compose.** An author should be able to put a calculation under a guard, extract it into a helper or swap a provider, then predict which permissions, charges and exits changed. Start with ordinary stream branches and a reservation that must be closed on both paths. These exercise the two hardest boundaries, planning before writes and funding before refunds.
 
@@ -10,7 +10,7 @@ Three decisions follow from the code and the experiments.
 2. **Specify observable behavior independently.** A general composition theorem can discharge sequencing and control obligations many times. Every new primitive, lowering and optimized traversal still needs a local agreement proof. Put that proof next to the operation.
 3. **Keep concrete pools and add a distinct portable guarantee.** Today's client may depend on the exact linked result. A portable client must fund cleanup after every permitted result. Replacing one check with the other would either lose useful programs or overstate the guarantee.
 
-The [stream branch](#first-migration-experiment) now runs in the checker. The [reservation bound](#a-bound-that-survives-a-chain-of-calls) now applies to linked calls and [explicit contracts](Modularity.md#repeating-a-call-through-a-contract). The [implementation record](#fix-the-checker-before-widening-the-language) maps the review to code and tests. The [order of work](#order-of-work-and-evidence) gives the criteria for further migration.
+The [stream branch](#first-migration-experiment) now runs in the checker. The [reservation bound](#a-bound-that-survives-a-chain-of-calls) now applies to linked calls and [explicit contracts](Modularity.md#repeating-a-call-through-a-contract). The [implementation record](#fix-the-checker-before-widening-the-language) maps the problems to code and tests. The [order of work](#order-of-work-and-evidence) gives the criteria for further migration.
 
 ## What to preserve
 
@@ -91,7 +91,7 @@ The score includes destination potential. A prepared call executes one pass. An 
 
 Use permissions and proved effects to decide which blocks compose. Keep the programmer's accounting model explicit, including any extra setup. [Futhark's array rules](https://futhark.readthedocs.io/en/stable/language-reference.html#in-place-updates) illustrate why a compiler must consider aliases when promising in-place mutation. V can start with whole buffers and lexical loans.
 
-| Request from the review | General rule and negative control |
+| Problem | General rule and negative control |
 | --- | --- |
 | Read a single array without declaring it mutable. Nest element loops. | Infer required access and check it against the signature. Permit repeated shared reads, including the same source in both loops. Price the inner scan at the outer visit. Reject a whole-buffer loan while a mutable element is live. A copied word can outlive its read. |
 | Compute a dot product without two independent probes. | A scan of two readers up to the minimum length can bind a natural position with **two** in-bounds proofs. For an equal-length API require evidence or an explicit mismatch exit. Keep address identity tied to the buffer and length epoch. Reject reuse after resize and implicit conversion of a large cursor to a wrapping word. |
@@ -112,14 +112,14 @@ The split version keeps its first allocation live while requesting the second. A
 
 In defect 2 each level calls the previous owner twice. The original coefficients on entry capacity at levels one through four were 3, 15, 255 and 65,535. [Form.after](../V/LinearBound.lean) evaluates the next bound at entry capacity plus possible growth. If the growth coefficient is `a`, two copies give `a + a*(1+a)`. Starting at one gives `2^(2^i) - 1`. Even the bit length grows exponentially. Sharing identical expressions and limiting the number of alternatives in [Flow.compact](../V/LinearFlow.lean) cannot fix a materialized integer of this size.
 
-The [new analysis](../V/LinearPotential.lean) follows the owner across linked calls. It uses a fact specific to [reserve](../V/Owned.lean). The buffer doubles only when its current capacity cannot cover the requested length. The [working example](Ownership.md#funding-repeated-reservations) exercises this rule on real pools. For the review's chain, let `C` be entry capacity and `n` the requested width.
+The [new analysis](../V/LinearPotential.lean) follows the owner across linked calls. It uses a fact specific to [reserve](../V/Owned.lean). The buffer doubles only when its current capacity cannot cover the requested length. The [working example](Ownership.md#funding-repeated-reservations) exercises this rule on real pools. For the repeated call chain, let `C` be entry capacity and `n` the requested width.
 
 | Depth | Attempts | Original grant | Current grant |
 | ---: | ---: | --- | --- |
 | 0 | 1 | `C + n + 4` | `C + n + 4` |
 | 2 | 4 | `15*C + 11*n + 19` | Both the original grant and `C + 12*n + 19` |
 | 3 | 8 | `255*C + 142*n + 39` | `C + 24*n + 39` |
-| 30 | 1,073,741,824 | Exceeds the 4,096-bit limit introduced after the review | `C + 3221225472*n + 5368709119` |
+| 30 | 1,073,741,824 | Exceeds the 4,096-bit limit introduced after `32f4e36` | `C + 3221225472*n + 5368709119` |
 
 Each printed grant covers the same dispatch-inclusive receipt. For four attempts the grants cross at `n = 14*C`. With `C = 1024` and `n = 1`, the second grant gives 1,055 steps and the first gives 15,390. With zero capacity and positive width the first is smaller. [Potential.alternative](../V/LinearPotentialPrice.lean) keeps the extra proof on the implementation. Only explicit promises cross a contract boundary.
 
@@ -190,13 +190,13 @@ For each supported fragment, successful compilation plus the entry premises shou
 
 For the second question, first check both arms for handle types, moves, fresh names, required cleanup and agreement of the live context at joins. This structural check alone says nothing about funding. Then propagate an abstract state with intervals for lengths, capacities and words, upper bounds on occupied cells, slots and frames, and lower bounds on available host and liquid credit. Keep alternatives separated by exit as long as useful. A join weakens facts and keeps the worst demand. If a branch is discarded, require a proof that it is unreachable under the advertised assumptions. After compaction, unknown facts cannot discharge obligations. [Verasco](https://compcert.inria.fr/verasco/) is a precedent for proving abstract transfers sound against a concrete semantics.
 
-The review's singleton example with a missing drop is a useful distinction. A purely structural check can flag the two different live contexts. A value-sensitive analysis may prove the leaking arm unreachable when the length is known to be one. The decisive test is an **unknown** returned flag. Have two providers satisfy the same bound and return different flags. A client that drops the owner on just one result must fail the portable check. A client that cleans up on both results must also cover the more expensive cleanup without private savings. Then change the flag to an exact promise and test whether the unreachable arm can be eliminated.
+A singleton array with a missing drop is a useful distinction. A purely structural check can flag the two different live contexts. A value-sensitive analysis may prove the leaking arm unreachable when the length is known to be one. The decisive test is an **unknown** returned flag. Have two providers satisfy the same bound and return different flags. A client that drops the owner on just one result must fail the portable check. A client that cleans up on both results must also cover the more expensive cleanup without private savings. Then change the flag to an exact promise and test whether the unreachable arm can be eliminated.
 
 Start from [one binding and its drops](../V/FundedCleanup.lean) and the [sample-log retry](../V/SampleLog.lean). Generalize to a continuation selected by a returned word. Quantify over every implementation satisfying the published clauses, including progress. If the interface cannot bound a subsequent access, report the missing length or value fact. A successful check promises funded completion and closure under those assumptions. Equal data or the same exit requires an additional behavioral promise.
 
 ## Fix the checker before widening the language
 
-The [regression suite](../tests/core_language.py) exercises the nine families from the review. These outcomes supersede the measurements at the reviewed revision. Limits below are checker policies. They never lower a program's advertised grant to make it fit.
+The [regression suite](../tests/core_language.py) exercises nine families of failures found at revision `32f4e36`. Limits below are checker policies. They never lower a program's advertised grant to make it fit.
 
 | Review | Implemented change | Boundary and control |
 | --- | --- | --- |
@@ -214,11 +214,13 @@ The general cost comparison also uses [BoundSearch](../V/BoundSearch.lean) to ch
 
 ### Replace repeated symbolic substitution
 
-At the reviewed revision the equal-arm control in [probe.py](../experimental/core-language/probe.py) exhausted proof search at sixteen branches. Caching a shared continuation helps identical arms but still substitutes different expressions into the suffix for each path. [Flanagan and Saxe](https://www.cs.ucla.edu/~palsberg/course/purdue/cs661/F01/papers/flanagan-saxe-popl01.pdf) analyze this source of exponential verification conditions.
+At revision `32f4e36` the equal-arm control in [probe.py](../experimental/core-language/probe.py) exhausted proof search at sixteen branches. Caching a shared continuation helps identical arms but still substitutes different expressions into the suffix for each path. [Flanagan and Saxe](https://www.cs.ucla.edu/~palsberg/course/purdue/cs661/F01/papers/flanagan-saxe-popl01.pdf) analyze this source of exponential verification conditions.
 
 [Forward.explain](../V/WordForward.lean) now runs on resolved source. A persistent vector holds one immutable expression per slot. An assignment substitutes those references into its right-hand side. Joining arms keeps equal entries and selects between the others. The common suffix runs once on the merged frame. A separate exit bit and value preserve early returns, `next` and `break`. An active bit masks later writes after a break, including under a nested repeat. [Lowering adequacy](../V/WordLowering.lean) connects the result to executable code on all inputs.
 
 [The regression suite](../tests/core_language.py) proves 4,000 variable increments, 4,000 doublings through wraparound and 1,000 one-sided branches. Each also has a false contract. [Other controls](../tests/word_exact.py) distinguish a counterexample from an inconclusive proof and exhaust the limits with a billion visits and repeated squaring. Only a proof satisfies the declaration.
+
+The [same bottom-up pass](../V/WordAffine.lean) simplifies each new node of a local and each node of a claim, including arguments of division, remainder, minima and comparisons. Reading a local reuses its simplified term. A fallback restricts both expressions to each outcome of one guard buried under other operators. [Unsigned upper bounds](../V/WordRange.lean) can settle comparisons such as `x % 4 < 4`. A possibly zero divisor only gives the dividend bound for remainder. [Literal controls](../tests/word_exact.py) inline locals into 500 generated claims and check nearby false claims separately.
 
 Sharing is local to a frame. The checker still merges every slot and bounds the size of expanded terms before traversing them. A small shared graph can exceed that bound. Further work should track liveness and retain graph identities during polynomial comparison. Any future SAT fallback would need to deliver replayable evidence under the [axiom audit](Verification.md) and preserve total word division and remainder.
 
@@ -257,7 +259,7 @@ lake env lean experimental/core-language/Reserve.lean
 python3 -B experimental/core-language/probe.py
 ```
 
-The [probe](../experimental/core-language/probe.py) uses temporary files and reports current behavior, including expected rejections. At the reviewed revision, median wall times of three fresh processes including startup were approximately as follows. Timings are diagnostic, never pass criteria.
+The [probe](../experimental/core-language/probe.py) uses temporary files and reports current behavior, including expected rejections. At revision `32f4e36`, median wall times of three fresh processes including startup were approximately as follows. Timings are diagnostic, never pass criteria.
 
 | Control | Smaller | Middle | Larger |
 | --- | ---: | ---: | ---: |
@@ -267,6 +269,6 @@ The [probe](../experimental/core-language/probe.py) uses temporary files and rep
 | Direct quote at 10k, 100k, 1M inputs, linear helper cap | 19 ms | 11 ms | 12 ms |
 | Same quote with a quadratic cap | 18 ms | 17 ms | 52 ms |
 
-After the changes, the same three paired types took about 7, 8 and 8 ms, the locals took 7, 8 and 11 ms, and the quadratic quotes took 7, 8 and 7 ms. [The regression suite](../tests/core_language.py) also checks the larger inputs from the review, including the five-million-parenthesis case. It checks results and exit status instead of requiring these timings.
+After the changes, the same three paired types took about 7, 8 and 8 ms, the locals took 7, 8 and 11 ms, and the quadratic quotes took 7, 8 and 7 ms. [The regression suite](../tests/core_language.py) also checks larger inputs, including the five-million-parenthesis case. It checks results and exit status instead of requiring these timings.
 
 For further profiling count visited node pairs, generated terms, coefficient bits, substitution entries and fallback iterations. Keep `lake test`, `lake env lean tests/Audit.lean`, the [selection checks](Roadmap.md#integration-and-experiments) and `bash tests/replay.sh` as integration checks. The main audit covers imported V and Main declarations. Check the standalone studies separately.

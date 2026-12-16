@@ -134,12 +134,65 @@ def control(cli, tmp):
         set a = a + 3;
       }
       return a;''')
+    # A fall-through join needs no second copy of the frame for the suffix.
+    frame = ''.join(f'let r{i} = x; ' for i in range(64))
+    branch = 'if x { set r0 = x; } '
+    check('x', frame + branch*800 + 'return r0;')
+    check('x', frame + branch*1000 + 'return r0;', 'symbolic work limit')
     check('x * (x + 1)', 'return x*x + x;')
     # Every pair of successive integers includes an even one. Equality
     # as functions on this finite ring can go beyond coefficient equality.
     check('0', 'return 2147483648*x*(x-1);', 'derived')
     check('0', 'return 65536*x*65536*x;')
     check('select(x, x - 1, 0)', 'if x < 1 { return 0; } else { return x - 1; }')
+
+
+def literal_claims(cli, tmp):
+    # Inlining a local into its postcondition preserves the result even
+    # across operators that treat a polynomial as an opaque factor.
+    path = tmp / 'literal.vlib'
+    funcs = []
+    for seed in range(500):
+        rng = random.Random(seed)
+        x, y = rng.sample(['x', 'y', '0', '1', '4294967295'], 2)
+        local = rng.choice([f'{x} + {y} - {y}', f'{x} * {y} - {y} * {x}',
+                            f'2 * {x} - {x}', f'{x} + {x} + {x}', f'{x} * {y} + {x}'])
+        value = 'slot'
+        for _ in range(rng.randint(1, 4)):
+            a, b = value, rng.choice(['x', 'y', '0', '1', '4294967295', 'slot'])
+            if rng.randrange(2):
+                a, b = b, a
+            op = rng.choice(['+', '-', '*', '/', '%', 'min', 'select', '==', '!=', '<', '<=', '>', '>='])
+            if op == 'min':
+                value = f'min({a}, {b})'
+            elif op == 'select':
+                value = f'select({a}, {b}, x)'
+            else:
+                value = f'({a} {op} {b})'
+        post = value.replace('slot', f'({local})')
+        funcs.append(f'fn literal{seed}(word x, word y) returns word steps infer '
+                     f'ensures result == {post} {{ let slot = {local}; return {value}; }}')
+    for i in range(0, len(funcs), 50):
+        path.write_text('\n'.join(funcs[i:i+50]))
+        invoke(cli, 'check', path)
+
+    def check(post, body, ok=True):
+        path.write_text(f'fn f(word x, word y) returns word steps infer '
+                        f'ensures result == {post} {{ {body} }}')
+        result = invoke(cli, 'check', path, accept=ok)
+        if not ok:
+            require('cannot prove result' in result, result)
+
+    check('(x + y - y) / y', 'let c = x + y - y; return c / y;')
+    check('(x + y - y) % y', 'let c = x + y - y; return c / y;', False)
+    body = 'let r = 1; if y {} else { set r = 2; } return (x + r) * 3;'
+    check('select(y, x + 1, x + 2) * 3', body)
+    check('select(y, x + 1, x + 3) * 3', body, False)
+    for expr in ['x % 4 < 4', '4 > x % 4', 'min(x, 3) < 4', 'x / 2 < 2147483648',
+                 'select(y, x % 4, 2) <= 4']:
+        check('1', f'return {expr};')
+    for expr in ['x % 0 < 4', 'x % y < y', 'x % 4 < 3', 'x + 1 > x']:
+        check('1', f'return {expr};', False)
 
 
 def polynomial(cli, tmp):
@@ -218,5 +271,5 @@ def affine(cli, tmp):
 
 if __name__ == '__main__':
     with TemporaryDirectory() as directory:
-        for suite in (providers, maps, control, affine, polynomial):
+        for suite in (providers, maps, control, literal_claims, affine, polynomial):
             suite(sys.argv[1], Path(directory))

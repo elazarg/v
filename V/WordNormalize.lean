@@ -1,4 +1,4 @@
-import V.WordTerm
+import V.WordRange
 
 namespace V
 
@@ -61,16 +61,33 @@ private def shouldSwap (a b : WordTerm k) : Bool :=
   | .lit _, _ => true
   | _, _ => compare a b == .gt
 
+private def ordered (op : Cmp) (a b : WordTerm k) : WordTerm k :=
+  match b with
+  | .lit y => if a.upper < y.val then .lit (op.evalWord 0 1) else flagRight op a b
+  | _ => flagRight op a b
+
+private theorem eval_ordered (xs : Vector Word k) (op : Cmp) (a b : WordTerm k) :
+    (ordered op a b).eval xs = op.evalWord (a.eval xs) (b.eval xs) := by
+  unfold ordered
+  split
+  · split
+    · rename_i y h
+      have lt := Nat.lt_of_le_of_lt (a.eval_le xs) h
+      cases op <;> simp [eval, Cmp.evalWord, Cmp.test, lt, Nat.ne_of_lt lt,
+        Nat.le_of_lt lt, Nat.not_lt.mpr (Nat.le_of_lt lt), Nat.not_le.mpr lt] <;> decide
+    · exact eval_flagRight ..
+  · exact eval_flagRight ..
+
 def flag (op : Cmp) (a b : WordTerm k) : WordTerm k :=
   if a = b then .lit (op.evalWord 0 0) else
-  if shouldSwap a b then flagRight (reverseCmp op) b a else flagRight op a b
+  if shouldSwap a b then ordered (reverseCmp op) b a else ordered op a b
 
 theorem eval_flag (xs : Vector Word k) (op : Cmp) (a b : WordTerm k) :
     (flag op a b).eval xs = op.evalWord (a.eval xs) (b.eval xs) := by
   unfold flag
   split
   · subst b; cases op <;> simp [eval, Cmp.evalWord, Cmp.test]
-  split <;> simp only [eval_flagRight, reverseCmp_eval]
+  split <;> simp only [eval_ordered, reverseCmp_eval]
 
 private def chooseLit (w : Word) (a b : WordTerm k) := if w.val != 0 then a else b
 
@@ -218,17 +235,27 @@ private theorem eval_asFlag (xs : Vector Word k) (t : WordTerm k) :
 
 /-- Normalize only the result formula. Eager and guarded implementations
     retain their own prices even when they have the same answer. -/
-def normalize : WordTerm k → WordTerm k
-  | .bin op a b => arith op a.normalize b.normalize
-  | .cmp op a b => asFlag (flag op a.normalize b.normalize)
-  | .minimum a b => meet a.normalize b.normalize
-  | .choose c a b => mux c.normalize a.normalize b.normalize
-  | .arg i => .arg i
+def normalizeWith (shrink : WordTerm k → WordTerm k) (args : Vector (WordTerm k) j) :
+    WordTerm j → WordTerm k
+  | .bin op a b => shrink (arith op (normalizeWith shrink args a) (normalizeWith shrink args b))
+  | .cmp op a b => asFlag (flag op (normalizeWith shrink args a) (normalizeWith shrink args b))
+  | .minimum a b => meet (normalizeWith shrink args a) (normalizeWith shrink args b)
+  | .choose c a b => mux (normalizeWith shrink args c) (normalizeWith shrink args a) (normalizeWith shrink args b)
+  | .arg i => args[i]
   | .lit w => .lit w
 
+theorem eval_normalizeWith (xs : Vector Word k) (shrink : WordTerm k → WordTerm k)
+    (sound : ∀ v, (shrink v).eval xs = v.eval xs) (args : Vector (WordTerm k) j) (t : WordTerm j) :
+    (normalizeWith shrink args t).eval xs = t.eval (args.map (eval xs)) := by
+  induction t <;> simp [normalizeWith, eval, eval_arith, eval_asFlag, eval_flag, eval_mux, eval_meet, *]
+
+def normalize (t : WordTerm k) := normalizeWith id (Vector.ofFn arg) t
+
 theorem eval_normalize (xs : Vector Word k) (t : WordTerm k) :
-    t.normalize.eval xs = t.eval xs := by
-  induction t <;> simp [normalize, eval, eval_arith, eval_asFlag, eval_flag, eval_mux, eval_meet, *]
+    t.normalize.eval xs = t.eval xs :=
+  by
+    have h : (Vector.ofFn arg).map (eval xs) = xs := by ext; simp [eval]
+    simpa only [h, normalize] using eval_normalizeWith xs id (fun _ => rfl) (Vector.ofFn arg) t
 
 theorem equivalent {a b : WordTerm k} (h : a.normalize = b.normalize) (xs : Vector Word k) :
     a.eval xs = b.eval xs := by rw [← a.eval_normalize xs, h, eval_normalize]

@@ -17,21 +17,6 @@ def read (xs : Vector Word k) (r : Env k j) := r.map (WordTerm.eval xs)
 private def bounded (t : WordTerm k) : Check Unit := do
   discard <| liftM (m := Except String) ((Symbolic.inspect t).run 4096)
 
-private def reduce (t : WordTerm k) : WordTerm k :=
-  match t with
-  | .bin .add .. | .bin .sub .. | .bin .mul .. =>
-    match (Symbolic.inspect t).run 32 with
-    | .ok (_, left) =>
-      let short := t.collect
-      if ((Symbolic.inspect short).run (31 - left)).isOk then short else t
-    | .error _ => t
-  | _ => t
-
-private theorem eval_reduce (xs : Vector Word k) (t : WordTerm k) :
-    (reduce t).eval xs = t.eval xs := by
-  unfold reduce
-  split <;> first | rfl | (split <;> first | rfl | (dsimp only; split <;> simp [WordTerm.eval_collect]))
-
 private def expression (ns : List String) (r : Env k ns.length) (e : Expr) :
     Check { t : WordTerm k // ∀ xs,
       (eval ns (read xs r) e).map Prod.fst = some (t.eval xs) } :=
@@ -39,13 +24,12 @@ private def expression (ns : List String) (r : Env k ns.length) (e : Expr) :
   | .error msg => throw msg
   | .ok v => do
     let t ← v.explain
-    let applied := t.val.subst r
-    bounded applied
-    let result := reduce applied.normalize
+    bounded (t.val.subst r)
+    let result := t.val.simplifyIn r
     bounded result
     return ⟨result, fun xs => by
       rw [(adequate ns h).2, Option.map_some]
-      simp only [result, eval_reduce, WordTerm.eval_normalize, applied, WordTerm.eval_subst,
+      simp only [result, WordTerm.eval_simplifyIn,
         t.property, read]⟩
 
 /-- A block may leave immediately or reach its caller's continuation.
@@ -104,6 +88,11 @@ private abbrev Proof (r : Env k j) (done : Vector Word j → Word → α)
 private def append {r : Env k j} {done : Vector Word j → Word → α}
     {p u : Exec j α → Exec j α} (a : Proof r done p) (b : Proof a.val.regs done u) :
     Check (Proof r done (fun tail => p (u tail))) := do
+  -- With no early exit, the suffix already has the final frame.
+  if live : a.val.left = .lit 0 then
+    return ⟨b.val, fun xs tail => by
+      rw [a.property, Flow.resume, live]
+      exact b.property xs tail⟩
   let z := merge a.val.left a.val b.val
   validate z
   return ⟨z, fun xs tail => by

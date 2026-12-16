@@ -1,4 +1,5 @@
 import V.WordNormalize
+import V.Symbolic
 
 namespace V.WordTerm
 
@@ -171,6 +172,37 @@ theorem eval_collect (xs : Vector Word k) (t : WordTerm k) :
     exact (eval_reify xs p.val).trans (p.property xs)
   · rfl
 
+-- Apply the same shortening policy at every arithmetic node, including
+-- under opaque operations. Never distribute a large expression here.
+private def reduce (t : WordTerm k) : WordTerm k :=
+  match t with
+  | .bin .add .. | .bin .sub .. | .bin .mul .. =>
+    match (Symbolic.inspect t).run 32 with
+    | .ok (_, left) =>
+      let short := t.collect
+      if ((Symbolic.inspect short).run (31 - left)).isOk then short else t
+    | .error _ => t
+  | _ => t
+
+private theorem eval_reduce (xs : Vector Word k) (t : WordTerm k) :
+    (reduce t).eval xs = t.eval xs := by
+  unfold reduce
+  split <;> first | rfl | (split <;> first | rfl | (dsimp only; split <;> simp [WordTerm.eval_collect]))
+
+/-- Only visit new nodes. A local and its literal expansion now use
+    exactly the same bottom-up operations, even for nested comparisons. -/
+def simplifyIn (r : Vector (WordTerm k) j) (t : WordTerm j) := normalizeWith reduce r t
+
+theorem eval_simplifyIn (xs : Vector Word k) (r : Vector (WordTerm k) j) (t : WordTerm j) :
+    (t.simplifyIn r).eval xs = t.eval (r.map (eval xs)) :=
+  eval_normalizeWith xs reduce (eval_reduce xs) r t
+
+def simplify (t : WordTerm k) := t.simplifyIn (Symbolic.vars _)
+
+theorem eval_simplify (xs : Vector Word k) (t : WordTerm k) :
+    t.simplify.eval xs = t.eval xs :=
+  by rw [simplify, eval_simplifyIn, Symbolic.eval_vars]
+
 private def compareRows (a b : WordTerm k) : Option (PLift (∀ xs, a.eval xs = b.eval xs)) := do
   let p ← expand a
   let q ← expand b
@@ -194,6 +226,10 @@ private def align (a b : WordTerm k) : Option (PLift (∀ xs, a.eval xs = b.eval
       let r ← align y w
       return ⟨fun xs => by rw [eval, eval, h, l.down xs, r.down xs]⟩
     else none
+  | .bin .div x y, .bin .div z w | .bin .mod x y, .bin .mod z w => do
+    let l ← align x z
+    let r ← align y w
+    return ⟨fun xs => by rw [eval, eval, l.down xs, r.down xs]⟩
   | .minimum x y, .minimum z w => do
     let l ← align x z
     let r ← align y w
@@ -241,27 +277,45 @@ private def byGuard (actual : WordTerm k) (asked : WordTerm k) :
       · exact (eval_restrict xs t true h actual).symm.trans (yes.down xs)⟩
   | t => align actual t
 
-def agrees (actual asked : WordTerm k) : Option (PLift (∀ xs, actual.eval xs = asked.eval xs)) :=
-  match align actual.normalize asked.normalize with
-  | some p => some ⟨by simpa only [eval_normalize] using p.down⟩
-  | none =>
-    match byGuard actual.normalize asked.normalize with
-    | some p => some ⟨by simpa only [eval_normalize] using p.down⟩
-    | none =>
-      match byGuard asked.normalize actual.normalize with
-      | some p => some ⟨fun xs => by simpa only [eval_normalize] using (p.down xs).symm⟩
-      | none => none
+-- A merge can be buried beneath several operations on both sides.
+-- Restrict both formulas to the same edge instead of distributing all
+-- choices. Each attempt uses at most two additional leaf comparisons.
+private def firstGuard : WordTerm k → Option (WordTerm k)
+  | .choose t .. => some t
+  | .bin _ x y | .cmp _ x y | .minimum x y => firstGuard x <|> firstGuard y
+  | _ => none
 
-def same (a b : WordTerm k) : Bool := (align a.normalize b.normalize).isSome
+private def splitInside (a b : WordTerm k) : Option (PLift (∀ xs, a.eval xs = b.eval xs)) := do
+  let t ← firstGuard b <|> firstGuard a
+  let yes ← align (restrict t true a).simplify (restrict t true b).simplify
+  let no ← align (restrict t false a).simplify (restrict t false b).simplify
+  return ⟨fun xs => by
+    cases h : ((t.eval xs).val != 0)
+    · simpa only [eval_simplify, eval_restrict xs t false h] using no.down xs
+    · simpa only [eval_simplify, eval_restrict xs t true h] using yes.down xs⟩
+
+private def matchTerms (a b : WordTerm k) : Option (PLift (∀ xs, a.eval xs = b.eval xs)) :=
+  align a b <|> byGuard a b <|>
+    (byGuard b a).map (fun p => ⟨fun xs => (p.down xs).symm⟩) <|> splitInside a b
+
+def agrees (actual asked : WordTerm k) : Option (PLift (∀ xs, actual.eval xs = asked.eval xs)) := do
+  -- The forward pass already visits each source node once. Check that
+  -- form before another pass over newly merged frames.
+  if h : actual = asked.simplify then
+    return ⟨fun xs => by rw [h, eval_simplify]⟩
+  let p ← matchTerms actual.simplify asked.simplify
+  return ⟨by simpa only [eval_simplify] using p.down⟩
+
+def same (a b : WordTerm k) : Bool := (matchTerms a.simplify b.simplify).isSome
 
 @[simp] theorem same_refl (a : WordTerm k) : same a a := by
-  unfold same
+  unfold same matchTerms
   rw [align]
   simp
 
 theorem same_sound {a b : WordTerm k} (h : a.same b) (xs : Vector Word k) :
     a.eval xs = b.eval xs := by
   obtain ⟨proof, _⟩ := Option.isSome_iff_exists.mp h
-  simpa only [eval_normalize] using proof.down xs
+  simpa only [eval_simplify] using proof.down xs
 
 end V.WordTerm

@@ -1,3 +1,4 @@
+import V.WordRange
 import V.Symbolic
 import V.PathControl
 import V.ArrayControl
@@ -25,29 +26,10 @@ def literal (n : Nat) : Except String (Value k) :=
   (wordLiteral n).map fun w =>
     ⟨.pure (fun _ => w) 1, w.val, fun _ => Nat.le_refl _, prove (.lit w) fun _ => rfl⟩
 
-/-- Wrapping can only decrease the natural sum or product. A subtraction
-    can underflow, while even remainder by zero never exceeds the dividend. -/
-private def bound (op : Bin) (x y : Nat) : Nat :=
-  match op with
-  | .add => min (radix - 1) (x + y)
-  | .mul => min (radix - 1) (x * y)
-  | .sub => radix - 1
-  | .div | .mod => x
-
-private theorem bounded (op : Bin) (x y : Word) (hx : x.val ≤ a) (hy : y.val ≤ b) :
-    (op.evalWord x y).val ≤ bound op a b := by
-  have fits := Nat.le_sub_one_of_lt (op.evalWord x y).isLt
-  cases op with
-  | add => exact Nat.le_min.mpr ⟨fits, Nat.le_trans (Nat.mod_le ..) (Nat.add_le_add hx hy)⟩
-  | mul => exact Nat.le_min.mpr ⟨fits, Nat.le_trans (Nat.mod_le ..) (Nat.mul_le_mul hx hy)⟩
-  | sub => exact fits
-  | div => exact Nat.le_trans (Nat.mod_le ..) (Nat.le_trans (Nat.div_le_self ..) hx)
-  | mod => exact Nat.le_trans (Nat.mod_le ..) (Nat.le_trans (Nat.mod_le ..) hx)
-
 def binary (op : Bin) (a b : Value k) : Value k :=
   ⟨(a.code.fork b.code).seq (.pure (fun (x, y) => op.evalWord x y) 1),
-    bound op a.upper b.upper, fun x =>
-      bounded op (a.code.run x).val (b.code.run x).val (a.valid x) (b.valid x), do
+    op.bound a.upper b.upper, fun x =>
+      op.bounded (a.code.run x).val (b.code.run x).val (a.valid x) (b.valid x), do
       let x ← a.explain
       let y ← b.explain
       prove (.bin op x.val y.val) fun xs => by
