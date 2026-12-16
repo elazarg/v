@@ -1,0 +1,46 @@
+use "provider.vlib";
+
+pool {
+word free = 2147483669;
+word released = 10;
+array advance;
+push advance 21;
+push advance 5;
+push advance 8;
+array walkins;
+push walkins 14;
+push walkins 2147483664;
+push walkins 8;
+
+  array awards;
+  call start(free, awards) as (early);
+  for request in advance upto 3 {
+    call assign(early, request);
+  }
+  call finish(early) as (remaining, history);
+
+  array report;
+  push report remaining;
+  set remaining = remaining | released;
+  drop released;
+
+  call start(remaining, history) as (late);
+  for choice in walkins upto 3 {
+    call assign(late, choice);
+  }
+  call finish(late) as (unused, results);
+
+  word missed = 0;
+  for award in results upto 6 {
+    set missed = missed + (award == 0);
+  }
+  push report unused;
+  push report missed;
+  drop unused;
+  drop missed;
+
+  drop advance;
+  drop walkins;
+  drop results;
+  drop report;
+}

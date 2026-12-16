@@ -1,5 +1,9 @@
 # V roadmap
 
+> This roadmap records the original checker and its experiments. The
+> [current research goal](../greenfield/Goal.md) carries the five commitments
+> forward to V2. The root build still runs the original checker.
+
 **Goal.** A library author can publish a checked resource contract once. An unfamiliar client can use it without reading the implementation, and a compiler can choose a cheaper implementation while preserving its promises. Keep routine reasoning automatic. Spend annotations on the invariants that determine whether the algorithm fits.
 
 **Research focus.** AI authors write the programs, proofs and tests. Human reviewers should be able to work through an example, inspect the assumptions and reproduce a failure. The main question is whether an AI author can predict how [resource contracts compose](Modularity.md#composing-a-funded-caller) using the public rules. Production deployment, release engineering and human authoring studies are outside the current goals.

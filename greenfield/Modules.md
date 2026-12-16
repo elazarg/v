@@ -163,11 +163,16 @@ through sequences, branches, loops and calls.
 The [typed program](V2/Static.lean) records how to replace a call
 by signature. A supplied procedure brings its own compiled dependencies.
 An unchanged procedure applies the environment to its nested calls.
-[Parsed.substitute](V2/Portable.lean) proves that a successful procedure
-comparison fills the matching slots and preserves admission of the
-same parsed pool. [Procedure.link_obeys](V2/Pool.lean) preserves
-its declared procedure facts. [A test](tests/Imports.lean) compiles a
-pool once and replaces the provider inside a wrapper.
+[Parsed.portable_sound](V2/Portable.lean) proves admission of the
+same parsed pool under every typed provider environment.
+[Procedure.link_obeys](V2/Pool.lean) preserves declared procedure facts.
+
+`Parsed.substitute` also proves that a conforming library supplies each
+signature in a given list of procedures. The list is an argument to the
+theorem and can be empty. Connecting it to the client's actual imports
+remains a [proof gap](Verification.md#proof-boundaries).
+[A test](tests/Imports.lean) compiles a pool once and replaces the
+provider inside a wrapper.
 
 This guarantee fixes the client and its other operations, including
 direct calls to word helpers, loans and streams. It says nothing about
@@ -185,6 +190,9 @@ pool header. An added export can conflict with an importer even when
 the provider alone passes `--against`. No file is modified. For a concrete data guarantee, give the
 pool a `delivers` clause as in [the sample log](Log.md). Without a header,
 relinking checks elaboration and reports the new inferred budget.
+The [pool theorems](Verification.md#pool-commands) apply separately to
+the original and rebuilt programs. The graph rewrite itself has no
+substitution theorem.
 
 A lower worst-case ceiling can still increase the cost of a particular
 exit. The [regression test](tests/review.py) replaces a costly refusal

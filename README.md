@@ -21,7 +21,7 @@ in encode: cannot prove 9*n + 1 ≤ 9*n by coefficient comparison (at n=0, estim
 
 V checks **resource admission**. Steps are abstract charges. Pure word helpers can also [publish a bound or an exact formula for the result](docs/Language.md#bounded-word-loops-and-result-promises). An exact formula guarantees that a replacement returns the same word for every input. Resource checks alone can still admit a provider that returns the wrong data or takes a different exit. The [verification guide](docs/Verification.md) distinguishes independent execution models, internal accounting proofs and executable tests.
 
-**New language work targets [V2](greenfield/README.md)** in `greenfield/`. It can [find the least storage that guarantees delivery](greenfield/Pool.md) and [recheck the same client after a provider change](greenfield/Log.md). Build it with `cd greenfield && lake build`.
+**New language work targets [V2](greenfield/README.md)** in `greenfield/`. See the [research goal](greenfield/Goal.md) and [guide to the proofs](greenfield/Verification.md). It can [find the least storage that guarantees delivery](greenfield/Pool.md) and [recheck the same client after a provider change](greenfield/Log.md). Build it with `cd greenfield && lake build`.
 
 The root build still runs the original V checker for compatibility and differential testing. The `pre-greenfield` tag preserves the starting point. V2 now checks [procedure exit promises and public owner measures](greenfield/Postconditions.md). It proves [portable admission](greenfield/Modules.md#portable-admission) for a fixed client across conforming procedure changes. Exact array delivery is checked with the linked providers.
 

@@ -1,5 +1,7 @@
 # V2
 
+[Research goal](Goal.md) · [What each command proves](Verification.md) · [First author pilot](trials/01-observatory/REPORT.md)
+
 V2 checks how much a program needs and what it delivers. A request for
 storage can return a charged refusal. The caller keeps the original
 array and can release other storage, retry, or return the unfinished

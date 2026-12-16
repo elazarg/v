@@ -69,8 +69,9 @@ frames F` to ask the same question about cancellation.
 - The quote includes dispatch and all callee work. Cells and frames
   are additional to the suspended state and the caller's own context.
   Charge the test, argument expressions and continuation separately.
-- A positive answer guarantees admission for any permitted word
-  arguments and any implementation satisfying that signature.
+- A positive answer means the offer covers the public bill.
+  In the [dispatch model](V2/Next.lean) this buys admission for every
+  permitted word argument list and implementation of that signature.
   A negative answer means the public ceiling exceeds the offer.
   A concrete call might still be cheaper.
 - Testing a price neither reads the pool's current balance nor reserves
@@ -97,9 +98,11 @@ procedures defined with the type. Export or re-export both with it.
 - Resume takes the owner first, then zero or more words. Its results
   choose the next state. A successor can have another nominal type,
   with its own price, arguments and operations.
-- Cancel takes just the owner. Its public results must exclude that
-  handle, including inside a pair or choice. The declared result
-  determines what the caller recovers.
+- Cancel takes just the owner. The checker rejects its handle type
+  anywhere in a result, including inside a pair, choice or another
+  sealed type. A cancel method may return other owners. Its signature
+  alone promises neither resource cleanup nor permanent inability to
+  create a fresh handle.
 - `resume(job, 0);` and `cancel(job);` use ordinary procedure call
   elaboration, including optional `as (...)` renaming. Each consumes
   the original handle exactly once. `cancel job;` still closes a raw
@@ -126,9 +129,14 @@ comparisons reduce to one size threshold. The compiler finds it by
 binary search. [Next.test_run](V2/NextTest.lean) proves the four-step
 test returns the original handle in the correct branch.
 
-[Next.test_admits and Next.dispatch_sound](V2/Next.lean) connect
-the test to admission, the declared exit facts and the resource
-receipt. `Next.Receipt.yield_bound_of` and `resume_of` cover a
+[Next.test_admits and Next.dispatch_sound](V2/Next.lean) connect the
+test to admission, the declared exit facts and the receipt for
+`Next.dispatch`. The [source elaborator](V2/Pool.lean) lowers
+`resume(...)` and `cancel(...)` through ordinary procedure calls.
+The resulting program has the usual [pool guarantees](Verification.md#pool-commands).
+Agreement between that lowering and `Next.dispatch` remains unproved.
+
+`Next.Receipt.yield_bound_of` and `resume_of` cover a
 successor inside a returned pair or active choice. Even before the
 first turn, the current size plus the advertised growth bounds the
 size for pricing a possible successor. The returned handle can give

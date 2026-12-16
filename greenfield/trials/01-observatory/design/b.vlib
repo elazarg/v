@@ -1,0 +1,36 @@
+export Roster, start, assign, finish;
+
+linear Roster = (saved, array) measure slack = second.spare;
+
+fn search(word options) returns word steps infer {
+  let bit = 1;
+  repeat 32 {
+    if options & bit { break; }
+    set bit = bit << 1;
+  }
+  return bit;
+}
+
+proc start(saved free, array awards) returns (Roster roster)
+    ensures roster.slack >= awards.spare {
+  pack free awards as roster;
+  seal roster as Roster;
+}
+
+proc assign(Roster roster, word acceptable)
+    budget steps s + 310 cells 2*s + 4 frames 1 growth 1 {
+  open roster;
+  unpack roster as map list;
+  word selected = search(map & acceptable);
+  set map = map & ~selected;
+  push list selected;
+  drop selected;
+  pack map list as roster;
+  seal roster as Roster;
+}
+
+proc finish(Roster roster) returns (saved free, array awards)
+    ensures awards.spare >= roster.slack {
+  open roster;
+  unpack roster as free awards;
+}

@@ -1,0 +1,31 @@
+export Roster, start, assign, finish;
+
+linear Roster = (saved, array) measure slack = second.spare;
+
+fn lowest(word choices) returns word steps infer {
+  return choices & -choices;
+}
+
+proc start(saved free, array awards) returns (Roster roster)
+    ensures roster.slack >= awards.spare {
+  pack free awards as roster;
+  seal roster as Roster;
+}
+
+proc assign(Roster roster, word acceptable)
+    budget steps s + 310 cells 2*s + 4 frames 1 growth 1 {
+  open roster;
+  unpack roster as free awards;
+  word pick = lowest(free & acceptable);
+  push awards pick;
+  set free = free ^ pick;
+  drop pick;
+  pack free awards as roster;
+  seal roster as Roster;
+}
+
+proc finish(Roster roster) returns (saved free, array awards)
+    ensures awards.spare >= roster.slack {
+  open roster;
+  unpack roster as free awards;
+}

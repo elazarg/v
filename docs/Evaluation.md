@@ -1,5 +1,8 @@
 # Evaluating V on an unseen library
 
+> The trials under `trials/` used the original language. Keep results for
+> the [V2 research goal](../greenfield/Goal.md) separate when reusing this protocol.
+
 ## Who writes and who checks?
 
 AI authors write the libraries and clients. A human reviewer should be able to reconstruct a small case from the source and public rules, run it, and identify which conclusion depends on a proof, an observation or an assumption. The experiment measures what the AI author can accomplish with the supplied interface. It makes no claim about how easily people learn V.

@@ -66,7 +66,7 @@ chosen budget would always take the other arm.
 | [Reservation with retry](examples/retry.v2) | 46, 34, 1 | 19, 4, 1 | 16 |
 | [Ticket booking](examples/booking.v2) | 52, 17, 3 | 34, 4, 3 | 34 |
 | [Direct sample log](examples/sample-log-direct.v2) | 37, 21, 2 | 26, 9, 2 | 26 |
-| [Buffered sample log](examples/sample-log-buffered.v2) | 45, 22, 2 | 33, 9, 2 | 33 |
+| [Buffered sample log](examples/sample-log-buffered.v2) | 45, 22, 2 | 33, 7, 2 | 33 |
 
 A smaller budget can fund a particular path. A grant can also exceed the work
 because a request has to be funded before a refund becomes available. The

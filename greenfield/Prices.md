@@ -86,8 +86,10 @@ a frame increase call depth.
 | Pool-to-stream call | 1 plus arguments and plan, any reservation, then arguments and second pass on success | +1 frame during call |
 | Structural grouping, projection, match, loop control | 0 | 0 |
 
-A literal width in a named reservation can lower directly to a primitive.
-A computed width is evaluated and clamped to its declared limit.
+In named source, `reserve a 3 { … } else { … }` spends one step evaluating
+the literal width. `issue a 3;` embeds it in the primitive at no extra
+cost. When a computed width exceeds its declared limit, the program
+takes the refusal arm before attempting a reservation.
 A named `push a 1;` charges one tick for the literal as well as the push.
 A structural `push 1;` embeds the literal directly. For example, creating
 an empty array, pushing one literal and dropping the array in a named pool
@@ -105,11 +107,16 @@ output. These figures are for the primitive alone.
 ## Checker limits
 
 - [Evaluation](V2/Evaluate.lean) starts with 6,000,000 work units per
-  run or sweep. Primitive execution, ticks, edit estimates and materializing
-  writes spend this allowance. A single edit, including prepaying a loan's
-  or stream's arguments, is limited to 250,000. An explicit structural
-  tick takes one unit of checker work regardless of its charge. Named scalar expressions can establish a smaller actual
-  price with a fuelled interpreter that also observes the remaining draw.
+  run or sweep. A primitive or explicit structural tick takes one unit.
+  Push, trim and append operations on lists also spend one unit per pair
+  of old words (rounded up), plus one per word in a reserved suffix being
+  written. These costs affect checker work only.
+- Each edit must fit within 250,000 steps and the remaining work allowance.
+  A static ceiling can establish this directly. Scalar expressions, loans
+  and streams can instead check the executed path against the limit and
+  remaining draw. Argument expressions for loans and streams are prepaid
+  at their declared price. The actual edit charge is then debited once.
+  A checker limit can leave a statically funded program inconclusive.
 - [Sweeps](V2/Scan.lean) can advance across 4,096 changes in reservation
   outcomes. A refusal-free prefix can be reused across larger sizes.
   Exhausting a limit leaves the query inconclusive.

@@ -1,0 +1,111 @@
+# What a V2 result proves
+
+Lean checks claims about the **typed program returned by elaboration**.
+The command line runs the checks and formats their answers. The tables
+below give the premises a reviewer must connect to a particular answer.
+Names omit the `V2` prefix.
+
+## Review one claim
+
+From `greenfield/` after `lake build`, compare one execution with a
+claim about every pool of at least 13 cells.
+
+```sh
+v2=.lake/build/bin/v2
+"$v2" trace examples/telemetry.v2 71 13 2
+"$v2" check examples/telemetry.v2
+lake env lean tests/Audit.lean
+```
+
+1. Read the [pool](examples/telemetry.v2) and its [provider](examples/lib/record.vlib).
+   Check the three drops in order. The last array `[4,0]` records the
+   first logged sample and the number of misses. The trace spends 71
+   steps at 13 cells. The static estimate allows 97 steps and 33 cells.
+   The header proof establishes that 71 steps suffice from 13 cells up.
+2. Read [`Demand.seq`](V2/Resource.lean), [`Prog.run`](V2/Core.lean)
+   and [`Prog.admit_iff`](V2/Admission.lean). Given valid primitive
+   charges, every gate admits exactly when the receipt for that cell
+   count fits the budget. A charged reservation refusal is an ordinary
+   result of an admitted run.
+3. Follow `namedCommand` and `checkGoal` in [Main.lean](Main.lean) to
+   [`Evaluate.verify`](V2/Scan.lean). Its successful return carries
+   evidence that the reference sweep succeeded. [`Store.interval`](V2/Stable.lean)
+   explains why the sweep may skip cell counts between allocation changes.
+4. Read [`Parsed.header_sound`](V2/SourceClaims.lean) for the conclusion.
+   The [axiom audit](tests/Audit.lean) checks imported V2 and Main
+   declarations against `propext`, `Classical.choice` and `Quot.sound`.
+   It does not check that a file expresses its author's intent.
+
+## Pool commands
+
+For named pools, [`Named.Parsed`](V2/SourceClaims.lean) records successful
+header parsing and compilation of the root's pool tokens. `Parsed.compiled`
+also assumes successful graph elaboration and `parsePool`. All the
+`Parsed` results below refer to that fixed block. Structural files use
+[`Source.check_sound`](V2/Source.lean) and
+[`Verify.source_sound`](V2/Verify.lean) after `Source.check` succeeds.
+Both frontends use the same typed block and receipt checks.
+
+| Command | Evidence required and conclusion |
+| --- | --- |
+| `check` estimate | [`Block.quote_sound`](V2/Check.lean) bounds usage at every cell count. `Parsed.check_sound` needs `block.check b = true` and gives admission at that budget. A larger estimate can leave a cheaper run possible. |
+| `check` with a header | `Parsed.header_sound` needs the parsed claim and a successful sweep for its goal. It proves admission and the requested observation at every size from the declared minimum. [`Claim.sound`](V2/Claims.lean) adds cell, frame and step settlement. The estimate and header are separate checks. |
+| `run`, `trace` | [`Evaluate.run`](V2/Evaluate.lean) returns a receipt with the exact run and event history on success. Given a successful `Evaluate.fits` at that size, `Parsed.run_sound` proves admission, history and settlement. |
+| `funding` | With the same receipt, `Parsed.funding_iff` characterizes admission by all three peaks. At fixed adequate storage and depth, the step peak is the minimum draw. |
+| `verify` | A successful sweep gives `Parsed.verify_sound` at every size from the start. [`Verify.Holds`](V2/Verify.lean) requires admission plus any requested observation, either a prefix of the first drop or the exact ordered list of dropped arrays. |
+| `explore` | A completed [`Evaluate.table`](V2/Scan.lean) gives the reference table. [`Profile.complete` and `exact_row`](V2/Profile.lean) cover every larger size. `Parsed.explore_iff` characterizes uniform funding, including inadequate storage. |
+| `require` | A table starting at zero gives `Parsed.require_iff` via [`Profile.least_storage`](V2/Require.lean). It identifies the least sufficient threshold or proves none exists for the goal. |
+| `compare` | Both tables must complete from the same start. The CLI also checks storage on both sides. No conflicts gives identical ordered drop data by `Parsed.compare_sound`. [`Profile.changed_outputs`](V2/Profile.lean) gives a witness for a conflicting pair. Each program needs its own funding. |
+| `portable` | [`Block.portable_bound` and `Parsed.portable_sound`](V2/Portable.lean) bound the same compiled client under every typed procedure environment. A passing portable budget buys admission at that size and above. Delivery is outside this check. |
+
+## Libraries and replacement
+
+| Command | Evidence required and conclusion |
+| --- | --- |
+| Library `check`, `price` | For elaborated definitions, [`Scalar.Helper`](V2/ScalarExpr.lean) carries proofs of cost, range and any exact formula. [`Loan.Func.sound`](V2/Loan/Program.lean) bounds work at the maximum input length and [`index_safe`](V2/Loan/Safety.lean) excludes invalid accesses. [`Stream.Func.work_bounded` and `bounded`](V2/Stream/Sound.lean) bound one pass and emissions when each reader fits the size. |
+| Procedure `check`, `price` | Given a bound on logical input size, [`Procedure.billed`](V2/Provider.lean) covers dispatch, work and growth. [`Procedure.sound` and `obeys_declared`](V2/Pool.lean) cover the linked estimate and resolved exit clauses respectively. |
+| `next`, `if fits` | Given a resolved method and sufficient size bound, its bill covers the method. [`Next.test_run`](V2/NextTest.lean) checks the actual handle size. [`Next.dispatch_sound`](V2/Next.lean) proves admission for a typed implementation with matching arguments and a sufficient budget. See L3 below. |
+| `check NEW --against OLD` | When `Modules.against` succeeds and `Named.conforms` is true, [`Modules.against_sound`](V2/Replace.lean) and [`Named.conforms_sound`](V2/Provider.lean) give matching exports with the checked bounds, published word formulas and procedure clauses. The CLI separately checks nominal types, measure paths and method bindings. |
+| `relink` | [`relinkGraphs`](Main.lean) compares libraries, then checks the original and rebuilt pools. Apply the pool results independently to each successful check. No theorem connects the graph rewrite to source substitution or equates the two executions. |
+
+## Demonstrations
+
+`guarantee log` and `guarantee ingest` use evidence about [embedded
+sources](V2/Examples.lean) at the supplied cell count. `Examples.log`
+checks both sources at two frames. `Examples.reading` checks the exact
+draw and drops at three frames. The [demo commands](V2/Demo.lean)
+execute separate Lean programs.
+
+| Command | Model and premises |
+| --- | --- |
+| `booking` | [`Booking.client_result` and `pool_result`](V2/Booking.lean) give the arrays and usage at four cells. |
+| `log` | [`SampleLog.portable` and `funded`](V2/Retry.lean) require a conforming provider and at least five cells. Admission uses the stated draw and two frames. |
+| `ingest`, `ingest-early` | [`Ingest.admitted_iff` and `profile_exact`](V2/Ingest.lean) characterize admission and the outcomes from seven cells for the chosen release order. |
+| `codec` | [`Codec.encode_exact` and `decode_exact`](V2/Codec.lean) give data and work for the actual input length and previous word. |
+
+## Proof boundaries
+
+- **Source and CLI.** Filesystem resolution, lexing, name binding,
+  [measure resolution](V2/Measure.lean), lowering and rendering are
+  reviewed as code. There is no independent text semantics or theorem
+  about printed output. A valid proof about a resolved path would
+  survive a bug selecting the wrong path. [Generated parser tests](tests/Measures.lean)
+  cover products and sums up to three selectors deep around six terminal
+  forms, including forwarded measures and exit tags.
+- **Provider selection (L1).** [`Parsed.substitute`](V2/Portable.lean)
+  proves selection for each member of a supplied specification list.
+  The list can be empty. There is no premise equating it to this
+  client's imports. Admission still holds under every typed environment.
+- **Primitive edits (L2).** [`Edit.preflight_ok`](V2/Store.lean)
+  requires an optional meter to accept exactly when the reference
+  charge fits. The edit author supplies the underlying operation and
+  its charge. Matching resource totals and prices alone cannot establish
+  equal output data.
+- **Resumption (L3).** [`Next.test_admits`](V2/Next.lean) concludes
+  admission of `Next.dispatch`. [Source calls](V2/Pool.lean) lower
+  through ordinary procedure calls. Their agreement with that standalone
+  dispatch model has no proof.
+- **Cost model.** Steps, cells and frames measure V execution. They give
+  no host time or memory guarantee. [Checker limits](Prices.md#checker-limits)
+  can stop evaluation even for a funded program. An inconclusive search
+  establishes no negative result.
