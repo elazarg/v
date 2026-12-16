@@ -19,7 +19,7 @@ V infers **at most `9*n + 1` steps**, one stack frame and no change in capacity 
 in encode: cannot prove 9*n + 1 ≤ 9*n by coefficient comparison (at n=0, estimate 1 exceeds limit 0)
 ```
 
-V checks **resource admission**. Steps are abstract charges. A replacement can fit the same budget and still return the wrong data or take a different exit. The [verification guide](docs/Verification.md) distinguishes independent execution models, internal accounting proofs and executable tests.
+V checks **resource admission**. Steps are abstract charges. Word helpers can also [publish a result bound](docs/Language.md#bounded-word-loops-and-result-promises). A replacement can fit the same budget and still return the wrong data or take a different exit. The [verification guide](docs/Verification.md) distinguishes independent execution models, internal accounting proofs and executable tests.
 
 ## Try it
 

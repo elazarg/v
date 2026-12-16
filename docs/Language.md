@@ -1,6 +1,6 @@
 # V 0.1 language reference
 
-The checked library language consists of word functions, array functions, owning functions and finite pool programs. A library can edit arrays, return owners and unfinished work, and publish bounds a client can use at a call. The bounds measure steps, live cells and call depth on V's abstract machine. A resource contract leaves the meaning of the returned data to the library. Document and test data semantics such as ordering, rollback and which records are kept.
+The checked library language consists of word functions, array functions, owning functions and finite pool programs. A library can edit arrays, return owners and unfinished work, and publish bounds a client can use at a call. The bounds measure steps, live cells and call depth on V's abstract machine. Word functions can also publish a checked upper bound on the result. A resource contract alone leaves the meaning of the returned data to the library. Document and test data semantics such as ordering, rollback and which records are kept.
 
 ## Files and checking
 
@@ -60,10 +60,20 @@ pool steps 9 cells 1 slots 0 frames 0 {
 
 The argument costs three steps. The body reads `x` twice, adds once and returns once. Binding and dropping the result cost one each. The total is nine. Passing an argument evaluates it once even if the function ignores it. All arguments must fit a word. In an owning function, bound an exact count before passing it, for example `double(min(len(self), 100))`.
 
-- Declare zero or more `word` parameters, a `returns word` result and either `steps infer` or `steps at_most K` for a natural literal `K`. Start with any `let` or `state` declarations. The rest of the body consists of `if` statements and returns. Every path must return a word. Initializers see parameters, earlier local words and earlier or imported word functions. Each binding pays for its expression and one assignment. These private words cannot be reassigned inside a pure helper. See [saturating addition](../examples/library/counters.vlib). The names `min`, `select` and `len` are reserved for built-ins in this position.
+- Declare zero or more `word` parameters, a `returns word` result and either `steps infer` or `steps at_most K` for a natural literal `K`. Start with any `let` or `state` declarations. The body can assign local words, branch, repeat and return. Every path must return a word. Initializers see parameters, earlier local words and earlier or imported word functions. Each binding pays for its expression and one assignment. Use `set` to update a local or a state member. Word parameters in a pure helper are read-only. See [saturating addition](../examples/library/counters.vlib). The names `min`, `select` and `len` are reserved for built-ins in this position.
 - Use `f(expr)` anywhere a library or pool accepts a word expression. An argument in a pool call still needs the `word` marker. Resource formulas, natural cursor addresses and register programs have separate expression grammars.
-- Word calls always inline with a private binding for each argument. The price is the sum of argument costs and the checked body cost, including its return. A loose cap validates the definition. Callers reserve its inferred price. There is no extra dispatch tick, frame or pool allocation. An owning caller currently knows only the full word range of the result.
+- Word calls always inline with a private binding for each argument. The price is the sum of argument costs and the checked body cost, including its return. A loose cap validates the definition. Callers reserve its inferred price. There is no extra dispatch tick, frame or pool allocation. An owning caller can use a published result bound when planning a reservation.
 - The [temperature example](../examples/library/temperature-offset.vlib) uses one helper in an array scan, an owning edit and a [pool](../examples/library/temperature-offset.v). Run `v price examples/library/temperature-offset.vlib offsetTemperature auto 4 0` to check its body price and additional frames.
+
+### Bounded word loops and result promises
+
+[Score a decimal identifier](../examples/word-core/score.vlib) with `repeat 10 { ... }`. Each visit can update local words, evaluate word calls, branch and run nested repeats. Falling through or using `next;` starts the next visit. A `break;` leaves the innermost repeat with all edits intact. Return after the loop. The limit must be a natural literal, including zero. All bodies are checked even when unreachable.
+
+Setup costs two ticks. Each visit pays for its expressions and assignments, one tick after each branch test and one for the visit decision, including a break. The checker reserves the maximum visit price times the limit plus setup. It charges only executed work.
+
+Add `ensures result <= N` after the step clause to publish an inclusive word bound. The checker combines literal values, comparisons (at most one), minima and published call bounds. It takes the larger bound across alternatives. Sums and products use their natural bounds capped at 4294967295. Division and remainder preserve the dividend's upper bound. Subtraction and reads of parameters or mutable locals use the full word range. No range is inferred from a branch condition. A true claim can fail if it needs a loop invariant or reasoning about how two operands are related.
+
+In this example, `score` clamps its final total to 15. The two calls in `pairScore` therefore establish a bound of 30. Removing the promise from `score` leaves the implementation unchanged but prevents the caller from proving 30. A [replacement](Modularity.md) must publish an equal or tighter bound. The guarantee allows different results within the range.
 
 ### Returning early from a word function
 

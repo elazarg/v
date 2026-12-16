@@ -70,7 +70,7 @@ theorem satisfies :
       ∃ (arity : f.params.length = 1) (ok : WordReplacement f f),
         ok.Satisfies (fun xs => result (xs.cast arity)) := by
   obtain ⟨f, compiled, _, arity, exactRun⟩ := receipt
-  refine ⟨f, compiled, arity, ⟨rfl, Nat.le_refl _⟩, ?_⟩
+  refine ⟨f, compiled, arity, ⟨rfl, Nat.le_refl _, by cases f.resultCap <;> simp [preservesCap]⟩, ?_⟩
   intro xs
   exact congrArg Prod.fst (exactRun (xs.cast arity))
 
@@ -83,7 +83,7 @@ theorem control :
         ¬ok.Satisfies (fun xs => result (xs.cast arity)) := by
   simp only [compile, WordEnv.compile, Std.HashMap.contains_empty, resolved]
   refine ⟨_, _, rfl, rfl, ?_⟩
-  refine ⟨rfl, ⟨rfl, by decide⟩, rfl, ?_⟩
+  refine ⟨rfl, ⟨rfl, by decide, rfl⟩, rfl, ?_⟩
   intro ok
   have wrong := ok #v[⟨0, by decide⟩]
   change (0 + radix - 1) % radix = 0 - 1 at wrong

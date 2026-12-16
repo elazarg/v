@@ -2,6 +2,16 @@
 
 Start with the object a theorem quantifies over. A proof for every input to one library still fixes its source. A successful pool check concerns one linked program with its chosen inputs and limits. Both measure V's abstract machine.
 
+## Trace a word call through the core
+
+The [scoring library](../examples/word-core/score.vlib) sums at most ten decimal digits and clamps the result to 15. Run `.lake/build/bin/v trace examples/word-core/client.v`. The pair scores 20. The scan writes `[0, 5, 15]` and spends 244 of 504 reserved steps. Dispatch costs one more.
+
+1. [WordCore.lower](../V/WordCore.lean) turns expressions, private state, assignments, branches, bounded loops and returns into [typed core programs](../V/Core.lean). Sequential composition passes the first output to the next operation. A fork evaluates both operands on the same input. Branches choose one arm. Calls carry the earlier helper's interpretation. [PathControl](../V/PathControl.lean) shares the reachability and continuation rules with tree walks and ordinary and amortized array visits.
+2. `Core.Program.eval` interprets that syntax without a budget or receipts. Its loop adds work on return from recursion. The executable uses the [traversal accumulator](../V/Traversal.lean). `Core.Code.agrees` identifies both the value and the actual work for every input. `Core.Code.paid` transfers the static ceiling to the interpreter.
+3. [WordEnv.compile](../V/WordLink.lean) retains that agreement in `WordCode.adequate` and proves the public ceiling in `WordCode.within`. `WordEnv.guarantees` transfers both declared bounds to the interpreter. An [owning caller](../V/LinearCount.lean) can use the bound to price a reservation. [Substitution](../V/Replacement.lean) checks the published promise, even if the candidate privately computes a tighter range.
+
+The interpreter and executable share primitive word arithmetic and the charges attached during lowering. A wrong price attached to a primitive can affect both. The [independent digit calculation](../tests/word_core.py) checks the total against the source rules. The proofs start after parsing and name resolution. There is no corresponding general interpreter for ownership or full pools.
+
 ## Count a loop independently
 
 ```v
@@ -23,7 +33,7 @@ Each load costs two steps, each assignment four and each store three. A successf
 - `Counted.adequate` relates the countdown in [Block.scan](../V/IndexLoop.lean) to the list fold for any fixed-price body whose state change and charge agree at every cursor.
 - `PrefixSum.exact_scan` discharges both premises for the three statements above through `compileIndexed`, for every length, buffer and initial register pair. The [parser test](../TestSuite/Parsing.lean) checks this snippet against the Lean declaration.
 
-This comparison starts at the indexed block. It leaves parsing, surrounding calls, variable-price bodies and machine instructions outside the theorem.
+For **variable-price bodies**, `Counted.compiled_scan` relates every successful [counted block compilation](../V/IndexChecker.lean) to a fold over the cursor list. Each [instruction model](../V/IndexModel.lean) uses the resolved address and price and evaluates word programs through the core interpreter. The theorem covers state, actual work and the public rate bound. The [scoring test](../TestSuite/Core.lean) runs both interpreters on an array whose elements take different numbers of visits. This comparison assumes address resolution and begins at the indexed block. It excludes surrounding calls, other traversal forms and machine instructions.
 
 ## Check a word result as well as its price
 
@@ -40,7 +50,7 @@ fn remaining(word t) returns word steps infer {
 
 [WordReplacement.Satisfies](../V/WordPostcondition.lean) lets a Lean client state a predicate on the arguments and result. Its `call` theorem combines that predicate with the existing resource bound, including argument evaluation. `Timer.satisfies` proves the timer promise. `Timer.control` proves the checker admits the unguarded version at four steps against five, even though it returns 4294967295 at zero. The [CLI regression](../tests/reference.py) checks both implementations at the boundaries.
 
-This extra obligation requires a Lean proof. The V syntax and `check --against` still specify resources alone.
+The exact timer predicate requires a Lean proof. V syntax and `check --against` also support a [constant upper bound](Language.md#bounded-word-loops-and-result-promises). Such a bound alone cannot express how the result depends on the input.
 
 ## Audit one replacement
 

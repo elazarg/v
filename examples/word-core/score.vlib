@@ -1,0 +1,23 @@
+// Sum decimal digits, saturating the score at 15. A word has at most ten digits.
+fn score(word input) returns word steps infer ensures result <= 15 {
+  let x = input;
+  let total = 0;
+  repeat 10 {
+    if x == 0 { break; }
+    set total = total + x % 10;
+    set x = x / 10;
+  }
+  return min(total, 15);
+}
+
+fn pairScore(word a, word b) returns word steps infer ensures result <= 30 {
+  return score(a) + score(b);
+}
+
+// Each visit reads the original item before writing its score.
+fn scoreAll(mut array data, word x) steps infer {
+  for i in 0 .. len(data) {
+    load data[i] into x;
+    store data[i] score(x);
+  }
+}

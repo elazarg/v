@@ -28,10 +28,17 @@ private def parseWordFn (line : Nat) (tokens : List Token) : Except String (Word
     | _ => do
       let (cap, rest) ← parseNat (← expect (.word "at_most") rest)
       pure (some cap, rest)
+  let (resultCap, rest) ← match rest with
+    | ⟨.word "ensures", _⟩ :: rest => do
+      let rest ← expect (.word "result") rest
+      let (cap, rest) ← parseNat (← expect (.paired '<' '=') rest)
+      unless cap < radix do throw "word result bound exceeds 4294967295"
+      pure (some cap, rest)
+    | _ => pure (none, rest)
   let rest ← expect (.symbol '{') rest
   let (locals, rest) ← parseLocals rest params []
   let (body, rest) ← parseArrayFnBody rest
-  return ({ name, params, budget, body, locals, source := { line } }, rest)
+  return ({ name, params, budget, body, locals, resultCap, source := { line } }, rest)
 
 /-- Declarations retain source order within each dependency chain. -/
 private partial def parseDeclarations (tokens : List Token) (acc : Preamble) :

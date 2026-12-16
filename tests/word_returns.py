@@ -139,7 +139,7 @@ def check_rejections(cli, path):
         ('if x { return; } return x;', 'expected a word'),
         ('if 0 { return unknown(x); } return 1;', 'unknown word function'),
         ('if 0 { return y; } return x;', "unknown word 'y'"),
-        ('set x = 3; return x;', 'only tests and returns'),
+        ('set x = 3; return x;', 'read-only word parameter'),
     ]:
         fixture(path, 'fn bad(word x) returns word steps infer { ' + body + ' }')
         reject(cli, path, error)

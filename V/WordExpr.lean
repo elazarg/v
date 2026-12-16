@@ -32,7 +32,7 @@ theorem Word.min_val (x y : Word) : (min x y).val = Nat.min x.val y.val := rfl
 /-- A scalar context supplies the meaning of a count and the evidence
     needed to use it as a word. In an array frame both are already words.
     Ownership carries symbolic bounds. A pool has concrete values. -/
-structure ScalarContext (C W : Type) where
+structure ScalarContext (C W : Type u) where
   literal : Nat → Except String C
   variableRef : String → Except String C
   length : String → Except String C

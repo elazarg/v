@@ -1,3 +1,4 @@
+import TestSuite.Core
 import TestSuite.FundedBinding
 import TestSuite.SampleLog
 import TestSuite.SinkIdentity
@@ -32,6 +33,7 @@ def main : IO Unit := do
   TestSuite.Search.run
   TestSuite.Terminals.run
   TestSuite.Parsing.run
+  TestSuite.Core.run
   TestSuite.LinearTypes.run
   TestSuite.SampleLog.run
   TestSuite.SinkIdentity.run
@@ -47,5 +49,8 @@ def main : IO Unit := do
   Workloads.Heap.run
   Workloads.Spare.run
   Workloads.ReportCheck.run
-  IO.print (← IO.Process.run {cmd := "bash", args := #["tests/cli.sh"]})
+  let cli ← IO.Process.output {cmd := "bash", args := #["tests/cli.sh"]}
+  IO.print cli.stdout
+  IO.eprint cli.stderr
+  unless cli.exitCode == 0 do throw (IO.userError s!"CLI tests exited with {cli.exitCode}")
   IO.println "All V tests passed."

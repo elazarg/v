@@ -57,13 +57,14 @@ structure BlockRules (ρ β : Type) (r : Bool) where
 
 /-- Each interpretation supplies its own computation and pricing rules.
     Reachability and fallthrough are identical for scans and pure words. -/
-structure ControlRules (β : Type) where
+structure ControlRules (β : Type u) where
   exit : Option Expr → Except String β
   test : Expr → Except String (β → β → β)
   immediate : String → Nat → Except String (β → β → β)
   step : ArrayStmt → Except String (β → β)
 
 namespace ControlRules
+variable {β : Type u}
 mutual
 
 def compile (rules : ControlRules β) (ending : Except String β) : List ArrayStmt → Except String β
@@ -77,10 +78,10 @@ private def statement (rules : ControlRules β) (last : Bool) (next : Unit → E
     unless last do throw "return must end its block"
     rules.exit v
   | .branch test yes no => do
-    checkReachable yes no last
-    let choose ← rules.test test
-    let join := next ()
-    return choose (← rules.compile join yes) (← rules.compile join no)
+    (checkReachable yes no last).bind fun _ => do
+      let choose ← rules.test test
+      let join := next ()
+      return choose (← rules.compile join yes) (← rules.compile join no)
   | .guardEq word value result => do
     let choose ← rules.immediate word value
     return choose (← rules.exit result) (← next ())

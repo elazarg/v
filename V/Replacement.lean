@@ -131,11 +131,26 @@ end V.Linear
 
 namespace V.Borrow.Table
 
-/-- A closed word call may change its answer. Its arity and the upper
-    bound on its evaluation cost are the interface checked here. -/
+/-- A published result promise must survive the swap, including across
+    separately compiled clients. A private estimate is insufficient. -/
+def preservesCap (reference candidate : Option Nat) : Bool :=
+  match reference, candidate with
+  | none, _ => true
+  | some a, some b => b ≤ a
+  | some _, none => false
+
 structure WordReplacement (reference candidate : WordCode) : Prop where
   arity : candidate.params.length = reference.params.length
   price : candidate.cost ≤ reference.cost
+  data : preservesCap reference.resultCap candidate.resultCap
+
+theorem WordReplacement.result_le {f g : WordCode} (h : WordReplacement f g)
+    (promise : f.resultCap = some cap) (xs : Vector Word g.params.length) :
+    (g.run xs).val.val ≤ cap := by
+  have ok := h.data
+  have valid := g.within xs
+  cases eq : g.resultCap <;> simp [preservesCap, promise, eq] at ok valid
+  exact Nat.le_trans valid ok
 
 theorem WordReplacement.call_le {f g : WordCode} (h : WordReplacement f g)
     (name : String) (args : List Expr) :
@@ -151,7 +166,9 @@ theorem WordReplacement.spent_le {price : Nat} {f g : WordCode} (h : WordReplace
 
 def WordReplacement.check (f g : WordCode) : Except String (PLift (WordReplacement f g)) := do
   if arity : g.params.length = f.params.length then
-    if price : g.cost ≤ f.cost then return ⟨⟨arity, price⟩⟩
+    if price : g.cost ≤ f.cost then
+      if data : preservesCap f.resultCap g.resultCap then return ⟨⟨arity, price, data⟩⟩
+      else throw s!"candidate must publish result <= {f.resultCap.getD (radix - 1)} or tighter"
     else throw s!"cannot prove {g.cost} ≤ {f.cost} steps"
   else throw s!"expected {f.params.length} word parameters, found {g.params.length}"
 
@@ -168,7 +185,8 @@ def replacements (reference candidate : Table) (names : List String) :
       let some (_, g) := candidate.words.find? (·.1 == name)
         | throw s!"candidate has no word function '{name}'"
       let _ ← (WordReplacement.check f g).mapError fun err => s!"in {name}: {err}"
-      return s!"{success}, word body {g.cost} ≤ {f.cost} steps"
+      let post := (f.resultCap.map fun n => s!", result <= {n}").getD ""
+      return s!"{success}, word body {g.cost} ≤ {f.cost} steps{post}"
     if let some f := reference.owners.find? (·.decl.name == name) then
       let some g := candidate.owners.find? (·.decl.name == name)
         | throw s!"candidate has no owning function '{name}'"

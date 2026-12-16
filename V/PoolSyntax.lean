@@ -56,6 +56,10 @@ structure WordCode where
   cost : Nat
   run : Vector Word params.length → Timed Word cost
   variableCost : Bool := false
+  resultCap : Option Nat := none
+  within : ∀ xs, (run xs).val.val ≤ resultCap.getD (radix - 1)
+  interpret : Vector Word params.length → Word × Nat
+  adequate : ∀ xs, ((run xs).val, (run xs).spent) = interpret xs
 
 def WordCode.read (code : WordCode) (args : Vector Word code.params.length) : Word :=
   (code.run args).val
@@ -164,6 +168,7 @@ structure WordFn where
   name : String
   params : List String
   budget : Option Nat
+  resultCap : Option Nat := none
   body : List ArrayStmt
   locals : List (String × Expr) := []
   source : SourceLocation := {}

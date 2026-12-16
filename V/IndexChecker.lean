@@ -1,4 +1,5 @@
-import V.VisitEvidence
+import V.IndexModel
+import V.PathControl
 import V.IndexCall
 
 namespace V.Borrow
@@ -10,7 +11,7 @@ private def checkCursor (f : ArrayFn) (cursor : String) : Except String Unit := 
     required to bind an address depends on the kind of traversal. -/
 private def instruction {scope : Nat → Type} (f : ArrayFn)
     (resolve : IndexExpr → Except String (Indexed.Location scope))
-    (op : IndexStmt) : Except String (Indexed.Instruction f.params.length scope) := do
+    (op : IndexStmt) : Except String (Indexed.Single f.params.length scope) := do
   let address := fun (operation : String) array expr => do
     checkArray f array
     let a ← resolve expr
@@ -25,34 +26,35 @@ private def instruction {scope : Nat → Type} (f : ArrayFn)
   | .load array idx dest =>
     let loc ← address "load" array idx
     let target ← wordIndex f dest
-    return ⟨.load loc target, some target, fun i h _ _ s => Indexed.untouched target i s.vars _ h⟩
+    return .load loc target
   | .store array idx value =>
-    let v ← timedFormula (param f) value
-    return ⟨.store (← address "store" array idx) v, none, fun _ _ _ _ _ => rfl⟩
+    (WordCore.expression f.params value).bind fun v => do
+      return .store (← address "store" array idx) v
   | .swap left i right j =>
-    return ⟨.swap (← address "swap-left" left i) (← address "swap-right" right j), none,
-      fun _ _ _ _ _ => rfl⟩
+    return .swap (← address "swap-left" left i) (← address "swap-right" right j)
   | .set name value =>
-    let v ← timedFormula (param f) value
-    let target ← wordIndex f name
-    return ⟨.assign target v, some target, fun i h _ _ s => Indexed.untouched target i s.vars _ h⟩
+    (WordCore.expression f.params value).bind fun v => do
+      return .assign (← wordIndex f name) v
 
-private def compileBlock {scope : Nat → Type} (f : ArrayFn)
-    (resolve : IndexExpr → Except String (Indexed.Location scope)) (body : List IndexStmt) :
-    Except String (Indexed.Action f.params.length scope) := do
-  let mut block := Indexed.Action.skip
+/-- Keep the interpretation available to proofs. The production loop
+    extracts only the timed action from this same compilation. -/
+def compileCounted (f : ArrayFn) (cursor : String) (d : Nat) (pos : 0 < d)
+    (body : List IndexStmt) :
+    Except String (Indexed.ModeledAction f.params.length (fun n => Fin (n / d))) := do
+  checkCursor f cursor
+  let resolve := Indexed.compileAddress cursor f.array d pos
+  let mut block := Indexed.ModeledAction.skip
   for stmt in body do
-    block := block.seq (← instruction f resolve stmt).action
+    block := block.seq (← instruction f resolve stmt).toModeledAction
   return block
 
 def compileIndexed (f : ArrayFn) (cursor : String) (d : Nat) (pos : 0 < d)
-    (body : List IndexStmt) : Except String (Indexed.Block f.params.length d) := do
-  checkCursor f cursor
-  compileBlock f (Indexed.compileAddress cursor f.array d pos) body
+    (body : List IndexStmt) : Except String (Indexed.Block f.params.length d) :=
+  (compileCounted f cursor d pos body).map (·.action)
 
 private abbrev Addresses := List (String × Indexed.Domain)
 
-private def domains (names : Addresses) := names.map Prod.snd
+open PathControl (Lowering domains compileVisit compilePath)
 
 /-- The compiler for a path is independent of the traversal driver.
     A driver supplies the available addresses, probes and resume evidence. -/
@@ -65,22 +67,6 @@ private structure PathRules (r : Indexed.Rule) (k : Nat) (P N α : Type) [Indexe
   advance : (names : Addresses) → N → Except String (Indexed.Path r k (domains names) α)
   nest : {m : List Indexed.Domain} → RepeatBound → Indexed.Path r k m α → Indexed.Path r k m α →
       Except String (Indexed.Path r k m α) :=
-    fun _ _ _ => throw "nested repeat requires a bounded visit"
-
-/-- A single traversal of the syntax handles names, shared continuations and
-    lexical scope. The lowering decides what evidence accompanies a path. -/
-private structure Lowering (P N : Type) (Out : List Indexed.Domain → Type) where
-  cursor : Option String := none
-  allowBreak : Bool := true
-  stop : {m : List Indexed.Domain} → Out m
-  advance : (names : Addresses) → N → Except String (Out (domains names))
-  step : (names : Addresses) → IndexStmt →
-    Except String (Out (domains names) → Except String (Out (domains names)))
-  branch : {m : List Indexed.Domain} → Expr → Except String (Out m → Out m → Out m)
-  probe : {m : List Indexed.Domain} → P →
-    Except String ((d : Indexed.Domain) × (Out (d :: m) → Out m → Out m))
-  weaken : {m : List Indexed.Domain} → {d : Indexed.Domain} → Out m → Out (d :: m)
-  nest : {m : List Indexed.Domain} → RepeatBound → Out m → Out m → Except String (Out m) :=
     fun _ _ _ => throw "nested repeat requires a bounded visit"
 
 private def PathRules.lower {α : Type} [Indexed.Price α] (f : ArrayFn)
@@ -100,57 +86,6 @@ private def PathRules.lower {α : Type} [Indexed.Price α] (f : ArrayFn)
     return ⟨d, .probe candidate⟩
   weaken := Indexed.Path.weaken
   nest := rules.nest
-
-/-- Is the enclosing continuation reachable? Check this before lowering so
-    two terminating arms cannot hide an invalid or unpriced suffix. -/
-private def fallsThrough : PathStmt P N → Except String Bool
-  | .done => return true
-  | .stop | .next _ => return false
-  | .step _ rest => fallsThrough rest
-  | .nested _ body rest => do
-    discard <| fallsThrough body
-    fallsThrough rest
-  | .branch _ yes no rest | .probe _ _ yes no rest => do
-    let left ← fallsThrough yes
-    let right ← fallsThrough no
-    if left || right then fallsThrough rest
-    else
-      let .done := rest | throw "unreachable statement after both arms leave the visit"
-      return false
-
-/-- Compile the shared tail once in the original scope. Only fallthrough
-    uses it. A terminating arm supplies its own path and price instead.
-    The missing-decision error is relevant only if a path reaches it. -/
-private def compilePath {Out : List Indexed.Domain → Type} (f : ArrayFn) (rules : Lowering P N Out) (names : Addresses)
-    (tail : Except String (Out (domains names))) :
-    PathStmt P N → Except String (Out (domains names))
-  | .done => tail
-  | .stop => if rules.allowBreak then .ok rules.stop else .error "'break' requires an enclosing traversal"
-  | .next target => rules.advance names target
-  | .nested limit body rest => do
-    let inner ← compilePath f rules names (.error "each visit must end in 'next' or 'break'") body
-    rules.nest limit inner (← compilePath f rules names tail rest)
-  | .step op rest => do
-    let prepend ← rules.step names op
-    prepend (← compilePath f rules names tail rest)
-  | .branch test yes no rest => do
-    let branch ← rules.branch test
-    let join := compilePath f rules names tail rest
-    return branch (← compilePath f rules names join yes)
-      (← compilePath f rules names join no)
-  | .probe name index yes no rest => do
-    checkCursor f name
-    if rules.cursor == some name || names.any (·.1 == name) then
-      throw s!"index '{name}' shadows an existing index"
-    let ⟨d, probe⟩ ← rules.probe index
-    let join := compilePath f rules names tail rest
-    return probe (← compilePath f rules ((name, d) :: names) (join.map (rules.weaken (d := d))) yes)
-      (← compilePath f rules names join no)
-
-private def compileVisit {Out : List Indexed.Domain → Type} (f : ArrayFn) (rules : Lowering P N Out)
-    (body : PathStmt P N) : Except String (Out []) := do
-  discard <| fallsThrough body
-  compilePath f rules [] (.error "each visit must end in 'next' or 'break'") body
 
 private def binding (names : Addresses) (name kind : String) : Except String (Fin (domains names).length) :=
   let index := names.findIdx (·.1 == name)
@@ -183,7 +118,7 @@ private def treeRules (dir : Indexed.Direction) (f : ArrayFn) (cursor : String) 
 def compileWalk (dir : Indexed.Direction) (f : ArrayFn) (cursor : String) (body : DescentStmt) :
     Except String (Indexed.Walk dir f.params.length) := do
   checkCursor f cursor
-  return (← compileVisit f ((treeRules dir f cursor).lower f) body).close
+  return (← compileVisit (checkCursor f) ((treeRules dir f cursor).lower f) body).close
 
 private def domain (f : ArrayFn) (array : String) : Except String Indexed.Domain := do
   if array == f.array then return .destination
@@ -222,9 +157,9 @@ private def checkedAction (f : ArrayFn) (names : Addresses) (op : IndexStmt) :
   | .store array .. => writable array
   | .swap left _ right _ => writable left; writable right
   | .set .. | .call .. => pure ()
-  instruction f (fun expr => do
+  return (← instruction f (fun expr => do
     let read ← checkedPosition names f.array .destination expr
-    return ⟨1, fun ctx => read ctx⟩) op
+    return ⟨1, fun ctx => read ctx⟩) op).instruction
 
 private def wordProbe (f : ArrayFn) (d : Indexed.Domain) (expr : Expr) :
     Except String (Indexed.Probe Indexed.bounded f.params.length d) := do
@@ -250,7 +185,7 @@ def compileGuard (fs : Table) (f : ArrayFn) (cursor : String) (offset : Expr) (h
     Except String (Indexed.Scan f.params.length) := do
   let body := PathStmt.probe cursor (offset, array) hit miss .done
   let rules := (wordRules fs f Empty.elim false).lower f
-  return .once (← compilePath f rules [] (.ok Indexed.Guard.finish) body)
+  return .once (← compilePath (checkCursor f) rules [] (.ok Indexed.Guard.finish) body)
 
 private def visitLimit (f : ArrayFn) : RepeatBound → Except String Indexed.Limit
   | .amortized .. => throw "an amortized repeat must be a top-level visit loop"
@@ -321,7 +256,7 @@ private def progressRules (fs : Table) (f : ArrayFn) (cursor : Fin f.params.leng
     lifting the result through the traversal. -/
 def compileProgress (fs : Table) (f : ArrayFn) (cursor : Fin f.params.length) (stride : Nat)
     (body : RepeatStmt) : Except String (Indexed.Progress cursor stride []) :=
-  compileVisit f (progressRules fs f cursor stride) body
+  compileVisit (checkCursor f) (progressRules fs f cursor stride) body
 
 private def compileAmortized (fs : Table) (f : ArrayFn) (limit : RepeatBound) (name : String) (stride : Nat)
     (body : RepeatStmt) : Except String (Indexed.Scan f.params.length) := do
@@ -344,6 +279,6 @@ def compileRepeat (fs : Table) (f : ArrayFn) (limit : RepeatBound) (body : Repea
     return ← compileAmortized fs f bound name stride body
   let rules := { wordRules fs f (id (α := Unit)) true with
     nest := fun bound inner rest => do return .nested (← visitLimit f bound) inner rest }
-  return .uniform (← visitLimit f limit) (← compileVisit f (rules.lower f) body)
+  return .uniform (← visitLimit f limit) (← compileVisit (checkCursor f) (rules.lower f) body)
 
 end V.Borrow

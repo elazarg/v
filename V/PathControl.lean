@@ -1,0 +1,77 @@
+import V.PoolSyntax
+
+namespace V.PathControl
+
+abbrev Addresses (D : Type) := List (String × D)
+def domains (names : Addresses D) := names.map Prod.snd
+
+/-- A single traversal of the syntax handles names, shared continuations and
+    lexical scope. The lowering decides what evidence accompanies a path. -/
+structure Lowering {D : Type} (P N : Type) (Out : List D → Type u) where
+  cursor : Option String := none
+  finish : {m : List D} → Except String (Out m) :=
+    .error "each visit must end in 'next' or 'break'"
+  allowBreak : Bool := true
+  stop : {m : List D} → Out m
+  advance : (names : Addresses D) → N → Except String (Out (domains names))
+  step : (names : Addresses D) → IndexStmt →
+    Except String (Out (domains names) → Except String (Out (domains names)))
+  branch : {m : List D} → Expr → Except String (Out m → Out m → Out m)
+  probe : {m : List D} → P →
+    Except String ((d : D) × (Out (d :: m) → Out m → Out m))
+  weaken : {m : List D} → {d : D} → Out m → Out (d :: m)
+  nest : {m : List D} → RepeatBound → Out m → Out m → Except String (Out m) :=
+    fun _ _ _ => throw "nested repeat requires a bounded visit"
+
+/-- Is the enclosing continuation reachable? Check this before lowering so
+    two terminating arms cannot hide an invalid or unpriced suffix. -/
+private def fallsThrough : PathStmt P N → Except String Bool
+  | .done => return true
+  | .stop | .next _ => return false
+  | .step _ rest => fallsThrough rest
+  | .nested _ body rest => do
+    discard <| fallsThrough body
+    fallsThrough rest
+  | .branch _ yes no rest | .probe _ _ yes no rest => do
+    let left ← fallsThrough yes
+    let right ← fallsThrough no
+    if left || right then fallsThrough rest
+    else
+      let .done := rest | throw "unreachable statement after both arms leave the visit"
+      return false
+
+/-- Compile the shared tail once in the original scope. Only fallthrough
+    uses it. A terminating arm supplies its own path and price instead.
+    The missing-decision error is relevant only if a path reaches it. -/
+def compilePath {D : Type} {Out : List D → Type u} (check : String → Except String Unit)
+    (rules : Lowering P N Out) (names : Addresses D)
+    (tail : Except String (Out (domains names))) :
+    PathStmt P N → Except String (Out (domains names))
+  | .done => tail
+  | .stop => if rules.allowBreak then .ok rules.stop else .error "'break' requires an enclosing traversal"
+  | .next target => rules.advance names target
+  | .nested limit body rest => do
+    let inner ← compilePath check rules names rules.finish body
+    rules.nest limit inner (← compilePath check rules names tail rest)
+  | .step op rest => do
+    let prepend ← rules.step names op
+    prepend (← compilePath check rules names tail rest)
+  | .branch test yes no rest => do
+    let branch ← rules.branch test
+    let join := compilePath check rules names tail rest
+    return branch (← compilePath check rules names join yes)
+      (← compilePath check rules names join no)
+  | .probe name index yes no rest => do
+    (check name).bind fun _ => do
+      if rules.cursor == some name || names.any (·.1 == name) then
+        throw s!"index '{name}' shadows an existing index"
+      let ⟨d, probe⟩ ← rules.probe index
+      let join := compilePath check rules names tail rest
+      return probe (← compilePath check rules ((name, d) :: names) (join.map (rules.weaken (d := d))) yes)
+        (← compilePath check rules names join no)
+
+def compileVisit {D : Type} {Out : List D → Type u} (check : String → Except String Unit)
+    (rules : Lowering P N Out) (body : PathStmt P N) : Except String (Out []) :=
+  (fallsThrough body).bind fun _ => compilePath check rules [] rules.finish body
+
+end V.PathControl
