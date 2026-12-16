@@ -17,6 +17,8 @@ from shortlist import invoke, require
 def block(code):
     def statement(op):
         match op:
+            case ('linked', fn):
+                return f'call {fn}();'
             case ('match', arms):
                 return 'match { ' + ' '.join(tag + ' ' + block(b) for tag, b in arms.items()) + ' }'
             case ('focus', slot, body):
@@ -33,8 +35,8 @@ def block(code):
     return '{ ' + ' '.join(map(statement, code)) + ' }'
 
 
-def source(functions, ops, steps, cells):
-    lines = [f'pool steps {steps} cells {cells} slots 0 frames 1 {{',
+def source(functions, ops, steps, cells, frames):
+    lines = [f'pool steps {steps} cells {cells} slots 0 frames {frames} {{',
              'exits Run { Open(pending); Closed(array); }']
     for name, (args, result, code) in functions.items():
         lines.append(f'own fn {name}({args}) returns {result} {block(code)}')
@@ -67,6 +69,7 @@ class Machine:
         self.live = {}
         self.work = self.burned = self.host = 0
         self.minimum = self.peak = 0
+        self.depth = self.frames = 0
         self.events = []
 
     @property
@@ -106,16 +109,26 @@ class Machine:
         b.pending = count
         b.tag = 'ready'
 
-    def run(self, code, owners):
+    def dispatch(self, name, owners, functions):
+        self.depth += 1
+        self.frames = max(self.frames, self.depth)
+        self.work += 1
+        self.gate()
+        self.run(functions[name][2], owners, functions)
+        self.depth -= 1
+
+    def run(self, code, owners, functions):
         for op in code:
             b = owners[0]
             match op:
+                case ('linked', name):
+                    self.dispatch(name, owners, functions)
                 case ('owners', *names):
                     slots = dict(zip(names, owners, strict=True))
                 case ('focus', name, body):
                     self.work += 1
                     self.gate()
-                    self.run(body, [slots[name]])
+                    self.run(body, [slots[name]], functions)
                 case ('swap',):
                     self.work += 1
                     owners.reverse()
@@ -123,7 +136,7 @@ class Machine:
                     tag, b.tag = b.tag, None
                     self.work += 1
                     self.gate()
-                    self.run(arms[tag], owners)
+                    self.run(arms[tag], owners, functions)
                 case ('wrap', tag):
                     self.work += 1
                     b.tag = tag
@@ -169,9 +182,7 @@ class Machine:
                 self.during = self.cells
             case ('call', name, inputs, outputs):
                 owners = [self.live[k] for k in inputs]
-                self.work += 1
-                self.gate()
-                self.run(functions[name][2], owners)
+                self.dispatch(name, owners, functions)
                 for k in inputs:
                     del self.live[k]
                 self.live.update(zip(outputs, owners, strict=True))
@@ -199,7 +210,7 @@ def check(cli, path, functions, ops, cells):
     for op in ops:
         m.step(op, functions)
     require(not m.live and m.peak <= cells, 'bad generated pool')
-    path.write_text(source(functions, ops, m.minimum, cells))
+    path.write_text(source(functions, ops, m.minimum, cells, m.frames))
     lines = invoke(cli, 'trace', path).splitlines()
     require(len(lines) == len(m.events) + 2, lines)
     require(fields(lines[0]) == dict(work=0, host=0, free=m.minimum, held=0,
@@ -215,12 +226,28 @@ def check(cli, path, functions, ops, cells):
     require(fields(lines[-1]) == dict(host=m.host, free=m.minimum - m.used,
                                       work=m.work, burned=m.burned), lines[-1])
     funding = invoke(cli, 'funding', path).strip()
-    require(f'minimum-first-draw={m.minimum} ' in funding and
+    key = 'minimum-first-draw' if any(op[0] in ('release', 'draw') for op in ops) else 'minimum-initial'
+    require(f'{key}={m.minimum} ' in funding and
             f'limiting-transfer={m.limiting} gate={m.request}' in funding, funding)
-    require(f'peak cells={m.peak} slots=0 frames=1' in invoke(cli, 'check', path), path)
-    path.write_text(source(functions, ops, m.minimum - 1, cells))
+    require(f'peak cells={m.peak} slots=0 frames={m.frames}' in invoke(cli, 'check', path), path)
+    path.write_text(source(functions, ops, m.minimum - 1, cells, m.frames))
     error = invoke(cli, 'check', path, accept=False)
     require(f'pool operation {m.limiting}:' in error and 'free steps' in error, error)
+
+
+def repeated(cancel, pair):
+    # The sibling stays live while each reservation competes for cells.
+    one = [('reserve', 2), ('match', {'ready': [('cancel',) if cancel else ('fill', 7)],
+                                      'refused': []})]
+    if pair:
+        one = [('owners', 'left', 'right'), ('focus', 'left', one), ('focus', 'right', one)]
+    shape = ('array, array', '(array, array)') if pair else ('array', 'array')
+    functions = {'f0': (*shape, one)}
+    for i in range(1, 4):
+        functions[f'f{i}'] = (*shape, [('linked', f'f{i-1}')] * 2)
+    names = 'ab' if pair else 'a'
+    ops = [('array', name) for name in names] + [('push', 'a', 41), ('call', 'f3', names, names)]
+    return functions, ops + [('drop', name) for name in names]
 
 
 def program(rng, width, cancel):
@@ -259,6 +286,10 @@ if __name__ == '__main__':
     print(f'Owner and pool interpreter using V_TEST_SEED={seed}', flush=True)
     rng = random.Random(seed)
     with client_path() as client:
+        for pair in (False, True):
+            for cancel in (False, True):
+                for cells in (3, 5, 6, 10, 15, 32, 96):
+                    check(cli, client, *repeated(cancel, pair), cells)
         for width in (0, 1, 5, 20):
             for cancel in (False, True):
                 functions, ops = program(rng, width, cancel)

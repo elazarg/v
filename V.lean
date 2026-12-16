@@ -30,3 +30,5 @@ import V.ExactMap
 import V.OwnerLabelProof
 import V.OwnerRelink
 import V.WordProgramProof
+import V.ReservationSemantics
+import V.PoolSemantics

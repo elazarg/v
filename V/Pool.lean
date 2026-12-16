@@ -422,6 +422,64 @@ private theorem Plan.appendWith_withoutTrace (plan : Plan p) (env : List Entry) 
 def Plan.append (plan : Plan p) (env : List Entry) (op : Op) : Except String (Plan p) :=
   (plan.appendWith true env op).mapError (· default)
 
+/-- The source operations with no delivery, handler or child plan. For
+    these the state reached by append is precisely the admitted transfer. -/
+inductive Basic : Op → Prop where
+  | draw : Basic (.draw n)
+  | release : Basic (.release n)
+  | burn : Basic (.burn n)
+  | array : Basic (.array name)
+  | drop : Basic (.drop name)
+  | move : Basic (.move name dest)
+  | push (w : Word) : Basic (.push name (.lit w.val))
+
+theorem Plan.append_basic {plan next : Plan p} {env : List Entry} {op : Op}
+    (basic : Basic op) (ok : plan.append env op = .ok next) :
+    ∃ t : Transfer plan.state.store, quote env plan.state.store op plan.functions
+        (p.cells - plan.state.store.cells) plan.state.preflightCall = .ok t ∧
+      ∃ a, plan.state.admit t = .ok a ∧ next.state = a.val ∧ next.state.store = t.after ∧
+        next.state.host = plan.state.host - t.draw + t.release ∧
+        next.state.burned = plan.state.burned + t.burn := by
+  have advance : ∃ alt, plan.advance true env op = .ok (next, alt) := by
+    unfold Plan.append Plan.appendWith at ok
+    cases basic <;> change (plan.finish true env _).mapError _ = _ at ok <;>
+      rw [Plan.finish.eq_def] at ok <;>
+      (cases ha : plan.advance true env _ with
+      | error => rw [ha] at ok; contradiction
+      | ok pair =>
+        obtain ⟨z,b⟩ := pair
+        rw [ha] at ok
+        cases ok
+        exact ⟨_, rfl⟩)
+  obtain ⟨alt, ha⟩ := advance
+  unfold Plan.advance at ha
+  cases q : quote env plan.state.store op plan.functions
+      (p.cells - plan.state.store.cells) plan.state.preflightCall with
+  | error => simp [q, Bind.bind, Except.bind] at ha
+  | ok t =>
+    refine ⟨t, rfl, ?_⟩
+    simp only [q, Bind.bind, Except.bind] at ha
+    cases hc : plan.commit true t (some op) with
+    | error => rw [hc] at ha; contradiction
+    | ok z =>
+      rw [hc] at ha
+      have eq : next = z := by
+        cases basic <;> cases h : t.full <;> rw [h] at ha <;> cases ha <;> rfl
+      subst next
+      unfold Plan.commit at hc
+      cases h : plan.state.admit t with
+      | error => rw [h] at hc; contradiction
+      | ok a =>
+        rw [h] at hc
+        cases hc
+        refine ⟨_, rfl, rfl, ?_⟩
+        obtain ⟨hd, _, hc, hj, hf⟩ := (plan.state.admit_iff t).mp ⟨a,h⟩
+        have hn : t.credit.need ≤ plan.state.free := a.property.2.2.1
+        unfold State.admit State.requireSteps State.requireFrames requireLimit at h
+        simp only [hd, hn, hc, hj, hf, ↓reduceDIte] at h
+        cases h
+        exact ⟨rfl,rfl,rfl⟩
+
 -- No delivery or continuations follow either of these transfers.
 private inductive Direct : Op → Prop where
   | bindOwner : Direct (.bindOwner dest fn source args)
