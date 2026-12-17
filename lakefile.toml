@@ -25,6 +25,14 @@ path = "lib/insert.vlib"
 name = "appendControl"
 path = "examples/lib/append-only.vlib"
 
+[[input_file]]
+name = "stackSource"
+path = "lib/stack.vlib"
+
+[[input_file]]
+name = "mergeSource"
+path = "lib/merge.vlib"
+
 [[lean_lib]]
 name = "Proofs"
-needs = ["insertSource", "appendControl"]
+needs = ["insertSource", "appendControl", "stackSource", "mergeSource"]

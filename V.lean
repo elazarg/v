@@ -15,3 +15,5 @@ import V.Next
 import V.Public
 import V.Loan.Each
 import V.Refinement
+import V.Cases
+import V.Stream.Merge
