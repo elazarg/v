@@ -22,10 +22,6 @@ structure Library where
 def Library.names (lib : Library) : List String :=
   lib.words.map (·.name) ++ lib.loans.map (·.name) ++ lib.streams.map (·.name)
 
-def Library.select (lib : Library) (keys : List String) : Library :=
-  ⟨lib.words.filter (keys.contains ·.name), lib.loans.filter (keys.contains ·.name),
-    lib.streams.filter (keys.contains ·.name)⟩
-
 def describe (lib : Library) : String :=
   let ws := lib.words.map fun f => s!"word {f.name} steps={f.cost} result<={f.upper}{f.exactText}"
   let ls := lib.loans.map fun f => s!"loan {f.name} steps={f.formula}"
@@ -42,7 +38,7 @@ def price (lib : Library) (name : String) (n : Nat) : Except String String := do
     return s!"stream {name} n={n} pass_steps={f.cost n} width={f.width n}"
   throw s!"unknown function '{name}'"
 
-private def maxNames := 256
+def maxNames := 256
 
 def exports : Scalar.Parse.Parser (Option (List String)) := do
   unless ← Scalar.Parse.accept "export" do return none
@@ -54,13 +50,6 @@ def exports : Scalar.Parse.Parser (Option (List String)) := do
     if ← Scalar.Parse.accept ";" then return some keys
     Scalar.Parse.expect ","
   throw s!"more than {maxNames} exports"
-
-private def publicNames (lib : Library) (keys : Option (List String)) : Except String Library := do
-  let some visible := keys | return lib
-  let all := lib.names
-  for key in visible do
-    unless all.contains key do throw s!"unknown export '{key}'"
-  return lib.select visible
 
 private def declaration (site : Site) (lib : Library) (head : String) (tail : List String) :
     Except String (Library × List String) := do
@@ -78,17 +67,17 @@ private def declaration (site : Site) (lib : Library) (head : String) (tail : Li
   let (f, rest) ← (Scalar.Parse.helper lib.words).run tail locate
   return ({ lib with words := lib.words ++ [f] }, rest)
 
-/-- Elaborate after resolving `use` directives. Stop before a procedure or pool. -/
+/-- Elaborate only the helper declarations. Project.link owns the module
+header and selects exports after checking every category of declaration. -/
 def parse (lib : Library) (tokens : List String) (site : Site := {}) : Except String (Library × List String) := do
-  let (visible, rest) ← exports.run tokens
   let mut scope := lib
-  let mut input := rest
+  let mut input := tokens
   let mut errors := #[]
   for _ in [:maxNames+1] do
     match input with
     | [] | "pool" :: _ | "proc" :: _ =>
       unless errors.isEmpty do throw (String.intercalate "\n" errors.toList)
-      return (← publicNames scope visible, input)
+      return (scope, input)
     | kw :: ts =>
       unless kw == "fn" || kw == "stream" do
         throw (site.report input s!"expected declaration, found '{kw}'")
@@ -101,7 +90,7 @@ def parse (lib : Library) (tokens : List String) (site : Site := {}) : Except St
           throw (String.intercalate "\n" errors.toList ++ "\nstopped after 8 errors")
   throw "too many declarations"
 
-private def maxFiles := 64
+def maxFiles := 64
 private def maxBytes := 65536
 
 private def imports : Scalar.Parse.Parser (List FilePath) := do
@@ -116,24 +105,6 @@ private def imports : Scalar.Parse.Parser (List FilePath) := do
     Scalar.Parse.expect ";"
     uses := path :: uses
   throw s!"more than {maxFiles} imports"
-
-structure Linked where
-  lib : Library := {}
-  origins : List (String × FilePath) := []
-
-def merge (dst src : Linked) : Except String Linked := do
-  let mut added := []
-  let mut origins := dst.origins
-  for (key, path) in src.origins do
-    if let some old := origins.lookup key then
-      if old != path then throw s!"ambiguous import '{key}'"
-    else
-      origins := (key, path) :: origins
-      added := key :: added
-  if origins.length > maxNames then throw s!"more than {maxNames} visible functions"
-  let extra := src.lib.select added
-  return ⟨⟨dst.lib.words ++ extra.words, dst.lib.loans ++ extra.loans,
-           dst.lib.streams ++ extra.streams⟩, origins⟩
 
 /-- In dependency order, each canonical source occurs exactly once. -/
 structure SourceFile where
@@ -207,5 +178,70 @@ def graph (path : FilePath) (supplied : Option String := none) :
     IO (Except String (List SourceFile)) := do
   let result ← ((load 32 [] path supplied).run []).run
   return result.map (fun (_,files) => files.reverse)
+
+/-- A replacement is a source-level substitution. In particular the client's
+other imports and any shared dependencies of the provider are elaborated in
+the same registry. This value contains no already elaborated code. -/
+structure Rewire (key : FilePath) where
+  target : FilePath
+  files : List SourceFile
+  unique : (files.map SourceFile.path).Nodup
+
+namespace Rewire
+variable {key : FilePath}
+
+def redirect (plan : Rewire key) (path : FilePath) :=
+  if path = key then plan.target else path
+
+def sources (plan : Rewire key) : List SourceFile :=
+  plan.files.map fun f => {f with imports := f.imports.map plan.redirect}
+
+theorem unique_paths (plan : Rewire key) : (plan.sources.map SourceFile.path).Nodup := by
+  simpa [sources, List.map_map, Function.comp_def] using plan.unique
+
+/-- Every import in every surviving source is redirected, including imports
+in private dependencies. All its other edges retain their original paths. -/
+theorem edges (plan : Rewire key) (src : SourceFile) (mem : src ∈ plan.sources) :
+    ∃ f ∈ plan.files, f.path = src.path ∧ f.tokens = src.tokens ∧
+      ∀ path, path ∈ src.imports ↔
+        (path = plan.target ∧ key ∈ f.imports) ∨ (path ≠ key ∧ path ∈ f.imports) := by
+  obtain ⟨f, hf, rfl⟩ := List.mem_map.mp mem
+  refine ⟨f,hf,rfl,rfl,fun path => ?_⟩
+  change path ∈ f.imports.map plan.redirect ↔ _
+  constructor
+  · intro h
+    obtain ⟨dep, hdep, rfl⟩ := List.mem_map.mp h
+    by_cases e : dep = key
+    · exact .inl ⟨by simp [redirect,e], e ▸ hdep⟩
+    · exact .inr (by simpa [redirect,e] using And.intro e hdep)
+  · rintro (h|h)
+    · exact List.mem_map.mpr ⟨key, h.2, by simp [redirect,h.1]⟩
+    · exact List.mem_map.mpr ⟨path, h.2, by simp [redirect,h.1]⟩
+
+end Rewire
+
+/-- Both inputs are in dependency order. Put the provider first, then follow
+the client's live edges backwards, stopping at the replaced node and at
+shared modules. The loader only returns reachable nodes, so a provider
+depending on the old path would redirect a path back to itself. -/
+def rewire (files provider : List SourceFile) (key : FilePath) :
+    Except String (Rewire key) := do
+  let some entry := files.getLast? | throw "empty client graph"
+  let some target := provider.getLast? | throw "empty provider graph"
+  if target.path != key && provider.any (·.path == key) then
+    throw s!"replacement creates an import cycle through '{fileLabel key}'"
+  let mut needed := [entry.path]
+  let mut keep := []
+  for file in files.reverse do
+    if let some shared := provider.find? (·.path == file.path) then
+      if file.imports != shared.imports || file.tokens != shared.tokens then
+        throw s!"'{fileLabel file.path}' changed while loading the two graphs"
+    else if file.path != key && needed.contains file.path then
+      keep := file :: keep
+      needed := file.imports ++ needed
+  let ordered := provider ++ keep
+  if h : (ordered.map SourceFile.path).Nodup then
+    return ⟨target.path, ordered, h⟩
+  throw "duplicate source path"
 
 end V.Modules

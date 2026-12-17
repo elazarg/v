@@ -29,7 +29,7 @@ private def length : Clause := ⟨[.snd], .lower (.ref [.snd] 0 1), "b.length", 
 
 example : publish .buffer [spare, length] input =
     [.pair (.atom (.ref [.snd,.fst] 0 1) []) (.atom (.ref [.snd,.snd] 1 1) [])] := by
-  decide
+  decide +kernel
 
 example : Post.resolve .unknown (.ref [.snd] 0 1) = .lit 1 := by decide
 example : Post.resolve (.known (.lit 4294967295)) (.ref [] 0 1) =
@@ -67,7 +67,54 @@ example : Post.resolveUpper .unknown (.ref [.snd] 0 1) = [] := by decide
 example : Post.resolveUpper (.atom (.lit 0) [.lit 3, .ref [.fst] 1 0]) (.ref [] 0 2) =
     [.lit 5, .ref [.fst] 1 2] := by decide
 
+-- Below the limit, normalization preserves the full conjunction.
+example (xs : List Term) (root : Tree) (n : Nat) (room : (Upper.cap xs).length < Upper.limit) :
+    (∀ t ∈ Upper.cap xs, n ≤ t.eval root) ↔ (∀ t ∈ xs, n ≤ t.eval root) := by
+  constructor
+  · intro h t mem
+    obtain ⟨u, hu, le⟩ := Upper.covers_cap room mem
+    exact Nat.le_trans (h u hu) (Term.le_sound le root)
+  · exact fun h t mem => h t (Upper.mem_cap mem)
+
+private def checkUppers : IO Unit := do
+  -- The two ceilings on the first field cross. Keep both.
+  let independent : List Term := [.ref [.fst], .ref [.snd], .ref [.fst] 3 1, .lit 2]
+  unless Upper.cap (independent.reverse ++ independent ++
+      [.ref [.fst] 0 1, .ref [.snd] 0 4, .lit 3]) == independent do
+    throw (IO.userError "lost independent ceilings")
+
+  -- Distinct input paths can refer to the same observation after a call.
+  let pair := Mark.pair (.known (.ref [])) (.known (.ref [] 0 1))
+  unless Post.upperBounds pair [.snd]
+      [ceiling 0, {original with bound := .upper (.ref [.fst])}] == [.ref []] do
+    throw (IO.userError "kept a redundant ceiling after substitution")
+
+  let crowded := Mark.atom (.lit 0) (List.replicate Upper.limit (.lit 3) ++ [.lit 1])
+  unless Post.upperCandidates crowded [.ref []] == [.lit 1] do
+    throw (IO.userError "truncated a stronger bound behind repeated clauses")
+
+  -- Repeated substitution through an identity must be insensitive to
+  -- redundant promises. The raw Cartesian product used to overflow at four.
+  let extra := [0, 1, 3, 7, 20].map ceiling
+  for cs in [[ceiling 0], extra, extra.reverse, extra ++ extra] do
+    let mut arg := Mark.pair .unknown (.known (.ref [.snd]))
+    for _ in [:16] do
+      let [out] := publish .buffer (original :: cs) arg
+        | throw (IO.userError "expected a single returned buffer")
+      unless Post.proves out original && Post.proves out (ceiling 0) do
+        throw (IO.userError "lost length equality across identity calls")
+      arg := out
+
+  -- Increasing the floor and decreasing the net change makes every
+  -- member incomparable. Widen only after removing consequences.
+  let xs := (List.range (Upper.limit + 1)).map fun n => Term.ref [] (2*n) n
+  let kept := Upper.cap xs.reverse
+  unless kept == xs.take Upper.limit && Upper.cap (xs ++ xs) == kept &&
+      Upper.cap kept == kept && Upper.cap (xs ++ [.lit 0]) == [.lit 0] do
+    throw (IO.userError "unstable upper bounds at the limit")
+
 def main : IO Unit := do
+  checkUppers
   unless length.covers original && !(original.covers length) do
     throw (IO.userError "wrong ordering for stronger length guarantee")
   unless length.covers ⟨[.snd], .lower (.lit 1), "b.length", "", none⟩ do

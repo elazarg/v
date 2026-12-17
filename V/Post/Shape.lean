@@ -6,26 +6,48 @@ import V.Interval
 # Finite alternatives for input and output kinds
 
 Use the same enumeration for exact input references and for summaries
-restricted to a provider's public guarantees. Check the size of each
-Cartesian product before allocating any of its pairs.
+restricted to a provider's public guarantees. Compute the facts shared
+by all alternatives alongside the enumeration. A product that exceeds
+the limit can retain these facts without building the Cartesian product.
 -/
 namespace V.Fact
 open Static (Kind)
 
 namespace Post
 
-def pairs (xs ys : List Mark) : List Mark :=
-  if xs.length * ys.length ≤ 128 then
-    xs.flatMap fun x => ys.map (Mark.pair x)
-  else [.unknown]
+private structure Family where
+  shared : Mark
+  alternatives : List Mark
 
-theorem pairs_sound {xs ys : List Mark} {root x y : Tree} {a b : Mark}
-    (ha : a ∈ xs) (hb : b ∈ ys) (hx : Holds root a x) (hy : Holds root b y) :
-    ∃ m ∈ pairs xs ys, Holds root m (.pair x y) := by
-  unfold pairs
+private def Family.one (m : Mark) : Family := ⟨m, [m]⟩
+
+private def Family.product (a b : Family) : Family :=
+  let both := Mark.pair a.shared b.shared
+  if a.alternatives.length * b.alternatives.length ≤ 128 then
+    ⟨both, a.alternatives.flatMap fun x => b.alternatives.map (Mark.pair x)⟩
+  else .one both
+
+/-- Neither tag is common to both arms. Its product siblings remain intact. -/
+private def Family.choice (a b : Family) : Family :=
+  ⟨.unknown, cap (a.alternatives.map .inl ++ b.alternatives.map .inr)⟩
+
+private def Family.Covers (s : Family) (root x : Tree) : Prop :=
+  Holds root s.shared x ∧ ∃ m ∈ s.alternatives, Holds root m x
+
+private theorem Family.one_sound {m : Mark} {root x : Tree} (ok : Holds root m x) :
+    (one m).Covers root x := ⟨ok, m, List.mem_singleton_self _, ok⟩
+
+private theorem Family.product_sound {a b : Family} {root x y : Tree}
+    (ha : a.Covers root x) (hb : b.Covers root y) :
+    (a.product b).Covers root (.pair x y) := by
+  have both : Holds root (.pair a.shared b.shared) (.pair x y) := ⟨ha.1, hb.1⟩
+  unfold product
+  dsimp only
   split
-  · exact ⟨.pair a b, List.mem_flatMap.mpr ⟨a,ha,List.mem_map.mpr ⟨b,hb,rfl⟩⟩, hx,hy⟩
-  · exact ⟨.unknown, by simp, trivial⟩
+  · obtain ⟨u, hu, hx⟩ := ha.2
+    obtain ⟨v, hv, hy⟩ := hb.2
+    exact ⟨both, .pair u v, List.mem_flatMap.mpr ⟨u,hu,List.mem_map.mpr ⟨v,hv,rfl⟩⟩, hx,hy⟩
+  · exact one_sound both
 
 private def bufferLeaves (leaf : Path → Mark) (p : Path) :=
   Mark.pair (leaf (p ++ [.fst])) (leaf (p ++ [.snd]))
@@ -36,41 +58,51 @@ private theorem bufferLeaves_sound (leaf : Path → Mark) (root source : Tree)
     Holds root (bufferLeaves leaf p) (Static.bufferSize.view b) :=
   ⟨ok _ _ (by rw [locate_append, here]; rfl), ok _ _ (by rw [locate_append, here]; rfl)⟩
 
-def shapes (leaf : Path → Mark) : Kind → Path → List Mark
+private def family (leaf : Path → Mark) : Kind → Path → Family
   | .pair a b, p =>
-    pairs (shapes leaf a (p ++ [.fst])) (shapes leaf b (p ++ [.snd]))
+    .product (family leaf a (p ++ [.fst])) (family leaf b (p ++ [.snd]))
   | .sum a b, p =>
-    cap ((shapes leaf a (p ++ [.inl])).map .inl ++ (shapes leaf b (p ++ [.inr])).map .inr)
-  | .sealed _ k, p => shapes leaf k p
-  | .buffer, p => [bufferLeaves leaf p]
-  | .pending, p => [.pair (leaf (p ++ [.fst])) (bufferLeaves leaf (p ++ [.snd]))]
-  | _, p => [leaf p]
+    .choice (family leaf a (p ++ [.inl])) (family leaf b (p ++ [.inr]))
+  | .sealed _ k, p => family leaf k p
+  | .buffer, p => .one (bufferLeaves leaf p)
+  | .pending, p => .one (.pair (leaf (p ++ [.fst])) (bufferLeaves leaf (p ++ [.snd])))
+  | _, p => .one (leaf p)
 
-theorem shapes_sound (leaf : Path → Mark) (root source : Tree)
+private theorem family_sound (leaf : Path → Mark) (root source : Tree)
     (leaf_ok : ∀ p n, locate source p = some (.atom n) → Holds root (leaf p) (.atom n))
     (k : Kind) (x : k.denote) (p : Path) (here : locate source p = some (k.measure.view x)) :
-    ∃ out ∈ shapes leaf k p, Holds root out (k.measure.view x) := by
+    (family leaf k p).Covers root (k.measure.view x) := by
   induction k generalizing p with
   | pair a b left right =>
-    obtain ⟨ma, ha, va⟩ := left x.1 (p ++ [.fst]) (by simp [locate_append, here, Kind.measure, Static.pair, locate])
-    obtain ⟨mb, hb, vb⟩ := right x.2 (p ++ [.snd]) (by simp [locate_append, here, Kind.measure, Static.pair, locate])
-    exact pairs_sound ha hb va vb
+    exact Family.product_sound
+      (left x.1 (p ++ [.fst]) (by simp [locate_append, here, Kind.measure, Static.pair, locate]))
+      (right x.2 (p ++ [.snd]) (by simp [locate_append, here, Kind.measure, Static.pair, locate]))
   | sum a b left right =>
+    refine ⟨trivial, ?_⟩
     cases x with
     | inl x =>
-      obtain ⟨m, h, ok⟩ := left x (p ++ [.inl]) (by simp [locate_append, here, Kind.measure, Static.sum, locate])
+      obtain ⟨m, h, ok⟩ := (left x (p ++ [.inl]) (by simp [locate_append, here, Kind.measure, Static.sum, locate])).2
       exact mem_cap (m := .inl m) (List.mem_append_left _ (List.mem_map.mpr ⟨m,h,rfl⟩)) ok
     | inr x =>
-      obtain ⟨m, h, ok⟩ := right x (p ++ [.inr]) (by simp [locate_append, here, Kind.measure, Static.sum, locate])
+      obtain ⟨m, h, ok⟩ := (right x (p ++ [.inr]) (by simp [locate_append, here, Kind.measure, Static.sum, locate])).2
       exact mem_cap (m := .inr m) (List.mem_append_right _ (List.mem_map.mpr ⟨m,h,rfl⟩)) ok
   | sealed _ _ ih => exact ih x p here
-  | buffer => exact ⟨_, List.mem_singleton_self _, bufferLeaves_sound leaf root source leaf_ok x p here⟩
+  | buffer => exact Family.one_sound (bufferLeaves_sound leaf root source leaf_ok x p here)
   | pending =>
     have room := leaf_ok (p ++ [.fst]) x.width (by rw [locate_append, here]; rfl)
     have buf := bufferLeaves_sound leaf root source leaf_ok x.buf (p ++ [.snd])
       (by rw [locate_append, here]; rfl)
-    exact ⟨_, List.mem_singleton_self _, room, buf⟩
-  | _ => exact ⟨leaf p, by simp [shapes], leaf_ok p _ here⟩
+    exact Family.one_sound ⟨room, buf⟩
+  | _ => exact Family.one_sound (leaf_ok p _ here)
+
+def shapes (leaf : Path → Mark) (k : Kind) (p : Path) : List Mark :=
+  (family leaf k p).alternatives
+
+theorem shapes_sound (leaf : Path → Mark) (root source : Tree)
+    (leaf_ok : ∀ p n, locate source p = some (.atom n) → Holds root (leaf p) (.atom n))
+    (k : Kind) (x : k.denote) (p : Path) (here : locate source p = some (k.measure.view x)) :
+    ∃ out ∈ shapes leaf k p, Holds root out (k.measure.view x) :=
+  (family_sound leaf root source leaf_ok k x p here).2
 
 /-- Apply the same interval refinements as an observed branch. Keep
 the exact entry reference on both sides of the interval. -/
@@ -115,29 +147,5 @@ theorem guarded_seeds_sound (i : Kind) (x : i.denote) {g : Option Guard}
 theorem seeds_sound (i : Kind) (x : i.denote) :
     ∃ m ∈ seeds i, Holds (i.measure.view x) m (i.measure.view x) :=
   guarded_seeds_sound i x (g := none) trivial
-
-/-- Analyze each distinct guard once. Stop on the first entry and outcome
-where a clause with that guard cannot be established. -/
-def failure (i : Kind) (flow : Flow) (cs : List Clause) : Option Clause :=
-  (cs.map Clause.guard).eraseDups.findSome? fun g =>
-    let group := cs.filter fun c => decide (c.guard = g)
-    (seeds i g).findSome? fun m =>
-      (flow m).findSome? fun out => group.find? fun c => !Post.proves out c
-
-def check (i : Kind) (flow : Flow) (cs : List Clause) : Bool :=
-  (failure i flow cs).isNone
-
-theorem check_sound {i : Kind} {f : Flow} {cs : List Clause} (ok : check i f cs = true)
-    (x : i.denote) (y : Tree) (step : Describes f (i.measure.view x) y) :
-    Satisfies cs (i.measure.view x) y := by
-  intro c hc met
-  obtain ⟨m, hm, seed⟩ := guarded_seeds_sound i x met
-  obtain ⟨out, hout, holds⟩ := step _ m seed
-  have guardMem : c.guard ∈ (cs.map Clause.guard).eraseDups :=
-    List.mem_eraseDups.mpr (List.mem_map_of_mem hc)
-  simp only [check, Option.isNone_iff_eq_none, failure, List.findSome?_eq_none_iff,
-    List.find?_eq_none] at ok
-  have yes := ok c.guard guardMem m hm out hout c (List.mem_filter.mpr ⟨hc, by simp⟩)
-  exact Post.proves_sound holds (by simpa using yes)
 
 end V.Fact

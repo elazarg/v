@@ -5,7 +5,7 @@ import V.Borrow
 import V.Modules
 import V.Variant
 import V.Request
-import V.Post
+import V.Post.Split
 import V.NextTest
 
 /-!
@@ -286,7 +286,6 @@ private def call (ps : List Procedure) (lib : Library) (xs : Fields) : Parser Cm
   let mut args := []
   for _ in [:count] do
     expect ","
-    let _ ← accept "word"
     args := (← expr lib xs) :: args
   expect ")"
   let dest ← if ← accept "into" then pure (some (← name)) else pure none

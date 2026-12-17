@@ -45,6 +45,19 @@ private def fixture (dir : FilePath) : IO Unit := do
   reject (dir / "bad") "unknown export"
   write "bad" (useFile "base" ++ "export twice, twice;")
   reject (dir / "bad") "duplicate export"
+  let hidden := fn "visible" "x" ++ "proc hidden(array a) { push a 42; }"
+  write "bad" ("linear Hidden = array; export visible;" ++ hidden)
+  reject (dir / "bad") "must precede declarations"
+  write "bad" ("export Hidden; linear Hidden = array; export visible;" ++ hidden)
+  reject (dir / "bad") "duplicate export list"
+  write "private" ("export visible; linear Hidden = array;" ++ hidden)
+  let some root := (← graph (dir / "private")).toOption | throw (IO.userError "missing module")
+  let .ok publicView := elaborate root | throw (IO.userError "failed to resolve exports")
+  unless publicView.lib.names == ["visible"] && publicView.procs.isEmpty &&
+      publicView.types.entries.isEmpty do throw (IO.userError "leaked private declarations")
+  write "bad" (useFile "base" ++ "linear Box = array; export visible;" ++
+    fn "visible" "x" ++ "proc twice(array a) { push a 7; }")
+  reject (dir / "bad") "must precede declarations"
   write "bad" (useFile "base" ++ "stream twice(mut array a) steps infer {}")
   reject (dir / "bad") "duplicate function"
   write "bad" (useFile "sub/a" ++ "fn up(mut array a) steps infer {}")

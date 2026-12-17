@@ -27,6 +27,45 @@ PRICES = {
 }
 
 
+def interfaces(root):
+    # Public views must distinguish incompatible declarations without
+    # describing the representation of an exported owner.
+    src = root / "api.vlib"
+    ref = root / "ref.vlib"
+    ref.write_text("proc inspect(array a) {}")
+    src.write_text("proc inspect(saved a) {}")
+    for command in ("check", "interface"):
+        expect("inspect(array a) returns (array a)", invoke(command, ref))
+        expect("inspect(saved a) returns (saved a)", invoke(command, src))
+    failure = invoke("check", src, "--against", ref, reject=True)
+    expect("required proc inspect(array a)", failure)
+    expect("provided proc inspect(saved a)", failure)
+    src.write_text("""export Box, take, echo, pick, send;
+        linear Box = (saved, array) measure count = second.length;
+        fn secret(word arg) returns word steps infer { return arg; }
+        fn echo(word x) returns word steps infer ensures result == x { return x; }
+        fn pick(mut array a, array b, word k) returns word steps infer { return secret(k); }
+        stream send(mut array dst, array src, word x) steps infer { emit dst x; }
+        proc take(Box b) returns ((Box | Box) b)
+            ensures b.left.count == b.count { left b Box; }
+    """)
+    api = invoke("interface", src)
+    for row in ("linear Box measure count", "fn echo(word x) returns word",
+                "result==x", "fn pick(mut array a, array b, word k) returns word",
+                "stream send(mut array dst, array src, word x)", "pass_steps=", "width=",
+                "proc take(Box b) returns ((Box | Box) b)", "ensures b.left.count <= b.count"):
+        expect(row, api)
+    assert all(part not in api for part in ("secret", "saved", "second.length"))
+    ref.write_text('use "api.vlib";')
+    assert invoke("interface", ref) == api
+    drain = invoke("interface", ROOT / "examples/lib/drain.vlib")
+    expect("linear Drain measure remaining resume takeLast cancel stop", drain)
+    expect("proc takeLast(Drain job) returns (((saved, Drain) | array) job)", drain)
+    expect("ensures job.left when job.remaining >= 1", drain)
+    ref.write_text('use "api.vlib"; pool {}')
+    expect("expected a library", invoke("interface", ref, reject=True))
+
+
 def check_prices(library):
     # Import everything into a single namespace, catching ambiguous exports.
     modules = sorted(path.stem for path in (ROOT / "lib").glob("*.vlib"))
@@ -143,6 +182,7 @@ if __name__ == "__main__":
     with TemporaryDirectory() as folder:
         root = Path(folder)
         (root / "lib").symlink_to(ROOT / "lib", target_is_directory=True)
+        interfaces(root)
         check_prices(root / "all.vlib")
         programs(root / "client.v")
         demo = root / "find.v"

@@ -156,6 +156,49 @@ def independent_inputs(path):
         expect("cannot prove ensures " + order[1] + " - 1", invoke("check", path, reject=True))
 
 
+def independent_products(path):
+    bit = "linear Bit = (array | array);"
+    path.with_name("bit.vlib").write_text(bit)
+    # Seven choices fit the 128 alternatives. The eighth used to erase
+    # the array's facts only when the array was inside the widened product.
+    fields = [f"Bit b{i}" for i in range(8)]
+    for count in (7, 8):
+        bits = ", ".join(fields[:count])
+        for params in (f"array a, {bits}", f"{bits}, array a"):
+            write_proc(path, f'use "bit.vlib"; proc keep({params})', "",
+                       ["a.length == a.length", "a.spare == a.spare"])
+            invoke("check", path)
+
+    # Both arms must still be considered when the defining module opens a Bit.
+    promises(path, f"{bit} proc step({', '.join(fields)}, array a)", """
+        open b0;
+        match b0 { left { push a 0; } right {} }
+        left b0 array;
+        seal b0 as Bit;
+    """, ["a.length >= a.length", "a.length <= a.length + 1"],
+         ["a.length <= a.length", "a.length >= a.length + 1"])
+
+    # Each half of the private product has 16 alternatives and one public
+    # observation. Both observations must survive entry and call summaries.
+    provider = path.with_name("book.vlib")
+    book = """
+        export Book, keep;
+        linear Bit = (array | array);
+        linear Pair = (Bit, Bit);
+        linear Four = (Pair, Pair);
+        linear Row = (array, Four) measure count = first.length;
+        linear Book = (Row, Row) measure front = first.count measure back = second.count;
+        proc keep(Book b)
+    """
+    same = ["b.front == b.front", "b.back == b.back"]
+    write_proc(provider, book, "", same)
+    client = 'use "book.vlib"; proc forward(Book b)'
+    promises(path, client, "call keep(b);", same, ["b.front >= b.back", "b.front <= b.back"])
+    write_proc(provider, book, "", same[:1])
+    write_proc(path, client, "call keep(b);", ["b.back <= b.back"])
+    expect("cannot prove ensures b.back <= b.back", invoke("check", path, reject=True))
+
+
 def borrowed(path):
     same = ["a.spare >= a.spare", "a.spare <= a.spare",
             "a.length >= a.length", "a.length <= a.length"]
@@ -184,5 +227,6 @@ if __name__ == "__main__":
         histories(path)
         reservations(path)
         independent_inputs(path)
+        independent_products(path)
         borrowed(path)
-    print("Checked owner bounds for 33 histories, reservations, visits, loans and streams")
+    print("Checked owner bounds for 33 histories, reservations, products, visits, loans and streams")

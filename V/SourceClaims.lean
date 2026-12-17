@@ -120,14 +120,16 @@ def Compatible (new old : Modules.Project) : Prop :=
   new.types.covers old.types = true ∧ conforms new.procs old.procs = true ∧
     ∃ msg, Modules.against new.lib old.lib = .ok msg
 
-/-- The original and rebuilt dependency graphs, the selected library,
-and both checks of the original header. File loading precedes this claim. -/
+/-- The provider compared against the original contract is exactly the
+one in the rebuilt registry. Rewire.edges and Rewire.unique_paths describe
+the substitution at every import site, including transitive dependencies. -/
 def Relinked (files provider : List Modules.SourceFile) (key : System.FilePath) : Prop :=
-  ∃ entry client imports impl spec candidate rest,
+  ∃ entry client imports plan impl spec candidate rest,
     Modules.registry files = .ok ((entry,client) :: imports) ∧
-    Modules.elaborate provider = .ok impl ∧
-    imports.lookup key = some spec ∧ Compatible impl spec ∧
-    Modules.registry files (some (key,impl)) = .ok ((entry,candidate) :: rest) ∧
+    imports.lookup key = some spec ∧
+    Modules.rewire files provider key = .ok plan ∧
+    Modules.registry plan.sources = .ok ((entry,candidate) :: rest) ∧
+    rest.lookup plan.target = some impl ∧ Compatible impl spec ∧
     client.tail = candidate.tail ∧
     ∃ (p : Parsed client) (q : Parsed candidate),
       p.claim = q.claim ∧ ∀ c, p.claim = some c → ∀ n ≥ c.budget.cells,

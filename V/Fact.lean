@@ -114,16 +114,68 @@ def Term.shift (t : Term) (take give : Nat) : Term :=
 
 namespace Upper
 
-/-- Every member is a valid upper bound. Forgetting any or all of
-them is safe. Bound intermediate work between procedure summaries. -/
-def cap (xs : List Term) : List Term :=
-  if xs.length ≤ 128 then xs.eraseDups else []
+def limit : Nat := 128
 
-theorem mem_cap {xs : List Term} {t : Term} (h : t ∈ cap xs) : t ∈ xs := by
-  unfold cap at h
-  split at h
-  · exact List.mem_eraseDups.mp h
-  · contradiction
+/-- A strictly stronger term comes first. Break ties by input path to
+make the retained facts independent of the order in the source. -/
+private def before : Term → Term → Bool
+  | .lit x, .lit y | .lit x, .ref _ _ y => decide (x ≤ y)
+  | .ref _ _ x, .lit y => decide (x < y)
+  | .ref p a x, .ref q b y =>
+    if x != y then x < y else if a != b then b < a else (compare p q).isLE
+
+/-- Each pass keeps one ceiling and removes every consequence of it.
+Only independent bounds count against the limit. -/
+private def select : Nat → List Term → List Term
+  | 0, _ | _, [] => []
+  | n+1, t :: ts => t :: select n (ts.filter fun u => !t.le u)
+
+def cap (xs : List Term) : List Term :=
+  select limit (xs.mergeSort before)
+
+private theorem mem_select {n : Nat} {xs : List Term} {t : Term} (h : t ∈ select n xs) :
+    t ∈ xs := by
+  induction n generalizing xs with
+  | zero => contradiction
+  | succ n ih =>
+    cases xs with
+    | nil => contradiction
+    | cons x xs =>
+      rcases List.mem_cons.mp h with rfl | rest
+      · exact List.mem_cons_self
+      · exact List.mem_cons_of_mem _ (List.mem_filter.mp (ih rest)).1
+
+theorem mem_cap {xs : List Term} {t : Term} (h : t ∈ cap xs) : t ∈ xs :=
+  List.mem_mergeSort.mp (mem_select h)
+
+private theorem length_select (n : Nat) (xs : List Term) : (select n xs).length ≤ n := by
+  induction n generalizing xs with
+  | zero => exact Nat.le_refl _
+  | succ n ih => cases xs <;> simp [select, ih]
+
+theorem length_cap (xs : List Term) : (cap xs).length ≤ limit := length_select _ _
+
+private theorem covers_select {n : Nat} {xs : List Term} {t : Term}
+    (room : (select n xs).length < n) (mem : t ∈ xs) :
+    ∃ u ∈ select n xs, u.le t = true := by
+  induction n generalizing xs with
+  | zero => omega
+  | succ n ih =>
+    cases xs with
+    | nil => contradiction
+    | cons x xs =>
+      by_cases h : x.le t = true
+      · exact ⟨x, List.mem_cons_self, h⟩
+      have rest : t ∈ xs := (List.mem_cons.mp mem).resolve_left (fun eq => h (by simp [eq]))
+      obtain ⟨u, hu, yes⟩ := ih (Nat.lt_of_succ_lt_succ room)
+        (List.mem_filter.mpr ⟨rest, by simp [h]⟩)
+      exact ⟨u, List.mem_cons_of_mem _ hu, yes⟩
+
+/-- Outside the cutoff, every original bound follows from a retained one. -/
+theorem covers_cap {xs : List Term} {t : Term}
+    (room : (cap xs).length < limit) (mem : t ∈ xs) :
+    ∃ u ∈ cap xs, u.le t = true :=
+  covers_select room (List.mem_mergeSort.mpr mem)
 
 end Upper
 

@@ -43,21 +43,61 @@ def contracts(root):
     replacement.write_text(original.replace("s.room - 1", "s.room"))
     expect("cannot prove ensures s.left.room >= s.room", invoke("check", replacement, reject=True))
     for strong, weak, lost in [
-        ("s.room + 1", "s.room", "s.left when s.depth >= 1"),
-        ("s.room + 1", "1", "s.left.room >= s.room"),
-        ("s.depth - 1", "s.depth - 2", "s.left.depth >= s.depth"),
+        (">= s.room + 1", ">= s.room", "s.left when s.depth >= 1"),
+        (">= s.room + 1", ">= 1", "s.left.room >= s.room"),
+        (">= s.depth - 1", ">= s.depth - 2", "s.left.depth >= s.depth"),
+        ("<= s.depth - 1", "<= s.depth", "s.left.depth <= s.depth"),
     ]:
         # The original code still runs. Weakening just the public promise
         # must break both provider replacement and the client's own proof.
-        replacement.write_text(original.replace(">= " + strong, ">= " + weak))
+        replacement.write_text(original.replace(strong, weak))
         invoke("check", STACK, "--against", replacement)
         expect("does not preserve ensures", invoke("check", replacement, "--against", STACK, reject=True))
         expect("cannot prove ensures " + lost, invoke("check", wrapper, reject=True))
+
+    # The exchange needs no tag clauses of its own. It does need the
+    # provider to rule out a successful pop from an empty stack.
+    replacement.write_text(original)
+    wrapper.write_text("\n".join(line for line in ADAPTER.read_text().splitlines()
+                                 if " when " not in line))
+    invoke("check", wrapper)
+    replacement.write_text(original.replace("ensures s.right when s.depth <= 0", ""))
+    invoke("check", replacement)
+    expect("cannot prove ensures s.left.depth <= s.depth", invoke("check", wrapper, reject=True))
 
     # Charging for the same operations cannot ensure the right word came back.
     replacement.write_text(STACK.read_text().replace("set item = top;", "set item = 0;"))
     invoke("check", replacement, "--against", STACK)
     expect("observed drops=[[4,31],[0]]", invoke("relink", CLIENT, STACK, replacement, reject=True))
+
+
+def shifted(root):
+    # Three removals followed by a different number of pushes. Both
+    # shifted targets need the full excluded interval, including length 2.
+    provider = root / "cut.vlib"
+    client = root / "refill.vlib"
+    source = """export cut;
+proc cut(array a) returns ((array | array) a)
+    ensures a.right when a.length <= 2
+    ensures a.left.length == a.length - 3 {
+  trim a; trim a;
+  if pop x = a { left a array; } else { right a array; }
+}"""
+    for count, shift in [(2, "- 1"), (4, "+ 1")]:
+        client.write_text(f"""use "cut.vlib";
+proc refill(array a) returns ((array | array) a)
+    ensures a.left.length == a.length {shift} {{
+  call cut(a);
+  match a {{
+    left {{ repeat {count} {{ push a 7; }} left a array; }}
+    right {{ right a array; }}
+  }}
+}}""")
+        provider.write_text(source)
+        invoke("check", client)
+        provider.write_text(source.replace("<= 2", "<= 1"))
+        expect(f"cannot prove ensures a.left.length <= a.length {shift}",
+               invoke("check", client, reject=True))
 
 
 def histories(root):
@@ -99,4 +139,5 @@ if __name__ == "__main__":
         boundary(root)
         histories(root)
         contracts(root)
+        shifted(root)
     print("Stack contracts, refusal, slot reuse and 27 operation histories passed")

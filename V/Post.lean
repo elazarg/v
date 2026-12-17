@@ -95,27 +95,47 @@ theorem resolveUpper_sound {root x : Tree} {m : Mark} (ok : Holds root m x) (t :
     rw [Term.eval_shift, Term.eval]
     exact Nat.add_le_add_right (Nat.sub_le_sub_right (upper_sound ok p hs) take) give
 
-def upperBounds (input : Mark) (p : Path) (cs : List Clause) : List Term :=
-  Upper.cap (cs.flatMap fun c =>
+private def ceilings (p : Path) (cs : List Clause) : List Term :=
+  cs.filterMap fun c =>
     match c.bound with
-    | .upper t => if c.path = p then resolveUpper input t else []
-    | _ => [])
+    | .upper t => if c.path = p then some t else none
+    | _ => none
+
+/-- Discard implied declarations before expanding the caller's observations.
+Subtraction may collapse distinct observations into the same bound. -/
+def upperCandidates (input : Mark) (ts : List Term) : List Term :=
+  (Upper.cap ts).flatMap fun t => Upper.cap (resolveUpper input t)
+
+theorem length_upperCandidates (input : Mark) (ts : List Term) :
+    (upperCandidates input ts).length ≤ Upper.limit * Upper.limit := by
+  have bound (xs : List Term) :
+      (xs.flatMap fun t => Upper.cap (resolveUpper input t)).length ≤ xs.length * Upper.limit := by
+    induction xs with
+    | nil => simp
+    | cons x xs ih =>
+      simp only [List.flatMap_cons, List.length_append, List.length_cons, Nat.succ_mul]
+      have := Upper.length_cap (resolveUpper input x)
+      omega
+  exact Nat.le_trans (bound _) (Nat.mul_le_mul_right _ (Upper.length_cap ts))
+
+/-- Different declared inputs can refer to the same caller observation. -/
+def upperBounds (input : Mark) (p : Path) (cs : List Clause) : List Term :=
+  Upper.cap (upperCandidates input (ceilings p cs))
 
 theorem upperBounds_sound {root x y : Tree} {m : Mark} {cs : List Clause} (ok : Holds root m x)
     (sat : ∀ c ∈ cs, c.Guarantee x y) (p : Path) (n : Nat) (here : locate y p = some (.atom n)) :
     ∀ u ∈ upperBounds m p cs, n ≤ u.eval root := by
   intro u hu
-  obtain ⟨c, hc, mem⟩ := List.mem_flatMap.mp (Upper.mem_cap hu)
+  obtain ⟨t, ht, mem⟩ := List.mem_flatMap.mp (Upper.mem_cap hu)
+  obtain ⟨c, hc, eq⟩ := List.mem_filterMap.mp (Upper.mem_cap ht)
   cases h : c.bound with
-  | tag | lower => simp [h] at mem
-  | upper t =>
-    simp only [h] at mem
-    split at mem
-    · rename_i yes
-      have assertion := sat c hc
-      simp [Clause.Guarantee, h, yes, here, locate_get here, Tree.get] at assertion
-      exact Nat.le_trans assertion (resolveUpper_sound ok t mem)
-    · contradiction
+  | tag | lower => simp [h] at eq
+  | upper v =>
+    simp [h] at eq
+    obtain ⟨yes, rfl⟩ := eq
+    have assertion := sat c hc
+    simp [Clause.Guarantee, h, yes, here, locate_get here, Tree.get] at assertion
+    exact Nat.le_trans assertion (resolveUpper_sound ok _ (Upper.mem_cap mem))
 
 def leaf (input : Mark) (cs : List Clause) (p : Path) : Mark :=
   .atom (amount input p cs) (upperBounds input p cs)

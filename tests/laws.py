@@ -1034,6 +1034,91 @@ def replacement_is_an_order(t):
         t.no("check", high, "--against", low)
 
 
+@law("expressions")
+def parentheses_and_fresh_names_preserve_arguments(t):
+    """Changing an identifier or parenthesizing an argument preserves data and work
+    in every call position, including the first token after a loan's comma."""
+    helpers = """
+        fn NAME(word x) returns word steps infer { return x + 1; }
+        fn id(mut array a, word value) returns word steps infer { return value; }
+        stream emitOne(mut array a, word x) steps infer { emit a x; }
+        proc put(array a, word x) { push a x; }
+    """
+    for expr, local, result in [("NAME(7)", "", 8), ("NAME - 1", "word NAME = 7;", 6)]:
+        baseline = None
+        for name in ("other", "word"):
+            for argument in (expr, "(" + expr + ")"):
+                decls = helpers if not local else helpers[helpers.index("fn id"):]
+                source = decls + """
+                    pool {
+                      LOCAL
+                      array a; word r = 0;
+                      push a ARG;
+                      call id(a, ARG) into r;
+                      push a r;
+                      call put(a, ARG);
+                      call emitOne(a, ARG) upto 1 {} else {}
+                      drop a; drop r;
+                      CLEAN
+                    }
+                """
+                source = source.replace("LOCAL", local).replace("CLEAN", "drop NAME;" if local else "")
+                path = t.file("args.v", source.replace("ARG", argument).replace("NAME", name))
+                require(t.words(path) == [[result] * 4], f"wrong data for {name} in {argument}")
+                measured = (t.estimate(path), t.funding(path, AMPLE[1]))
+                if baseline is None:
+                    baseline = measured
+                require(measured == baseline, f"price changed for {name} in {argument}")
+
+
+@law("replacement")
+def one_binding_per_module(t):
+    """Every import permutation agrees on replacement, including a diamond,
+    a dependency on the old provider and a distinct conflicting definition."""
+    old = t.file("old.vlib", "export f; fn f(word x) returns word steps infer { return 1; }")
+    t.file("mid.vlib", 'use "old.vlib"; export f;')
+    t.file("wrap.vlib", 'use "mid.vlib"; export g; '
+           'fn g(word x) returns word steps infer { return f(x); }')
+    f = "fn f(word x) returns word steps infer { return 2; }"
+    cycle = t.file("cycle.vlib", 'use "wrap.vlib"; export f, g; ' + f)
+    plain = t.file("plain.vlib", f)
+    t.file("shared.vlib", "proc shared(array a) { push a 9; }")
+    diamond = t.file("diamond.vlib", 'use "./shared.vlib"; ' + old.read_text().replace("export f;", ""))
+    conflict = t.file("conflict.vlib", old.read_text().replace("export f;", "") +
+                      " proc shared(array a) { push a 8; }")
+    for replacement in (cycle, plain, diamond, conflict):
+        t.ok("check", replacement, "--against", old)
+    body = "pool { array a; push a g(0); call shared(a); drop a; }"
+    from itertools import permutations
+    for deps in permutations(("old", "wrap", "shared")):
+        imports = "".join(f'use "{dep}.vlib"; ' for dep in deps)
+        client = t.file("client.v", imports + with_header(body, *AMPLE, [[1, 9]]))
+        t.ok("check", client)
+        for new in (old, diamond):
+            t.ok("relink", client, old, new)
+        for new, reason in [(cycle, "cycle"), (plain, "observed drops=[[2,9]]"),
+                            (conflict, "ambiguous import 'shared'")]:
+            message = t.no("relink", client, old, new)
+            require(reason in message, f"wrong diagnostic for order {deps}: {message}")
+
+
+@law("replacement")
+def redundant_promises_preserve_clients(t):
+    """A weaker restatement of a known ceiling cannot break a repeated call."""
+    base = "export same; proc same(array a) ensures a.length == a.length "
+    original = t.file("identity.vlib", base + "{}")
+    client = t.file("repeat.v", 'use "identity.vlib"; '
+                    'proc outside(array x) ensures x.length == x.length { repeat 16 { call same(x); } } '
+                    'pool { array a; call outside(a); drop a; }')
+    t.ok("check", client)
+    for offsets in [(1, 3, 7, 20), (20, 7, 3, 1, 7)]:
+        extra = "".join(f"ensures a.length <= a.length + {k} " for k in offsets)
+        new = t.file("extra.vlib", base + extra + "{}")
+        t.ok("check", new, "--against", original)
+        t.ok("check", original, "--against", new)
+        t.ok("relink", client, original, new)
+
+
 @law("replacement")
 def relink_equals_substitution(t):
     """`relink CLIENT OLD NEW` gives the verdict of checking the client with NEW
