@@ -104,8 +104,10 @@ The [stack](../lib/stack.vlib) exposes `depth` and `room`. The
 | Pop from an empty stack | Right exit, both measures unchanged |
 
 The first success guarantees room for the second call even when the
-pool has zero free cells. The exchange publishes both exit guards and
-lower bounds on the returned depth and room. Its client separately
+pool has zero free cells. The exchange publishes both exit guards,
+exact depth and a lower bound on room after success. At zero depth
+the pop must take the right exit. At positive depth the successful
+exchange returns to exactly the entry depth. Its client separately
 checks the old and new top words.
 
 ```sh
@@ -183,16 +185,27 @@ exit tag and an earlier input that has already gone out of scope.
 
 Each type can declare up to 64 measures. Each procedure can declare
 up to 64 inequalities and tags after expanding equalities. A projection
-can contain up to 64 selectors. The analysis caps alternatives and
-lists of upper bounds at 128. It starts with 131,072 units per input
+can contain up to 64 selectors. The analysis keeps at most 128 alternatives
+and 128 upper bounds per observation. When a product has too many
+alternatives it keeps facts shared by the alternatives on each side.
+It removes redundant upper bounds before and after call substitution,
+then keeps a deterministic selection of independent bounds at the limit.
+It starts with 131,072 units per input
 alternative and distinct guard. Clauses with the same guard share an
 analysis. Loops divide the allowance among visits and live alternatives.
+If a natural subtraction prevents an upper proof, the checker can try
+one threshold where a retained bound starts to suffice. It checks both
+sides of the threshold independently, with no recursive splitting.
+This can add two analyses per clause and input alternative.
 Exceeding a limit during analysis discards information. An unknown arm
-remains possible. A `cannot prove ensures` error can mean insufficient
-information.
+remains possible. A `cannot prove ensures` error reports the first
+unresolved observation, such as another possible exit or a missing
+upper bound. It also flags input alternatives merged at the shape limit.
+The clause may still hold at runtime. For example, a caller can lack a
+bound simply because the callee did not publish it.
 
 [Clause.Holds](../V/Post/Path.lean) defines the meanings of the clauses.
-[Fact.check_sound](../V/Post/Shape.lean) and
+[Fact.check_sound](../V/Post/Split.lean) and
 [Procedure.obeys_declared](../V/Pool.lean) connect accepted clauses to
 execution. [Fact.publish_sound](../V/Post.lean) justifies what a caller
 can use. See the [request proof](../V/Request.lean) and

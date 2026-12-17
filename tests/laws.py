@@ -1223,7 +1223,9 @@ def conditional_amount_is_not_progress(t):
     t.ok("check", success, "--against", refusal)
     t.no("check", refusal, "--against", success)
     lie = provider("lie", "right a array;", "ensures a.left")
-    require("cannot prove ensures a.left" in t.no("check", lie), "missing required exit")
+    missing = t.no("check", lie)
+    require("cannot prove ensures a.left" in missing and
+            "the analysis still allows another exit" in missing, "missing required exit")
 
 
 @law("procedure facts")

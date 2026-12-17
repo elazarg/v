@@ -563,11 +563,6 @@ private def head (ts : Types) : Parser (String × Fields × Fields × Option Bil
   return (key, params, outputs, budget, clauses, ← block)
 
 /-- Report an actual unproved clause, including for multi-clause contracts. -/
-private def failure (params : Fields) (flow : Fact.Flow) (cs : List Fact.Clause) : String :=
-  match Fact.failure (layout params) flow cs with
-  | some c => "cannot prove ensures " ++ c.describe
-  | none => "cannot prove procedure postconditions"
-
 def procedures (lib : Library) (tokens : Tokens) (initial : List Procedure := []) (ts : Types := {}) (site : Site := {}) :
     Except String (List Procedure × Tokens) := do
   let mut input := tokens
@@ -584,15 +579,16 @@ def procedures (lib : Library) (tokens : Tokens) (initial : List Procedure := []
         p := ⟨next, .seq before.code erase, before.ops, before.growth⟩
     let finish ← (p.to outputs).mapError (fun msg => site.report input s!"in '{key}', {msg}")
     let inferred := Bill.cached finish
-    let proc ← if yes : Fact.check (layout params) finish.flow clauses = true then
+    let proc ← match yes : Fact.failure (layout params) finish.flow clauses with
+      | none =>
         let checked := fun (b : Bill) (paid : inferred.covers b = true) =>
-          Procedure.mk key params outputs ⟨outputs,finish,p.ops,p.growth⟩ rfl b paid clauses yes
+          Procedure.mk key params outputs ⟨outputs,finish,p.ops,p.growth⟩ rfl b paid clauses (by simp [Fact.check, yes])
         match limit with
         | none => pure (checked inferred inferred.refl)
         | some b =>
           if h : inferred.covers b = true then pure (checked b h)
           else throw s!"cannot prove budget for '{key}'\ninferred {inferred.describe}\nlimit {b.describe}"
-      else throw (site.report input s!"in '{key}', {failure params finish.flow clauses}")
+      | some gap => throw (site.report input s!"in '{key}', {gap.explain}")
     ps := proc :: ps
     input := rest
   throw "more than 128 procedures"

@@ -196,7 +196,10 @@ def independent_products(path):
     promises(path, client, "call keep(b);", same, ["b.front >= b.back", "b.front <= b.back"])
     write_proc(provider, book, "", same[:1])
     write_proc(path, client, "call keep(b);", ["b.back <= b.back"])
-    expect("cannot prove ensures b.back <= b.back", invoke("check", path, reject=True))
+    missing = invoke("check", path, reject=True)
+    expect("cannot prove ensures b.back <= b.back", missing)
+    expect("no upper bound is available on this exit", missing)
+    expect("input alternatives merged at the shape limit", missing)
 
 
 def borrowed(path):

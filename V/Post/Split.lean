@@ -76,16 +76,46 @@ private theorem splitAt_sound {i : Kind} {f : Flow} {c : Clause} {out : Mark}
     · exact under_sound step hi h
     · exact under_sound step lo (by simp only [Guard.Met, Direction.holds]; omega)
 
+/-- Entry leaves always have an exact reference. An unknown entry subtree
+therefore records a merge at the shape limit. Never expose private paths. -/
+private def merged : Mark → Bool
+  | .unknown => true
+  | .pair a b => merged a || merged b
+  | .inl a | .inr a => merged a
+  | .atom .. => false
+
+/-- A failed proof carries an unresolved abstract observation. It is
+insufficient evidence for the clause, not a concrete counterexample. -/
+structure Gap where
+  clause : Clause
+  observation : Selection
+  mergedInput : Bool
+
+def Gap.explain (gap : Gap) : String :=
+  let why := match gap.observation, gap.clause.bound with
+    | .opaquePath, _ | .here .unknown, _ => "the result path is unknown"
+    | _, .tag => "the analysis still allows another exit"
+    | _, .lower _ => "the known lower bound is insufficient"
+    | .here (.atom _ []), .upper _ => "no upper bound is available on this exit"
+    | .here (.atom _ ts), .upper _ =>
+      if ts.length == Upper.limit then
+        s!"none of the {Upper.limit} retained upper bounds suffices"
+      else "the known upper bounds are insufficient"
+    | _, .upper _ => "the result amount is unknown"
+  let note := if gap.mergedInput then "\n  input alternatives merged at the shape limit" else ""
+  s!"cannot prove ensures {gap.clause.describe}\n  {why}{note}"
+
 /-- Analyze a seed once for the whole group. A clause needing a split
 is either rejected or proved for every input, so it leaves the group.
 There are at most two extra analyses per clause, with no nested splits. -/
-private def scan (i : Kind) (f : Flow) : List Mark → List Clause → Option Clause
+private def scan (i : Kind) (f : Flow) : List Mark → List Clause → Option Gap
   | [], _ => none
   | m :: ms, cs =>
     let outs := f m
     let gap := fun c => outs.find? fun out => !proves out c
-    match cs.find? fun c => (gap c).any fun out => !splitAt i f c out with
-    | some c => some c
+    match cs.findSome? fun c => (gap c).bind fun out =>
+      if splitAt i f c out then none else some (Gap.mk c (inspect out c.path) (merged m)) with
+    | some g => some g
     | none => scan i f ms (cs.filter fun c => (gap c).isNone)
 
 private theorem scan_sound {i : Kind} {f : Flow} {c : Clause} {cs : List Clause}
@@ -102,8 +132,8 @@ private theorem scan_sound {i : Kind} {f : Flow} {c : Clause} {cs : List Clause}
     · rename_i noneFailed
       cases miss : (f a).find? (fun out => !proves out c) with
       | some out =>
-        have covered := List.find?_eq_none.mp noneFailed c hc
-        exact splitAt_sound (out := out) step (by simpa [miss] using covered)
+        have covered := List.findSome?_eq_none_iff.mp noneFailed c hc
+        exact splitAt_sound (out := out) step (by simpa [miss, Option.bind_eq_bind] using covered)
       | none =>
         rcases List.mem_cons.mp hm with rfl | later
         · obtain ⟨out, hout, holds⟩ := step _ m seed
@@ -113,7 +143,7 @@ private theorem scan_sound {i : Kind} {f : Flow} {c : Clause} {cs : List Clause}
 end Post
 
 /-- Share the initial analysis across all clauses with the same guard. -/
-def failure (i : Kind) (flow : Flow) (cs : List Clause) : Option Clause :=
+def failure (i : Kind) (flow : Flow) (cs : List Clause) : Option Post.Gap :=
   (cs.map Clause.guard).eraseDups.findSome? fun g =>
     Post.scan i flow (seeds i g) (cs.filter fun c => decide (c.guard = g))
 
