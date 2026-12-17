@@ -46,6 +46,9 @@ def main : IO Unit := do
   assertProgram ["codec", "decode", "8", "3,4"]
     "grant=15 work=15 cells=0 frames=1 first=[11,15] second=[]"
   assertProgram ["booking"] "grant=34 work=34 cells=4 frames=3 first=[9,8] second=[]"
+  let report ← IO.Process.output {cmd := "lean", args := #["examples/LibraryLaws.lean"]}
+  unless report.exitCode == 0 do
+    throw (IO.userError s!"library law report failed\n{report.stdout}{report.stderr}")
   for file in ["Scalar", "Loan", "Stream", "Meter", "Amounts", "Measures", "Modules", "Replace", "Imports"] do
     let result ← IO.Process.output {cmd := "lean", args := #["--run", s!"tests/{file}.lean"]}
     IO.print result.stdout

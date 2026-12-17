@@ -1,0 +1,53 @@
+"""Replay behavior changes against the shipped V contracts and Lean proofs."""
+
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[2]
+V = ROOT / ".lake/build/bin/v"
+
+# A proof that no longer typechecks is useful evidence only if the error
+# is at the equation linking the changed code to its proposed behavior.
+MUTATIONS = [
+    ("insert", "set item = carry;", "set item = displaced;",
+     "InsertProof", "Insert.CodeProof.resolved_eq"),
+    ("stack", "fill s value;", "fill s 0;",
+     "Stack", "Stack.push_cases"),
+    ("merge", "prefer x <= y", "prefer x >= y",
+     "Merge", "Merge.body"),
+]
+
+
+def replace_once(path, original, replacement):
+    text = path.read_text(encoding="utf-8")
+    if text.count(original) != 1:
+        raise ValueError(f"{path.name} needs exactly one occurrence of {original!r}")
+    return text.replace(original, replacement)
+
+
+def check(folder, library, original, replacement, proof, equation):
+    source = ROOT / "lib" / f"{library}.vlib"
+    changed = folder / source.name
+    changed.write_text(replace_once(source, original, replacement), encoding="utf-8")
+    subprocess.run([V, "check", changed, "--against", source], cwd=ROOT,
+                   check=True, stdout=subprocess.DEVNULL)
+
+    module = ROOT / "Proofs" / f"{proof}.lean"
+    target = folder / module.name
+    target.write_text(replace_once(module, f'"../lib/{source.name}"', f'"{changed.name}"'),
+                      encoding="utf-8")
+    result = subprocess.run(["lake", "env", "lean", target], cwd=ROOT, text=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    errors = [line for line in result.stdout.splitlines() if "error:" in line]
+    expected = f"error: (kernel) declaration type mismatch, 'V.Library.{equation}."
+    if result.returncode != 1 or len(errors) != 1 or expected not in errors[0]:
+        raise RuntimeError(f"Expected only a mismatch at {equation}\n{result.stdout}")
+    print(f"{source.name} passed V replacement and failed at {equation}", flush=True)
+
+
+if __name__ == "__main__":
+    subprocess.run(["lake", "build", "v", "Proofs"], cwd=ROOT, check=True)
+    with TemporaryDirectory() as tmp:
+        for mutation in MUTATIONS:
+            check(Path(tmp), *mutation)

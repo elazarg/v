@@ -1,6 +1,6 @@
 # V
 
-[Libraries](lib/README.md) · [Research goal](docs/Goal.md) · [What each command proves](docs/Verification.md) · [Hand pricing](docs/Portable.md) · [Label press pilot](trials/02-handoff/REPORT.md)
+[Libraries](lib/README.md) · [V libraries in Lean](docs/Lean.md) · [Research goal](docs/Goal.md) · [What each command proves](docs/Verification.md) · [Hand pricing](docs/Portable.md) · [Label press pilot](trials/02-handoff/REPORT.md)
 
 V checks how much a program needs and what it delivers. A request for
 storage can return a charged refusal. The caller keeps the original
@@ -64,9 +64,15 @@ from a nonempty stack makes room for the next push. It can reason
 about the sealed stack through two measures and a named sequence. The
 [pool](examples/stack.v) checks the values separately.
 
+To inspect the V declarations alongside the Lean proofs for stack,
+insertion and merge, run the [library law report](examples/LibraryLaws.lean)
+after building. A client relying on a Lean law also needs that law proved
+for the selected replacement.
+
 ```sh
 "$v" check lib/stack.vlib
 "$v" check examples/stack.v
+lake env lean examples/LibraryLaws.lean
 ```
 
 ## Write and replace a library

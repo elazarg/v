@@ -52,13 +52,14 @@ uses the same counterexample to disprove the universal law for that provider.
 
 1. [`Named.embedded`](../V/Refinement.lean) lexes a self-contained library
    and uses V's module elaborator to find an exported procedure.
-   [Lake](../lakefile.toml) tracks both V files used by `include_str`.
+   [Lake](../lakefile.toml) tracks the V files used by `include_str`.
    The ordinary signature check still has to pass.
-2. [`CodeProof.resolved_eq` and `bound_code`](../Proofs/InsertProof.lean)
-   identify the private helper and the actual bound program. The
-   [`kernel_rfl` tactic](../Proofs/Source.lean) submits reflexivity to
-   Lean's kernel. Changes to an assignment, argument or branch must
-   still satisfy these equalities or the proof needs updating.
+2. [`CodeProof.resolved_eq` and `cases_eq`](../Proofs/InsertProof.lean)
+   identify the private helper and the two possible continuations of
+   the bound program. [`kernel_rfl`](../V/Proof.lean) submits reflexivity
+   to Lean's kernel. The [case rules](../V/Cases.lean) handle products,
+   sums and calls without requiring the author to reconstruct their
+   compiled code. See [V libraries in Lean](Lean.md) for the workflow.
 3. [`Loan.Each.run`](../V/Loan/Each.lean) turns a proof about a single
    visit into a result for a full forward mutable scan. The invariant
    relates registers to an accumulator. For insertion, the accumulator

@@ -114,6 +114,10 @@ The [pool](../examples/stack.v) replaces 8 with 31 and reports the
 previous top. Four cells cover the full stack and the caller's saved word
 during the exchange.
 
+The [Lean laws](../Proofs/Stack.lean) relate the saved word to the
+public `items` sequence. They prove that a pop after a successful push
+returns the word just pushed and restores the original items.
+
 ```sh
 "$v" check examples/lib/stack-replace.vlib
 "$v" check examples/stack.v
@@ -140,6 +144,8 @@ destination keeps its previous contents and capacity.
 
 The checker proves the declared resource and owner contracts. The
 [library tests](../tests/library.py) check prices and concrete data.
-Claims about arbitrary inputs, such as the order of a merged stream or
-the word returned by a pop, need a separate argument like the
-[proof for sorted insertion](../docs/Refinement.md).
+The [merge proof](../Proofs/Merge.lean) identifies the words emitted in
+one pass with Lean's `List.merge`. It covers arbitrary input lengths
+and proves the result is sorted when both inputs are sorted. See
+[V libraries in Lean](../docs/Lean.md) for the distinction between
+data laws and ordinary replacement checks.

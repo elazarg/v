@@ -92,9 +92,10 @@ preserves these clauses under replacement.
 
 ## Data laws for library code
 
-The [sorted insertion proof](Refinement.md) embeds the shipped V library
-and proves its exact data transformation for sorted inputs of arbitrary
-length. [Signature.certifies_iff](../V/Refinement.lean) reuses the ordinary
+The [library proofs](Lean.md) cover stack push and pop, sorted insertion,
+and one pass of the merge stream. Run `lake build Proofs` and
+`lake env lean examples/LibraryLaws.lean` to review their claims.
+[Signature.certifies_iff](../V/Refinement.lean) reuses the ordinary
 contract of a matching provider. [Import.substituteWith](../V/Refinement.lean)
 applies the link theorem to clients that require the additional law.
 These proofs depend on the included source text and V elaboration.
