@@ -19,11 +19,16 @@ private def lastFlow : Fact.Flow := fun m =>
   else if Transfer.covered m.snd.size (.lit 0) then [absent]
   else [present, absent]
 
+/-- The decision made before removing the last word. -/
+def peekLast (b : Buffer) : Sum (Word × Buffer) Buffer :=
+  match b.data.getLast? with
+  | some x => .inl (x,b)
+  | none => .inr b
+
 private def inspectLast : Edit .buffer Popped where
-  apply b := match b.data.getLast? with
-    | some x => .inl (x,b)
-    | none => .inr b
+  apply := peekLast
   same b := by
+    unfold peekLast
     cases b.data.getLast? <;>
       simp [Popped, Kind.measure, Account.totals, sum, pair, wordSize] <;>
         exact ⟨rfl,rfl,rfl,rfl⟩
@@ -37,6 +42,7 @@ private def inspectLast : Edit .buffer Popped where
   describes := by
     intro b root m ok
     change Fact.Holds root m (bufferSize.view b) at ok
+    unfold peekLast
     cases eq : b.data.getLast? with
     | none =>
       have empty := List.getLast?_eq_none_iff.mp eq
@@ -80,7 +86,7 @@ theorem popLast_run (b : Buffer) (s : Nat) :
       | none => (.inr b, Usage.tick 2) := by
   cases h : b.data.getLast? <;>
     simp only [popLast, Block.seq, Block.prim, Block.branch, Block.second, Block.swap,
-      Block.first, Block.inl, Block.inr, Block.leaf, Prog.run, Prog.thenRun, sem, inspectLast, h] <;> rfl
+      Block.first, Block.inl, Block.inr, Block.leaf, Prog.run, Prog.thenRun, sem, inspectLast, peekLast, h] <;> rfl
 
 /-- No sentinel is reserved. Even a zero in the final slot is a successful pop. -/
 theorem popLast_success (b : Buffer) (s : Nat) (xs : List Word) (x : Word)

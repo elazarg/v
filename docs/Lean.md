@@ -42,7 +42,7 @@ is the beginning of the [insertion proof](../Proofs/InsertProof.lean).
 
 ```lean
 import V.Proof
-open V V.Named
+open V V.Named V.Store
 
 def source := include_str "../lib/insert.vlib"
 def insert := vproc "insort_right" from source
@@ -51,6 +51,7 @@ def insert := vproc "insort_right" from source
 #check insert.provider
 #check insert.casesOf
 #check insert.output
+#v_cases insert
 ```
 
 Paths in `include_str` are relative to the Lean file. The example assumes
@@ -74,19 +75,57 @@ the proof. The embedding currently handles self-contained libraries.
    so it can be reused for other implementations. In proofs, annotate
    binders such as `(v : Word)` when type-class inference sees only the
    encoded field kind.
-3. **State the cases.** Give the equation for `f.casesOf` in terms of
-   observable decisions and a continuation `Q` applied to each result.
-   `kernel_rfl` submits reflexivity for the closed equation. The kernel
-   checks it against the actual bound program. The equation is a proposal
-   by the author. A mismatch can still be hard to diagnose because Lean
-   may print the unreduced left side.
-4. **Prove the law.** Apply `f.certify` and rewrite with the equation.
+3. **Inspect the cases.** `#v_cases f` prints a checked equation for
+   `f.casesOf` with the parameter names from V. Follow each decision to
+   `post` to see the output passed to the law. This is a provider's view.
+   It can show the representation of a sealed owner and private helpers.
+   The public interface still comes from `f.api`.
+4. **Prove the law.** Apply `f.certify`, introduce the input tuple and
+   allowance, then run `v_cases` to use the same equation in the goal.
    [`Buffer.reserve_cases`](../V/Cases.lean) supplies the relevant space
    inequality in each branch. [`Loan.Each.run`](../V/Loan/Each.lean)
    handles a full mutable scan once a per-visit invariant is established.
    [`Stream.Merge.run`](../V/Stream/Merge.lean) handles a two-reader scan
    emitting the selected head once the preference expression is proved.
    `f.satisfies_of_eq` applies a certified law to a particular result.
+
+## Try a proof
+
+Run `lake env lean examples/ProofCases.lean` to inspect the
+[worked proofs](../examples/ProofCases.lean). For
+[`record`](../examples/lib/record.vlib) the two calls to `post` show
+exactly where the counter changes. The proof starts with
+
+```lean
+theorem recorded : record.api.certifies records record.provider := by
+  apply record.certify
+  rintro ⟨(b : Buffer), (m : Saved), (v : Word), _⟩ s
+  v_cases
+  apply b.reserve_cases 1 s
+```
+
+The first goal has a pending ticket and evidence of enough space. The
+second has the original buffer and a strict bound on free space. The
+remaining proof uses `Buffer.ready_spec` and ordinary Lean simplification.
+The booking example shows a width check before reservation and reading a
+ticket's width before cancelling it.
+
+The [encoder](../examples/lib/segmented-delta.vlib) carries either a
+buffer and two cursor cells or a completed buffer. `finish` recovers the
+current buffer in both cases. `resume_cancel` combines that proof with
+the law for `advance`. One resume followed by cancellation preserves the
+input length and capacity. Encoding may change the words.
+
+The [reducer](../V/Proof/Reduce.lean) proposes an equation by evaluating
+the existing transformer on symbolic inputs. Lean's kernel checks the
+equation before display or use. Proved rules move a continuation through
+conditionals and matches so that temporary tuples disappear. The command
+and tactic cover closed procedure exports and a subset of operations.
+For example, a mutable loan can stay as a call to a named helper whose
+algorithm still needs its own proof. For an unsupported operation, state
+a closed equation for `f.casesOf` and use `kernel_rfl` if it holds by
+definitional equality. [The command tests](../tests/Proof.lean) show the
+quantified form. Stream proofs use `StreamExport` separately.
 
 ## Why the distinction matters
 

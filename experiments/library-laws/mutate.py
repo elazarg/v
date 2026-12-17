@@ -7,13 +7,13 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[2]
 V = ROOT / ".lake/build/bin/v"
 
-# A proof that no longer typechecks is useful evidence only if the error
-# is at the equation linking the changed code to its proposed behavior.
+# For handwritten equations require a kernel mismatch at the named theorem.
+# For a generated equation require the changed behavior in the law's goal.
 MUTATIONS = [
     ("insert", "set item = carry;", "set item = displaced;",
      "InsertProof", "Insert.CodeProof.resolved_eq"),
     ("stack", "fill s value;", "fill s 0;",
-     "Stack", "Stack.push_cases"),
+     "Stack", "Stack.push_certified", ("error: 'change' tactic failed", "pushLaw", "=> 0#32")),
     ("merge", "prefer x <= y", "prefer x >= y",
      "Merge", "Merge.body"),
 ]
@@ -26,7 +26,7 @@ def replace_once(path, original, replacement):
     return text.replace(original, replacement)
 
 
-def check(folder, library, original, replacement, proof, equation):
+def check(folder, library, original, replacement, proof, claim, expected=None):
     source = ROOT / "lib" / f"{library}.vlib"
     changed = folder / source.name
     changed.write_text(replace_once(source, original, replacement), encoding="utf-8")
@@ -40,10 +40,12 @@ def check(folder, library, original, replacement, proof, equation):
     result = subprocess.run(["lake", "env", "lean", target], cwd=ROOT, text=True,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     errors = [line for line in result.stdout.splitlines() if "error:" in line]
-    expected = f"error: (kernel) declaration type mismatch, 'V.Library.{equation}."
-    if result.returncode != 1 or len(errors) != 1 or expected not in errors[0]:
-        raise RuntimeError(f"Expected only a mismatch at {equation}\n{result.stdout}")
-    print(f"{source.name} passed V replacement and failed at {equation}", flush=True)
+    if expected is None:
+        expected = (f"error: (kernel) declaration type mismatch, 'V.Library.{claim}.",)
+    if (result.returncode != 1 or len(errors) != 1
+            or not all(part in result.stdout for part in expected)):
+        raise RuntimeError(f"Expected only a mismatch at {claim}\n{result.stdout}")
+    print(f"{source.name} passed V replacement and failed at {claim}", flush=True)
 
 
 if __name__ == "__main__":

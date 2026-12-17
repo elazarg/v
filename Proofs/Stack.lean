@@ -26,26 +26,15 @@ def Pop (xs : List Word) (saved : Word) (out : Sum (List Word) (List Word)) (ite
 def law : pop.api.Law := fun (s, saved, _) _ (out, item, _) =>
   Pop (items.read s) saved.value (out.map items.read items.read) item.value
 
-def inspect (b : Buffer) : Sum (Word × Buffer) Buffer :=
-  match b.data.getLast? with
-  | some x => .inl (x,b)
-  | none => .inr b
-
-theorem cases_eq : pop.casesOf = fun x _ Q =>
-    (inspect x.1).elim (fun wb => Q (.inl (trim wb.2), ⟨wb.1⟩, ()))
-                       (fun b => Q (.inr b, x.2)) := by kernel_rfl
-
 theorem certified : pop.api.certifies law pop.provider := by
   apply pop.certify
   rintro ⟨(b : Buffer),w,_⟩ s
-  rw [cases_eq]
-  unfold inspect
+  v_cases
+  unfold peekLast
   cases h : b.data.getLast? with
   | none =>
-    erw [h]
     exact ⟨List.getLast?_eq_none_iff.mp h, rfl, rfl⟩
   | some y =>
-    erw [h]
     change b.data = b.data.dropLast ++ [y]
     obtain ⟨ys, e⟩ := List.getLast?_eq_some_iff.mp h
     simp [e]
@@ -60,14 +49,10 @@ def Push (xs : List Word) (v : Word) : Sum (List Word) (List Word) → Prop
 def pushLaw : push.api.Law := fun (s, value, _) _ (out, _) =>
   Push (items.read s) value (out.map items.read items.read)
 
-theorem push_cases : push.casesOf = fun x s Q =>
-    (x.1.reserve 1 s).elim (fun p => Q (.inl (write p (fun _ => x.2.1)), ()))
-                           (fun b => Q (.inr b, ())) := by kernel_rfl
-
 theorem push_certified : push.api.certifies pushLaw push.provider := by
   apply push.certify
   rintro ⟨(b : Buffer), (v : Word), _⟩ s
-  rw [push_cases]
+  v_cases
   apply b.reserve_cases 1 s
   · intro p _ h
     change (write p (fun _ => v)).data = b.data ++ [v]

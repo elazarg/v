@@ -54,12 +54,12 @@ uses the same counterexample to disprove the universal law for that provider.
    and uses V's module elaborator to find an exported procedure.
    [Lake](../lakefile.toml) tracks the V files used by `include_str`.
    The ordinary signature check still has to pass.
-2. [`CodeProof.resolved_eq` and `cases_eq`](../Proofs/InsertProof.lean)
-   identify the private helper and the two possible continuations of
-   the bound program. [`kernel_rfl`](../V/Proof.lean) submits reflexivity
-   to Lean's kernel. The [case rules](../V/Cases.lean) handle products,
-   sums and calls without requiring the author to reconstruct their
-   compiled code. See [V libraries in Lean](Lean.md) for the workflow.
+2. [`v_cases`](../V/Proof.lean) exposes both continuations of the bound
+   program using the [case rules](../V/Cases.lean). Lean checks the
+   generated equation against the code, including the call to `place`.
+   [`CodeProof.resolved_eq`](../Proofs/InsertProof.lean) identifies this
+   private helper with the algorithm used in the loop proof by submitting
+   reflexivity to Lean's kernel. See [V libraries in Lean](Lean.md).
 3. [`Loan.Each.run`](../V/Loan/Each.lean) turns a proof about a single
    visit into a result for a full forward mutable scan. The invariant
    relates registers to an accumulator. For insertion, the accumulator
