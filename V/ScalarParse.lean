@@ -1,3 +1,4 @@
+import V.Numeral
 import V.ScalarExpr
 
 /-! Shared tokens and a precedence parser for word expressions. -/
@@ -15,9 +16,7 @@ def word? (s : String) : Option Word := do
       guard (!digits.isEmpty && digits.all Char.isHexDigit)
       pure (digits.foldl (fun n c =>
         n*16 + (if c.isDigit then c.toNat - 48 else c.toLower.toNat - 87)) 0)
-    | _ => do
-      guard (s.toList.all Char.isDigit)
-      s.toNat?
+    | _ => decimal? s
   guard (n < 2^32)
   return BitVec.ofNat 32 n
 
@@ -86,7 +85,7 @@ def expect (token : String) : Parser Unit := do
 def amount : Parser Nat := do
   let token ← pop
   if token.length > 20 then throw "amount exceeds 20 digits"
-  let some n := token.toNat? | throw s!"expected a nonnegative amount, found '{token}'"
+  let some n := decimal? token (separators := true) | throw s!"expected a nonnegative amount, found '{token}'"
   return n
 
 /-- A local ceiling checks the inferred price. A public budget also

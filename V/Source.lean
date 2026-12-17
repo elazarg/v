@@ -1,3 +1,4 @@
+import V.Numeral
 import V.Check
 import V.Conservation
 
@@ -98,7 +99,7 @@ private def identifier : Parser Token := do
 private def numeral : Parser Nat := do
   let t ← nextToken
   if t.text.length ≤ 10 then
-    if let some n := t.text.toNat? then
+    if let some n := decimal? t.text (separators := true) then
       if n < 2^32 then return n
   throw (t.error "expected an unsigned 32-bit decimal literal")
 

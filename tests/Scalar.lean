@@ -2,6 +2,16 @@ import V.Scalar
 
 open V.Scalar
 
+-- Both kernel reduction of source proofs and compiled parsing go
+-- through the same literal reader.
+example : V.decimal? "0004294967295" = some 4294967295 := by decide +kernel
+example : V.decimal? "12345678901234567890" = some 12345678901234567890 := by decide +kernel
+example : V.decimal? "123456789012345678901" = none := by decide +kernel
+example : word? "1_0" = none := by decide +kernel
+example : (Parse.amount.run ["1_0"]).toOption = some (10, []) := by decide +kernel
+example : word? "4294967295" = some 4294967295 := by decide +kernel
+example : word? "4294967296" = none := by decide +kernel
+
 private def readExpr (src : String) (names : List String := []) : Except String Expr := do
   let (e, []) ← parseExpr [] names (← lex src) | throw "extra tokens"
   return e
@@ -19,6 +29,12 @@ private def checkExpr (s : String) (expected : Word) : IO Unit := do
   unless v == expected && work == e.cost do throw (IO.userError s!"{s} returned {v} at {work}")
 
 def main : IO Unit := do
+  for raw in ["", "0", "00", "042", "0x1", "1_0", "1 ", "+1", "-1", "١", "４",
+              "_1", "1_", "0_0", "1__0", "0_2_4", "1_0_",
+              "4294967295", "18446744073709551616"] do
+    let strict := if raw.all Char.isDigit then raw.toNat? else none
+    unless V.decimal? raw == strict && V.decimal? raw (separators := true) == raw.toNat? do
+      throw (IO.userError s!"decimal literal mismatch for '{raw}'")
   let toks ← IO.ofExcept (lex "use \"sub/file.v\"; // comment\r\na_1<<2 <= 0x34")
   unless toks == ["use", "\"sub/file.v\"", ";", "a_1", "<<", "2", "<=", "0x34"] do
     throw (IO.userError "lexer mismatch")

@@ -18,9 +18,8 @@ private def factor (nested : Parser Bound) : Parser Bound := do
     expect ")"
     return b
   | t =>
-    unless t.utf8ByteSize ≤ 20 && t.toList.all Char.isDigit do
-      throw s!"expected a nonnegative coefficient, n or bits(n), found '{t}'"
-    let some k := t.toNat? | throw "invalid step coefficient"
+    let some k := decimal? t
+      | throw s!"expected a nonnegative coefficient, n or bits(n), found '{t}'"
     return .lit k
 
 private def productTerm (nested : Parser Bound) : Parser Bound := do

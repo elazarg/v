@@ -33,9 +33,7 @@ private def parameters : Parser (List String) := do
 
 private def naturalLiteral : Parser Nat := do
   let t ← pop
-  unless t.utf8ByteSize ≤ 20 && t.toList.all Char.isDigit do
-    throw s!"expected a natural literal, found '{t}'"
-  let some n := t.toNat? | throw "expected a natural literal"
+  let some n := decimal? t | throw s!"expected a natural literal, found '{t}'"
   return n
 
 private def locals (helpers : List Helper) (params : List String) :

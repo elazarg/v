@@ -70,8 +70,9 @@ def headerAndBody (tokens : Tokens) : Except String (Option Claim × Tokens) := 
   let (claim,body) ← header.run tokens
   if let "{" :: "draw" :: grant :: ";" :: rest := body then
     let some c := claim | throw "draw requires a pool budget"
-    let some n := grant.toNat? | throw "expected a numeric draw"
-    if grant.length > 20 || n > c.budget.steps then throw "draw exceeds pool steps"
+    if grant.length > 20 then throw "draw exceeds pool steps"
+    let some n := decimal? grant (separators := true) | throw "expected a numeric draw"
+    if n > c.budget.steps then throw "draw exceeds pool steps"
     return (some { c with budget.steps := n }, "{"::rest)
   return (claim,body)
 

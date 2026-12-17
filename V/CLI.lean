@@ -1,3 +1,4 @@
+import V.Numeral
 import V.Admission
 import V.Buffer
 
@@ -6,8 +7,7 @@ namespace V.CLI
 
 def natural (label text : String) (digits : Nat := 20) : Except String Nat := do
   if text.utf8ByteSize > digits then throw s!"{label} exceeds {digits} decimal digits"
-  unless text.all Char.isDigit do throw s!"expected a nonnegative decimal {label}"
-  let some n := text.toNat? | throw s!"expected a nonnegative decimal {label}"
+  let some n := decimal? text digits | throw s!"expected a nonnegative decimal {label}"
   return n
 
 def parseWord (text : String) : Except String (BitVec 32) := do
