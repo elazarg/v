@@ -1298,6 +1298,123 @@ def replacement_keeps_bounds(t):
 
 
 @law("procedure facts")
+def refusal_preserves_words_independently_of_amounts(t):
+    """A same-length edit on the refusal arm passes every size promise.
+    An equality on the initialized words rules it out for all allocations."""
+    promise = "ensures a.right.contents == a.contents"
+    code = """
+        export append;
+        fn change(mut array a) steps infer {
+          for x in a { set x = x + 1; }
+        }
+        proc append(array a) returns ((array | array) a)
+            budget steps s + 20*n + 20 cells 2*s + 4 frames 2 growth 1
+            ensures a.left when a.spare >= 1
+            ensures a.right.spare == a.spare
+            ensures a.right.length == a.length
+            PROMISE {
+          issue a 1;
+          match a {
+            left { fill a 9; left a array; }
+            right { EDIT right a array; }
+          }
+        }
+    """
+
+    def provider(name, strong, mutate):
+        return t.file(name + ".vlib", code.replace("PROMISE", promise if strong else "")
+                      .replace("EDIT", "call change(a);" if mutate else ""))
+
+    strong, weak = provider("good", True, False), provider("weak", False, False)
+    corrupt = provider("corrupt", False, True)
+    t.ok("check", strong, "--against", weak)
+    t.ok("check", corrupt, "--against", weak)
+    for impl in (weak, corrupt):
+        require("does not preserve " + promise in t.no("check", impl, "--against", strong),
+                "lost the sequence obligation at replacement")
+    err = t.no("check", provider("lie", True, True))
+    require("cannot prove " + promise in err and "no equality of initialized words" in err,
+            "a same-size mutation proved preservation")
+    for impl, expected in ((strong, [0, 4294967295]), (corrupt, [1, 0])):
+        client = t.file("caller.v", f'use "{impl.name}";' + """
+            pool { array a; push a 0; push a 4294967295; call append(a);
+              match a { left {} right {} } drop a; }
+        """)
+        require(t.drops(client, cells=4) == [Drop(2, 2, expected)], "wrong refused data")
+        require(t.words(client) == [[0, 4294967295, 9]], "wrong committed data")
+
+
+@law("procedure facts")
+def sequence_equality_follows_the_owner(t):
+    """Rebase equalities across renamed arguments, reordered pairs and calls.
+    Losing the public promise must lose the proof even with unchanged code."""
+    source = """
+        proc flip(array x, array y) returns ((array, array) pair)
+            ensures pair.first.contents == y.contents
+            ensures pair.second.contents == x.contents {
+          pack y x as pair;
+        }
+    """
+    provider = t.file("flip.vlib", source)
+    client = t.file("roundtrip.vlib", """
+        use "flip.vlib";
+        proc roundtrip(array a, array b)
+            ensures a.contents == a.contents
+            ensures b.contents == b.contents
+            ensures a.length == a.length
+            ensures b.length == b.length {
+          call flip(a, b);
+          unpack pair as b a;
+          call flip(b, a);
+          unpack pair as a b;
+        }
+    """)
+    t.ok("check", client)
+    wrong = t.file("wrong.vlib", source.replace("== y.contents", "== x.contents"))
+    require("different input" in t.no("check", wrong), "origin ignored the input path")
+    provider.write_text(source.replace("contents", "length"))
+    t.ok("check", provider)
+    require("cannot prove ensures a.contents" in t.no("check", client),
+            "caller recovered private sequence equality")
+    client.write_text("\n".join(line for line in client.read_text().splitlines()
+                                if "contents" not in line))
+    t.ok("check", client)
+    # No identity survives a new allocation, a write, or a trim.
+    for body in ["drop a; array a;", "push a 0;", "trim a;",
+                 "issue a 2; match a { left { fill a 0; } right {} }"]:
+        bad = t.file("edit.vlib", "proc edit(array a) ensures a.contents == a.contents { "
+                     + body + " }")
+        require("cannot prove ensures" in t.no("check", bad), f"forgot write in {body}")
+
+
+@law("procedure facts")
+def sequence_aliases_are_typed_and_private(t):
+    """The public name, observation kind and resolved field all matter."""
+    base = "linear O = (array, array) sequence original = first.contents;"
+    old = t.file("old.vlib", base)
+    for other in ["sequence original = second.contents", "measure original = first.length",
+                  "sequence renamed = first.contents"]:
+        new = t.file("new.vlib", "linear O = (array, array) " + other + ";")
+        t.ok("check", new)
+        t.no("check", new, "--against", old)
+    visible = t.ok("interface", old)
+    require("sequence original" in visible and "first" not in visible, "private path disclosed")
+    for decl in ["measure x = contents", "sequence x = length",
+                 "sequence x = contents measure x = spare"]:
+        t.no("check", t.file("bad.vlib", "linear T = array " + decl + ";"))
+    for clause in ["a.contents == 0", "a.contents == a.spare", "a.length == a.contents",
+                   "a.contents <= a.contents", "a.contents == a.contents + 1",
+                   "o.first.contents == a.contents", "o.contents == a.contents",
+                   "o.original == o.first.contents", "o.original == o.original - 1",
+                   "a.left when o.original >= 1"]:
+        result = "returns ((array | array) a, O o)" if "when" in clause else ""
+        body = "left a array;" if result else ""
+        bad = t.file("use.vlib", f'use "old.vlib"; proc read(array a, O o) {result} '
+                     f'ensures {clause} {{ {body} }}')
+        require("cannot prove ensures" not in t.no("check", bad), f"untyped clause {clause}")
+
+
+@law("procedure facts")
 def recovery_uses_only_public_measures(t):
     """Canceling a complete batch leaves enough room to reserve its offsets
     again. Erasing any promise along the way breaks that derivation even

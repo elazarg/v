@@ -87,7 +87,7 @@ def reserve (n : Nat) : Flow := fun m =>
 private theorem reserve_ok (n : Nat) (b : Buffer) (s : Nat) :
     Describes (reserve n) (bufferSize.view b) ((sum pendingSize bufferSize).view (b.reserve n s)) := by
   intro root m h
-  change Holds root m (.pair (.atom b.spare) (.atom b.data.length)) at h
+  change Holds root m (.pair (.atom b.spare) (.words b.data)) at h
   exact outcome_ok (b := b) (w := .known (.lit n)) (n := n)
     (enough := (Amount.lit n).le (lower m.fst)) h (known_ok rfl)
     (fun yes => Nat.le_trans (Amount.le_sound yes root) (lower_ok h.fst)) s
@@ -136,7 +136,7 @@ private theorem request_ok (limit : Nat) (b : Buffer) (x : Word) (s : Nat) :
   intro root m h
   refine outcome_ok (b := b) h.fst (clamp_ok (x := x) h.snd limit) ?_ s
   intro ready
-  change Holds root m (.pair (.pair (.atom b.spare) (.atom b.data.length)) (.atom x.toNat)) at h
+  change Holds root m (.pair (.pair (.atom b.spare) (.words b.data)) (.atom x.toNat)) at h
   apply Nat.le_trans _ (lower_ok h.fst.fst)
   rcases Bool.or_eq_true_iff.mp ready with byLimit | byWord
   · exact Nat.le_trans (Nat.min_le_right ..) (Amount.le_sound byLimit root)
@@ -144,7 +144,7 @@ private theorem request_ok (limit : Nat) (b : Buffer) (x : Word) (s : Nat) :
 
 def primitive : {α β : Type} → Op α β → Flow
   | _, _, .edit e => e.flow
-  | _, _, .newBuffer => fun _ => [.pair (.known (.lit 0)) (.known (.lit 0))]
+  | _, _, .newBuffer => fun _ => [.pair (.known (.lit 0)) (.words (.known (.lit 0)) none)]
   | _, _, .drop | _, _, .release => literal 0
   | _, _, .save w => literal w.toNat
   | _, _, .push _ => fun m => [pushOne m]
@@ -164,7 +164,7 @@ theorem primitive_ok (op : Op α β) (a : α) (s : Nat) :
   | edit e => exact e.describes a
   | newBuffer =>
     exact fun _ _ _ => ⟨_, List.mem_singleton_self _, (known_ok rfl),
-      known_ok rfl⟩
+      known_ok rfl, untracked _ _⟩
   | drop | release => exact literal_ok _ 0
   | save x => exact literal_ok _ x.toNat
   | push x => exact fun _ _ h => ⟨_, List.mem_singleton_self _, push_ok x h⟩

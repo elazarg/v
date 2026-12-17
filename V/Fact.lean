@@ -4,8 +4,9 @@ import V.Amount
 # Observable amounts on linear owners
 
 A concrete observation has the shape of the owner's products and sums.
-Leaves carry one amount, such as the width of a pending write. A mark
-describes one possible shape with symbolic amounts rooted in the input.
+Leaves carry an amount or a sequence of initialized words. A sequence
+has a length and may retain its origin in the input. A mark describes
+one possible shape using symbolic facts rooted in that input.
 Unknown parts are always safe to forget. A list represents alternatives.
 -/
 namespace V.Fact
@@ -39,6 +40,7 @@ structure Guard where
 
 inductive Bound where
   | tag
+  | contents (source : Path)
   | lower (t : Term)
   | upper (t : Term)
   deriving Repr, DecidableEq
@@ -63,6 +65,7 @@ published API independently of the formatting used in diagnostics. -/
 def Clause.text (c : Clause) : String :=
   match c.bound with
   | .tag => c.result
+  | .contents _ => s!"{c.result} == {c.input}"
   | .lower t => s!"{c.result} >= {t.text c.input}"
   | .upper t => s!"{c.result} <= {t.text c.input}"
 
@@ -182,6 +185,7 @@ end Upper
 inductive Mark where
   | unknown
   | atom (t : Amount) (uppers : List Term)
+  | words (size : Mark) (origin : Option Path)
   | pair (a b : Mark)
   | inl (x : Mark)
   | inr (x : Mark)
@@ -189,9 +193,15 @@ inductive Mark where
 
 def Mark.known (t : Term) : Mark := .atom t.amount [t]
 
+/-- A known origin denotes the entire initialized sequence, including order.
+There is no claim about allocation identity, capacity or uninitialized cells. -/
+def Tracks (root : Tree) (origin : Option Path) (xs : List (BitVec 32)) : Prop :=
+  ∀ p, origin = some p → locate root p = some (.words xs)
+
 def Holds (root : Tree) : Mark → Tree → Prop
   | .unknown, _ => True
   | .atom t us, .atom n => t.eval root ≤ n ∧ (∀ u ∈ us, n ≤ u.eval root)
+  | .words len src, .words xs => Holds root len (.atom xs.length) ∧ Tracks root src xs
   | .pair x y, .pair a b => Holds root x a ∧ Holds root y b
   | .inl x, .inl a | .inr x, .inr a => Holds root x a
   | _, _ => False
@@ -215,6 +225,25 @@ theorem Holds.fst (h : Holds root m (.pair a b)) : Holds root m.fst a := by
 
 theorem Holds.snd (h : Holds root m (.pair a b)) : Holds root m.snd b := by
   cases m <;> simp [Holds,Mark.snd] at *; exact h.2
+
+def Mark.size : Mark → Mark
+  | .words len _ => len
+  | _ => .unknown
+
+def Mark.origin : Mark → Option Path
+  | .words _ src => src
+  | _ => none
+
+theorem Holds.size {xs} (h : Holds root m (.words xs)) :
+    Holds root m.size (.atom xs.length) := by
+  cases m <;> simp [Holds, Mark.size] at *; exact h.1
+
+theorem Holds.origin {xs} (h : Holds root m (.words xs)) :
+    Tracks root m.origin xs := by
+  cases m <;> simp [Holds, Mark.origin, Tracks] at *; exact h.2
+
+theorem untracked (root : Tree) (xs : List (BitVec 32)) : Tracks root none xs :=
+  fun _ h => by contradiction
 
 abbrev Flow := Mark → List Mark
 

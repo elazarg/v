@@ -35,7 +35,7 @@ private def parse (p : Parser α) (src : String) : Except String α := do
 -- for every inhabitant, including reservations with unused capacity.
 private def reads (k : Kind) (key : String) (amount : k.denote → Nat) : Prop :=
   let decl := parse (measureFields {} k) ("measure m = " ++ key)
-  ∃ p, decl.toOption = some [("m", p)] ∧ ∀ x, (k.measure.view x).get p = amount x
+  ∃ p, decl.toOption = some [("m", p, .measure)] ∧ ∀ x, (k.measure.view x).get p = amount x
 
 example : reads .buffer "spare" Buffer.spare := ⟨[.fst], by decide +kernel, fun _ => rfl⟩
 example : reads .buffer "length" (fun b => b.data.length) :=
@@ -45,6 +45,25 @@ example : reads .pending "spare" (fun p => p.buf.spare) :=
   ⟨[.snd, .fst], by decide +kernel, fun _ => rfl⟩
 example : reads .pending "length" (fun p => p.buf.data.length) :=
   ⟨[.snd, .snd], by decide +kernel, fun _ => rfl⟩
+
+-- Interpret a source-level refusal contract on arbitrary buffers. The
+-- conclusion compares actual words even if the capacities differ.
+private def refusal : List Fact.Clause :=
+  let ps := [("a", Kind.buffer)]
+  let rs := [("a", Kind.sum .pending .buffer)]
+  (parse (postconditions {} ps rs) "ensures a.right.contents == a.contents").toOption.getD []
+
+example (a b : Buffer)
+    (sat : Fact.Satisfies refusal
+      ((Kind.pair .buffer .unit).measure.view (a, ()))
+      ((Kind.pair (.sum .pending .buffer) .unit).measure.view (Sum.inr b, ()))) :
+    b.data = a.data := by
+  exact sat.contents_eq (p := [.fst, .inr, .snd]) (q := [.fst, .snd])
+    (result := "a.right.contents") (arg := "a.contents") (by decide +kernel) rfl rfl
+
+example (ticket : Pending) :
+    Fact.locate (Kind.pending.measure.view ticket) [.snd, .snd] =
+      some (.words ticket.buf.data) := rfl
 
 private def check (ts : Types) (k : Kind) (src : String) (expected : Option Fact.Clause)
     (printed : Option String := none) : IO Unit := do

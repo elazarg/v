@@ -8,13 +8,6 @@ alternative discharges a conditional bound without checking its amount.
 -/
 namespace V.Fact
 
-def locate : Tree → Path → Option Tree
-  | x, [] => some x
-  | .pair x _, .fst :: p => locate x p
-  | .pair _ y, .snd :: p => locate y p
-  | .inl x, .inl :: p | .inr x, .inr :: p => locate x p
-  | _, _ => none
-
 theorem locate_append (v : Tree) (p q : Path) :
     locate v (p ++ q) = (locate v p).bind (fun w => locate w q) := by
   induction p generalizing v with
@@ -28,11 +21,12 @@ theorem locate_get {v w : Tree} {p : Path} (ok : locate v p = some w) :
   | cons d p ih =>
     cases v <;> cases d <;> simp [locate, Tree.get] at * <;> exact ih ok
 
-/-- A tag assertion requires the selected path to exist. An amount assertion
-is conditional on its exit being present. -/
+/-- A tag assertion requires the selected path to exist. Amount and sequence
+assertions are conditional on their exit being present. -/
 def Clause.Guarantee (c : Clause) (input output : Tree) : Prop :=
   match c.bound with
   | .tag => (locate output c.path).isSome = true
+  | .contents p => ∀ v, locate output c.path = some v → locate input p = some v
   | .lower t => (locate output c.path).isSome = true → t.eval input ≤ output.get c.path
   | .upper t => (locate output c.path).isSome = true → output.get c.path ≤ t.eval input
 
@@ -42,6 +36,17 @@ def Clause.Holds (c : Clause) (input output : Tree) : Prop :=
 
 def Satisfies (cs : List Clause) (input output : Tree) : Prop :=
   ∀ c ∈ cs, c.Holds input output
+
+/-- Eliminate a public sequence clause on a reached result path. The
+conclusion is equality of lists, independent of the two capacities. -/
+theorem Satisfies.contents_eq {cs : List Clause} {input output : Tree}
+    {p q : Path} {result arg : String} {xs ys : List (BitVec 32)}
+    (sat : Satisfies cs input output)
+    (declared : ⟨p, .contents q, result, arg, none⟩ ∈ cs)
+    (before : locate input q = some (.words xs))
+    (after : locate output p = some (.words ys)) : ys = xs := by
+  have same := sat _ declared (by trivial) _ after
+  exact Tree.words.inj (Option.some.inj (same.symm.trans before))
 
 namespace Post
 
@@ -72,7 +77,7 @@ theorem inspect_sound (ok : Holds root m x) (p : Path) :
   | cons d p ih =>
     cases m with
     | unknown => trivial
-    | atom =>
+    | atom | words =>
       cases x <;> simp only [Holds] at ok <;> try contradiction
       cases d <;> rfl
     | pair =>
@@ -92,20 +97,51 @@ theorem inspect_sound (ok : Holds root m x) (p : Path) :
       | inr => exact ih ok
       | _ => rfl
 
-def lower : Selection → Amount
+/-- An array length and its sequence share the same address. Only the
+numeric projection participates in arithmetic. -/
+def numeric : Selection → Selection
+  | .here (.words len _) => .here len
+  | r => r
+
+def origin : Selection → Option Path
+  | .here m => m.origin
+  | _ => none
+
+theorem origin_sound (ok : Holds root m x) {p q : Path}
+    (yes : origin (inspect m p) = some q) :
+    ∃ xs, locate x p = some (.words xs) ∧ locate root q = some (.words xs) := by
+  have valid := inspect_sound ok p
+  cases h : inspect m p <;> rw [h] at yes valid <;> try contradiction
+  obtain ⟨v,hv,good⟩ := valid
+  rename_i a
+  change a.origin = some q at yes
+  cases a <;> try contradiction
+  cases v <;> try contradiction
+  exact ⟨_, hv, good.origin q yes⟩
+
+private def floorOf : Selection → Amount
   | .here (.atom t _) => t
   | _ => .lit 0
 
-def uppers : Selection → List Term
+private def ceilingsOf : Selection → List Term
   | .here (.atom _ ts) => ts
   | _ => []
+
+def lower (s : Selection) := floorOf (numeric s)
+def uppers (s : Selection) := ceilingsOf (numeric s)
+
+private theorem atom_bounds {n} (ok : Holds root m (.atom n)) :
+    (floorOf (.here m)).eval root ≤ n ∧ ∀ t ∈ ceilingsOf (.here m), n ≤ t.eval root := by
+  cases m with
+  | atom => exact ok
+  | _ => exact ⟨Nat.zero_le _, by simp [ceilingsOf]⟩
 
 theorem bounds_sound (ok : Holds root m x) (p : Path) :
     (lower (inspect m p)).eval root ≤ x.get p ∧
       ∀ t ∈ uppers (inspect m p), x.get p ≤ t.eval root := by
   have valid := inspect_sound ok p
   cases h : inspect m p with
-  | missing | opaquePath => exact ⟨Nat.zero_le _, by simp [uppers]⟩
+  | missing | opaquePath => exact ⟨Nat.zero_le _, by simp [uppers,numeric,ceilingsOf]⟩
   | here y =>
     rw [h, Valid] at valid
     obtain ⟨w,hw,good⟩ := valid
@@ -114,7 +150,10 @@ theorem bounds_sound (ok : Holds root m x) (p : Path) :
     | atom =>
       cases w <;> simp only [Holds] at good <;> try contradiction
       exact good
-    | _ => exact ⟨Nat.zero_le _, by simp [uppers]⟩
+    | words =>
+      cases w <;> simp only [Holds] at good <;> try contradiction
+      exact atom_bounds good.1
+    | _ => exact ⟨Nat.zero_le _, by simp [uppers,numeric,ceilingsOf]⟩
 
 theorem lower_sound (ok : Holds root m x) (p : Path) :
     (lower (inspect m p)).eval root ≤ x.get p :=
@@ -143,6 +182,7 @@ def proves (m : Mark) (c : Clause) : Bool :=
   let r := inspect m c.path
   match c.bound with
   | .tag => present r
+  | .contents p => absent r || decide (origin r = some p)
   | .lower t => absent r || t.amount.le (lower r)
   | .upper t => absent r || (uppers r).any (·.le t)
 
@@ -157,6 +197,12 @@ theorem proves_sound {c : Clause} (ok : Holds root m x) (yes : proves m c = true
     rw [lookup, Valid] at valid
     obtain ⟨_, hw, _⟩ := valid
     simp [hw]
+  | contents p =>
+    intro v here
+    have has : (locate x c.path).isSome = true := by simp [here]
+    simp only [h, not_absent ok has, Bool.false_or, decide_eq_true_eq] at yes
+    obtain ⟨xs, out, orig⟩ := origin_sound ok yes
+    exact orig.trans (out.symm.trans here)
   | lower t =>
     intro has
     simp only [h, not_absent ok has, Bool.false_or] at yes

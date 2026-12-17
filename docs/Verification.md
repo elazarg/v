@@ -83,8 +83,12 @@ cover changes to length, width and spare.
 the interpreter, including loss of precision when its allowance runs out.
 [Fact.check_sound](../V/Post/Split.lean) checks the provider's clauses.
 [Fact.publish_sound](../V/Post.lean) justifies the caller's deductions.
-These theorems concern resolved observations. Equality is elaborated
-into a lower and an upper bound before checking.
+These theorems concern resolved observations. Numeric equality expands
+into a lower and an upper bound. A sequence clause compares initialized
+words directly. [Satisfies.contents_eq](../V/Post/Path.lean) gives list
+equality on a reached result path. [Post.rebase_sound](../V/Post.lean)
+transports the input origin through a call. [Clause.covers_sound](../V/Post/Compare.lean)
+preserves these clauses under replacement.
 
 ## Demonstrations
 
@@ -115,7 +119,8 @@ execute separate Lean programs.
   cover products and sums up to three selectors deep around eleven terminal
   forms. The 935 paths include forwarded measures and exit tags.
   Five fixed declarations also have checked field equalities for every
-  array or pending value.
+  array or pending value. A parsed refusal clause implies equality of
+  the initialized word lists for arbitrary input and output buffers.
 - **Provider selection (L1).** [`Parsed.substitute`](../V/Portable.lean)
   requires `CoversCalls` for the compiled client. Each direct call
   selects the supplied implementation. [Completeness](../V/Static.lean)

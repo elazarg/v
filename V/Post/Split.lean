@@ -82,7 +82,7 @@ private def merged : Mark → Bool
   | .unknown => true
   | .pair a b => merged a || merged b
   | .inl a | .inr a => merged a
-  | .atom .. => false
+  | .atom .. | .words .. => false
 
 /-- A failed proof carries an unresolved abstract observation. It is
 insufficient evidence for the clause, not a concrete counterexample. -/
@@ -92,8 +92,11 @@ structure Gap where
   mergedInput : Bool
 
 def Gap.explain (gap : Gap) : String :=
-  let why := match gap.observation, gap.clause.bound with
+  let why := match numeric gap.observation, gap.clause.bound with
     | .opaquePath, _ | .here .unknown, _ => "the result path is unknown"
+    | _, .contents _ =>
+      if (origin gap.observation).isSome then "the sequence comes from a different input"
+      else "no equality of initialized words is known on this exit"
     | _, .tag => "the analysis still allows another exit"
     | _, .lower _ => "the known lower bound is insufficient"
     | .here (.atom _ []), .upper _ => "no upper bound is available on this exit"

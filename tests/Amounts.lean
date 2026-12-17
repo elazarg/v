@@ -22,13 +22,13 @@ example : ((Amount.ref [.fst] 2 1).join (.ref [.fst] 0 0)).refs.length = 1 := by
 -- A caller passed a buffer through two changes. The callee consumes one
 -- slot and returns one initialized word. Both references must be rebased.
 private def input : Mark :=
-  .pair (.atom (.ref [.snd,.fst] 0 2) []) (.atom (.ref [.snd,.snd] 1 0) [])
+  .pair (.atom (.ref [.snd,.fst] 0 2) []) (.words (.atom (.ref [.snd,.snd] 1 0) []) none)
 
 private def spare : Clause := ⟨[.fst], .lower (.ref [.fst] 1 0), "b.spare", "a.spare", none⟩
 private def length : Clause := ⟨[.snd], .lower (.ref [.snd] 0 1), "b.length", "a.length", none⟩
 
 example : publish .buffer [spare, length] input =
-    [.pair (.atom (.ref [.snd,.fst] 0 1) []) (.atom (.ref [.snd,.snd] 1 1) [])] := by
+    [.pair (.atom (.ref [.snd,.fst] 0 1) []) (.words (.atom (.ref [.snd,.snd] 1 1) []) none)] := by
   decide +kernel
 
 example : Post.resolve .unknown (.ref [.snd] 0 1) = .lit 1 := by decide
@@ -97,7 +97,7 @@ private def checkUppers : IO Unit := do
   -- redundant promises. The raw Cartesian product used to overflow at four.
   let extra := [0, 1, 3, 7, 20].map ceiling
   for cs in [[ceiling 0], extra, extra.reverse, extra ++ extra] do
-    let mut arg := Mark.pair .unknown (.known (.ref [.snd]))
+    let mut arg := Mark.pair .unknown (.words (.known (.ref [.snd])) none)
     for _ in [:16] do
       let [out] := publish .buffer (original :: cs) arg
         | throw (IO.userError "expected a single returned buffer")

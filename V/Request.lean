@@ -84,7 +84,7 @@ private theorem request_sound (k : Kind) (limit : Nat)
   obtain ⟨x,b,rest⟩ := a
   erw [request_run k limit x b rest s]
   intro root m h
-  change Holds root m (.pair (.atom x.toNat) (.pair (.pair (.atom b.spare) (.atom b.data.length)) (k.measure.view rest))) at h
+  change Holds root m (.pair (.atom x.toNat) (.pair (.pair (.atom b.spare) (.words b.data)) (k.measure.view rest))) at h
   have refuse (no : certain limit m.fst m.snd.fst.fst = false) :
       .inr m.snd ∈ requestFlow limit m := by
     unfold requestFlow

@@ -112,13 +112,12 @@ def loan (f : Loan.Func) (xs : Fields) (key : String) (rs : List (Reader xs)) (a
         rintro ⟨⟨b,v⟩,table⟩
         simp [Kind.measure, Account.totals, pair, free, wordSize, editBuffer, bufferSize, Buffer.stock,
           Buffer.cells, Stock.ofSize, f.length]
-      flow := fun m => [.pair .unknown m.fst]
+      flow := fun m => [.pair .unknown (.pair (Transfer.overwrite m.fst.fst) m.fst.snd)]
       describes := by
         rintro ⟨⟨b,v⟩,table⟩ root m h
-        refine ⟨_, List.mem_singleton_self _, trivial, ?_⟩
-        have prev := Fact.Holds.fst h
-        simpa only [Kind.measure, pair, bufferSize, editBuffer, Buffer.spare, f.length]
-          using prev
+        refine ⟨_, List.mem_singleton_self _, trivial, ?_, h.fst.snd⟩
+        exact Transfer.overwrite_ok (b := b)
+          (out := (editBuffer f b (inputs rs v) (unpack args table)).2) h.fst.fst (f.length ..) rfl
       formula := f.quote.bill
       agrees := fun _ => rfl
       price := f.cost

@@ -49,27 +49,40 @@ private theorem Family.product_sound {a b : Family} {root x y : Tree}
     exact ⟨both, .pair u v, List.mem_flatMap.mpr ⟨u,hu,List.mem_map.mpr ⟨v,hv,rfl⟩⟩, hx,hy⟩
   · exact one_sound both
 
-private def bufferLeaves (leaf : Path → Mark) (p : Path) :=
-  Mark.pair (leaf (p ++ [.fst])) (leaf (p ++ [.snd]))
+/-- Both entry seeds and public summaries supply numeric facts at every
+leaf and an optional input origin at each sequence leaf. -/
+structure Leaves where
+  number : Path → Mark
+  origin : Path → Option Path
 
-private theorem bufferLeaves_sound (leaf : Path → Mark) (root source : Tree)
-    (ok : ∀ p n, locate source p = some (.atom n) → Holds root (leaf p) (.atom n))
+structure Leaves.Sound (leaf : Leaves) (root source : Tree) : Prop where
+  number : ∀ p v, locate source p = some v → Holds root (leaf.number p) (.atom (v.get []))
+  origin : ∀ p xs, locate source p = some (.words xs) → Tracks root (leaf.origin p) xs
+
+private def bufferLeaves (leaf : Leaves) (p : Path) :=
+  let data := p ++ [.snd]
+  Mark.pair (leaf.number (p ++ [.fst])) (.words (leaf.number data) (leaf.origin data))
+
+private theorem bufferLeaves_sound (leaf : Leaves) (root source : Tree)
+    (ok : leaf.Sound root source)
     (b : Buffer) (p : Path) (here : locate source p = some (Static.bufferSize.view b)) :
     Holds root (bufferLeaves leaf p) (Static.bufferSize.view b) :=
-  ⟨ok _ _ (by rw [locate_append, here]; rfl), ok _ _ (by rw [locate_append, here]; rfl)⟩
+  ⟨ok.number _ (.atom b.spare) (by rw [locate_append, here]; rfl),
+    ok.number _ (.words b.data) (by rw [locate_append, here]; rfl),
+    ok.origin _ _ (by rw [locate_append, here]; rfl)⟩
 
-private def family (leaf : Path → Mark) : Kind → Path → Family
+private def family (leaf : Leaves) : Kind → Path → Family
   | .pair a b, p =>
     .product (family leaf a (p ++ [.fst])) (family leaf b (p ++ [.snd]))
   | .sum a b, p =>
     .choice (family leaf a (p ++ [.inl])) (family leaf b (p ++ [.inr]))
   | .sealed _ k, p => family leaf k p
   | .buffer, p => .one (bufferLeaves leaf p)
-  | .pending, p => .one (.pair (leaf (p ++ [.fst])) (bufferLeaves leaf (p ++ [.snd])))
-  | _, p => .one (leaf p)
+  | .pending, p => .one (.pair (leaf.number (p ++ [.fst])) (bufferLeaves leaf (p ++ [.snd])))
+  | _, p => .one (leaf.number p)
 
-private theorem family_sound (leaf : Path → Mark) (root source : Tree)
-    (leaf_ok : ∀ p n, locate source p = some (.atom n) → Holds root (leaf p) (.atom n))
+private theorem family_sound (leaf : Leaves) (root source : Tree)
+    (leaf_ok : leaf.Sound root source)
     (k : Kind) (x : k.denote) (p : Path) (here : locate source p = some (k.measure.view x)) :
     (family leaf k p).Covers root (k.measure.view x) := by
   induction k generalizing p with
@@ -89,17 +102,17 @@ private theorem family_sound (leaf : Path → Mark) (root source : Tree)
   | sealed _ _ ih => exact ih x p here
   | buffer => exact Family.one_sound (bufferLeaves_sound leaf root source leaf_ok x p here)
   | pending =>
-    have room := leaf_ok (p ++ [.fst]) x.width (by rw [locate_append, here]; rfl)
+    have room := leaf_ok.number (p ++ [.fst]) (.atom x.width) (by rw [locate_append, here]; rfl)
     have buf := bufferLeaves_sound leaf root source leaf_ok x.buf (p ++ [.snd])
       (by rw [locate_append, here]; rfl)
     exact Family.one_sound ⟨room, buf⟩
-  | _ => exact Family.one_sound (leaf_ok p _ here)
+  | _ => exact Family.one_sound (leaf_ok.number p _ here)
 
-def shapes (leaf : Path → Mark) (k : Kind) (p : Path) : List Mark :=
+def shapes (leaf : Leaves) (k : Kind) (p : Path) : List Mark :=
   (family leaf k p).alternatives
 
-theorem shapes_sound (leaf : Path → Mark) (root source : Tree)
-    (leaf_ok : ∀ p n, locate source p = some (.atom n) → Holds root (leaf p) (.atom n))
+theorem shapes_sound (leaf : Leaves) (root source : Tree)
+    (leaf_ok : leaf.Sound root source)
     (k : Kind) (x : k.denote) (p : Path) (here : locate source p = some (k.measure.view x)) :
     ∃ out ∈ shapes leaf k p, Holds root out (k.measure.view x) :=
   (family_sound leaf root source leaf_ok k x p here).2
@@ -118,10 +131,10 @@ def seedLeaf (g : Option Guard) (p : Path) : Mark :=
     else m
 
 theorem seedLeaf_sound {g : Option Guard} {x : Tree} (met : Guard.Met g x)
-    (p : Path) (n : Nat) (here : locate x p = some (.atom n)) :
-    Holds x (seedLeaf g p) (.atom n) := by
-  have obs : Holds x (.known (.ref p)) (.atom n) :=
-    known_ok (by simp [Term.eval, locate_get here, Tree.get])
+    (p : Path) (v : Tree) (here : locate x p = some v) :
+    Holds x (seedLeaf g p) (.atom (v.get [])) := by
+  have obs : Holds x (.known (.ref p)) (.atom (v.get [])) :=
+    known_ok (by simp [Term.eval, locate_get here])
   cases g with
   | none => exact obs
   | some a =>
@@ -129,7 +142,7 @@ theorem seedLeaf_sound {g : Option Guard} {x : Tree} (met : Guard.Met g x)
     split
     · rename_i eq
       cases e : a.direction <;>
-        simp [Guard.Met, eq, e, Direction.holds, locate_get here, Tree.get] at met
+        simp [Guard.Met, eq, e, Direction.holds, locate_get here] at met
       · exact Static.Transfer.atLeast_ok obs met
       · exact Static.Transfer.atMost_ok obs met
     · exact obs
@@ -137,12 +150,16 @@ theorem seedLeaf_sound {g : Option Guard} {x : Tree} (met : Guard.Met g x)
 end Post
 
 def seeds (i : Kind) (g : Option Guard := none) : List Mark :=
-  Post.shapes (Post.seedLeaf g) i []
+  Post.shapes ⟨Post.seedLeaf g, some⟩ i []
 
 theorem guarded_seeds_sound (i : Kind) (x : i.denote) {g : Option Guard}
     (met : Guard.Met g (i.measure.view x)) :
     ∃ m ∈ seeds i g, Holds (i.measure.view x) m (i.measure.view x) :=
-  Post.shapes_sound _ _ _ (Post.seedLeaf_sound met) i x [] (by simp [locate])
+  Post.shapes_sound ⟨Post.seedLeaf g, some⟩ _ _
+    ⟨Post.seedLeaf_sound met, by
+      intro p xs here q eq
+      cases eq
+      exact here⟩ i x [] (by simp [locate])
 
 theorem seeds_sound (i : Kind) (x : i.denote) :
     ∃ m ∈ seeds i, Holds (i.measure.view x) m (i.measure.view x) :=

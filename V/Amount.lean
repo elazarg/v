@@ -17,6 +17,7 @@ abbrev Path := List Dir
 
 inductive Tree where
   | atom (n : Nat)
+  | words (data : List (BitVec 32))
   | pair (a b : Tree)
   | inl (x : Tree)
   | inr (x : Tree)
@@ -24,10 +25,18 @@ inductive Tree where
 
 def Tree.get : Tree → Path → Nat
   | .atom n, [] => n
+  | .words xs, [] => xs.length
   | .pair a _, .fst :: p => a.get p
   | .pair _ b, .snd :: p => b.get p
   | .inl x, .inl :: p | .inr x, .inr :: p => x.get p
   | _, _ => 0
+
+def locate : Tree → Path → Option Tree
+  | x, [] => some x
+  | .pair x _, .fst :: p => locate x p
+  | .pair _ y, .snd :: p => locate y p
+  | .inl x, .inl :: p | .inr x, .inr :: p => locate x p
+  | _, _ => none
 
 structure Amount where
   floor : Nat

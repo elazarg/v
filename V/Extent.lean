@@ -32,9 +32,9 @@ theorem pending_ok {s : Nat} (hb : Holds root m (bufferSize.view b))
     · exact Nat.le_refl _
     · unfold Buffer.required
       split <;> omega
-  change Holds root m (.pair (.atom b.spare) (.atom b.data.length)) at hb
+  change Holds root m (.pair (.atom b.spare) (.words b.data)) at hb
   change Holds root w (.atom p.width) ∧
-    Holds root (booked m w) (.atom p.buf.spare) ∧ Holds root m.snd (.atom p.buf.data.length)
+    Holds root (booked m w) (.atom p.buf.spare) ∧ Holds root m.snd (.words p.buf.data)
   rw [width, data]
   refine ⟨hw, ⟨?_, by simp⟩, hb.snd⟩
   rw [Amount.eval_join]
@@ -51,12 +51,12 @@ def append (buf width : Mark) : Mark :=
   let room := match ceiling width with
     | some k => available buf.fst k
     | none => .unknown
-  .pair room (add buf.snd width)
+  .pair room (.words (add buf.snd.size width) none)
 
 theorem append_ok (hb : Holds root m (bufferSize.view b)) (hw : Holds root w (.atom n))
     (len : out.data.length = b.data.length + n) (cap : b.cap ≤ out.cap) :
     Holds root (append m w) (bufferSize.view out) := by
-  change Holds root m (.pair (.atom b.spare) (.atom b.data.length)) at hb
+  change Holds root m (.pair (.atom b.spare) (.words b.data)) at hb
   unfold append
   refine ⟨?_, ?_⟩
   · split
@@ -66,8 +66,21 @@ theorem append_ok (hb : Holds root m (bufferSize.view b)) (hw : Holds root w (.a
       unfold Buffer.spare
       omega
     · trivial
-  · rw [len]
-    exact add_ok hb.snd hw
+  · refine ⟨?_, untracked _ _⟩
+    rw [len]
+    exact add_ok hb.snd.size hw
+
+/-- A mutable loan preserves the layout but may change every word. -/
+def overwrite (buf : Mark) : Mark :=
+  .pair buf.fst (.words buf.snd.size none)
+
+theorem overwrite_ok (hb : Holds root m (bufferSize.view b))
+    (len : out.data.length = b.data.length) (cap : out.cap = b.cap) :
+    Holds root (overwrite m) (bufferSize.view out) := by
+  change Holds root m (.pair (.atom b.spare) (.words b.data)) at hb
+  refine ⟨?_, ?_, untracked _ _⟩
+  · simpa only [Buffer.spare, cap, len] using hb.fst
+  · rw [len]; exact hb.snd.size
 
 def commit (ticket : Mark) := append ticket.snd ticket.fst
 
@@ -84,26 +97,26 @@ def cancel (ticket : Mark) : Mark :=
 
 theorem cancel_ok (h : Holds root m (pendingSize.view p)) :
     Holds root (cancel m) (bufferSize.view p.cancel) := by
-  change Holds root m (.pair (.atom p.width) (.pair (.atom p.buf.spare) (.atom p.buf.data.length))) at h
+  change Holds root m (.pair (.atom p.width) (.pair (.atom p.buf.spare) (.words p.buf.data))) at h
   refine ⟨⟨?_, uppers_ok h.snd.fst⟩, h.snd.snd⟩
   rw [Amount.eval_join]
   exact Nat.max_le.mpr ⟨Nat.le_trans (lower_ok h.fst) p.cancel_spare, lower_ok h.snd.fst⟩
 
-def nonempty (buf : Mark) := (Amount.lit 1).le (lower buf.snd)
+def nonempty (buf : Mark) := (Amount.lit 1).le (lower buf.snd.size)
 
 theorem nonempty_ok (h : Holds root m (bufferSize.view b)) (yes : nonempty m = true) :
     1 ≤ b.data.length := by
-  change Holds root m (.pair (.atom b.spare) (.atom b.data.length)) at h
-  exact Nat.le_trans (Amount.le_sound yes root) (lower_ok h.snd)
+  change Holds root m (.pair (.atom b.spare) (.words b.data)) at h
+  exact Nat.le_trans (Amount.le_sound yes root) (lower_ok h.snd.size)
 
 def shorten (buf : Mark) : Mark :=
-  .pair (changeBy buf.fst 0 (if nonempty buf then 1 else 0) 1) (changeBy buf.snd 1 0 0)
+  .pair (changeBy buf.fst 0 (if nonempty buf then 1 else 0) 1) (.words (changeBy buf.snd.size 1 0 0) none)
 
 theorem shorten_ok (h : Holds root m (bufferSize.view b)) :
     Holds root (shorten m) (bufferSize.view (trim b)) := by
   have yes := nonempty_ok h
-  change Holds root m (.pair (.atom b.spare) (.atom b.data.length)) at h
-  refine ⟨changeBy_ok h.fst _ _ _ ?_ ?_, changeBy_ok h.snd _ _ _ ?_ ?_⟩
+  change Holds root m (.pair (.atom b.spare) (.words b.data)) at h
+  refine ⟨changeBy_ok h.fst _ _ _ ?_ ?_, changeBy_ok h.snd.size _ _ _ ?_ ?_, untracked _ _⟩
   · have := b.fits
     simp only [Buffer.spare, trim, List.length_dropLast]
     split

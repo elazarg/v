@@ -78,7 +78,7 @@ def histories(path):
 
 def reservations(path):
     signature = "proc attempt(array a) returns ((array | array) a)"
-    refusal = ["a.right.length >= a.length", "a.right.length <= a.length",
+    refusal = ["a.right.contents == a.contents", "a.right.length >= a.length", "a.right.length <= a.length",
                "a.right.spare >= a.spare", "a.right.spare <= a.spare"]
     promises(path, signature, """
         issue a 2;
@@ -91,7 +91,7 @@ def reservations(path):
 
     claim = "export claim; proc claim(array a, word n) returns ((pending | array) a)"
     issue = "issue a n upto 3;"
-    base = refusal + ["a.left.length >= a.length", "a.left.length <= a.length",
+    base = refusal + ["a.left.contents == a.contents", "a.left.length >= a.length", "a.left.length <= a.length",
                       "a.left.spare >= a.spare", "a.left.spare >= n", "a.left.width >= n"]
     ceilings = ["a.left.width <= n", "a.left.width <= 3"]
     promises(path, claim, issue, base + ceilings,
@@ -118,10 +118,10 @@ def reservations(path):
     # the initialized prefix, but only cancellation exposes the entire width.
     close = "proc close(pending a) returns (array a)"
     promises(path, close, "fill a 3;", ["a.length >= a.length", "a.length >= a.width"],
-             ["a.length >= a.length + 1", "a.length <= a.length", "a.spare >= a.width"])
+             ["a.contents == a.contents", "a.length >= a.length + 1", "a.length <= a.length", "a.spare >= a.width"])
     promises(path, close, "cancel a;",
              ["a.length >= a.length", "a.length <= a.length", "a.spare >= a.width",
-              "a.spare >= a.spare", "a.spare <= a.spare"],
+              "a.spare >= a.spare", "a.spare <= a.spare", "a.contents == a.contents"],
              ["a.length >= a.length + 1", "a.length <= a.length - 1", "a.spare >= a.width + 1"])
 
 
@@ -205,6 +205,10 @@ def independent_products(path):
 def borrowed(path):
     same = ["a.spare >= a.spare", "a.spare <= a.spare",
             "a.length >= a.length", "a.length <= a.length"]
+    promises(path, "proc readOnly(array a, saved s)", """
+        for x in a upto 3 { set s = x; }
+        if read x = a[2] { set s = x; }
+    """, same + ["a.contents == a.contents"], [])
     promises(path, """
         fn inc(mut array a) steps infer { for x in a { set x = x + 1; } }
         proc visit(array a, saved s)
@@ -213,7 +217,7 @@ def borrowed(path):
         if read x = a[2] { set s = x; }
         call inc(a);
     """, same, ["a.length >= a.length + 1", "a.spare >= a.spare + 1",
-                "a.length <= a.length - 1", "a.spare <= a.spare - 1"])
+                "a.length <= a.length - 1", "a.spare <= a.spare - 1", "a.contents == a.contents"])
     promises(path, """
         stream copy(mut array dst, array src) steps infer {
           for x in src { emit dst x; }
@@ -222,6 +226,14 @@ def borrowed(path):
     """, "call copy(b, a) upto 3 {} else {}",
         same + ["b.length >= b.length", "b.length <= b.length + 3", "b.spare >= b.spare - 3"],
         ["b.length >= b.length + 1", "b.length <= b.length + 2", "b.spare >= b.spare - 2"])
+    promises(path, """
+        stream copy(mut array dst, array src) steps infer {
+          for x in src { emit dst x; }
+        }
+        proc attempt(array a, array b) returns (array a, (array | array) b)
+    """, "call copy(b, a) upto 3 { left b array; } else { right b array; }",
+        ["a.contents == a.contents", "b.right.contents == b.contents"],
+        ["b.left.contents == b.contents", "b.right.contents == a.contents"])
 
 
 if __name__ == "__main__":

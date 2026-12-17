@@ -49,34 +49,53 @@ theorem resolve_sound {root x : Tree} {m : Mark} (ok : Holds root m x) (t : Term
     rw [resolve, Amount.eval_shift, Term.eval]
     exact Nat.add_le_add_right (Nat.sub_le_sub_right (lower_sound ok p) take) give
 
+/-- Equality of initialized words also transports the exact length. The
+converse would be unsound even when capacity is preserved as well. -/
+private def termAt (dir : Direction) (p : Path) (c : Clause) : Option Term :=
+  if c.path = p then
+    match c.bound, dir with
+    | .contents src, _ => some (.ref src)
+    | .lower t, .lower | .upper t, .upper => some t
+    | _, _ => none
+  else none
+
+private theorem termAt_sound {dir : Direction} {p : Path} {c : Clause} {x y v : Tree} {t : Term}
+    (ok : c.Guarantee x y) (here : locate y p = some v) (yes : termAt dir p c = some t) :
+    dir.holds (t.eval x) (v.get []) := by
+  unfold termAt at yes
+  split at yes
+  · rename_i eq
+    simp only [Clause.Guarantee, eq] at ok
+    cases h : c.bound <;> rw [h] at ok yes <;> cases dir <;>
+      simp [here, locate_get here, Direction.holds] at ok yes ⊢ <;> try contradiction
+    all_goals subst t
+    all_goals first | exact ok | simp [Term.eval, locate_get ok]
+  · contradiction
+
 /-- Combine the guarantees on each output leaf after rebasing them onto
 the caller's input. The result keeps the floor and all independent references. -/
 def amount (input : Mark) (p : Path) : List Clause → Amount
   | [] => .lit 0
   | c :: cs =>
     let rest := amount input p cs
-    match c.bound with
-    | .lower t => if c.path = p then rest.join (resolve input t) else rest
-    | _ => rest
+    match termAt .lower p c with
+    | some t => rest.join (resolve input t)
+    | none => rest
 
 theorem amount_sound {root x y : Tree} {m : Mark} {cs : List Clause} (ok : Holds root m x)
-    (sat : ∀ c ∈ cs, c.Guarantee x y) (p : Path) (n : Nat) (here : locate y p = some (.atom n)) :
-    (amount m p cs).eval root ≤ n := by
+    (sat : ∀ c ∈ cs, c.Guarantee x y) (p : Path) (v : Tree) (here : locate y p = some v) :
+    (amount m p cs).eval root ≤ v.get [] := by
   induction cs with
   | nil => exact Nat.zero_le _
   | cons c cs ih =>
     have rest := ih (fun d hd => sat d (List.mem_cons_of_mem _ hd))
-    cases hc : c.bound with
-    | tag | upper => simpa only [amount,hc] using rest
-    | lower t =>
-      simp only [amount,hc]
-      split
-      · rename_i yes
-        have assertion := sat c List.mem_cons_self
-        simp [Clause.Guarantee, hc, yes, here, locate_get here, Tree.get] at assertion
-        rw [Amount.eval_join]
-        exact Nat.max_le.mpr ⟨rest, Nat.le_trans (resolve_sound ok t) assertion⟩
-      · exact rest
+    simp only [amount]
+    split
+    · rename_i t yes
+      rw [Amount.eval_join]
+      exact Nat.max_le.mpr ⟨rest, Nat.le_trans (resolve_sound ok t)
+        (termAt_sound (sat c List.mem_cons_self) here yes)⟩
+    · exact rest
 
 /-- Each known upper bound remains valid after the same monotone shift.
 An unbounded input supplies no upper bound, even after subtraction. -/
@@ -96,10 +115,7 @@ theorem resolveUpper_sound {root x : Tree} {m : Mark} (ok : Holds root m x) (t :
     exact Nat.add_le_add_right (Nat.sub_le_sub_right (upper_sound ok p hs) take) give
 
 private def ceilings (p : Path) (cs : List Clause) : List Term :=
-  cs.filterMap fun c =>
-    match c.bound with
-    | .upper t => if c.path = p then some t else none
-    | _ => none
+  cs.filterMap (termAt .upper p)
 
 /-- Discard implied declarations before expanding the caller's observations.
 Subtraction may collapse distinct observations into the same bound. -/
@@ -123,22 +139,44 @@ def upperBounds (input : Mark) (p : Path) (cs : List Clause) : List Term :=
   Upper.cap (upperCandidates input (ceilings p cs))
 
 theorem upperBounds_sound {root x y : Tree} {m : Mark} {cs : List Clause} (ok : Holds root m x)
-    (sat : ∀ c ∈ cs, c.Guarantee x y) (p : Path) (n : Nat) (here : locate y p = some (.atom n)) :
-    ∀ u ∈ upperBounds m p cs, n ≤ u.eval root := by
+    (sat : ∀ c ∈ cs, c.Guarantee x y) (p : Path) (v : Tree) (here : locate y p = some v) :
+    ∀ u ∈ upperBounds m p cs, v.get [] ≤ u.eval root := by
   intro u hu
   obtain ⟨t, ht, mem⟩ := List.mem_flatMap.mp (Upper.mem_cap hu)
   obtain ⟨c, hc, eq⟩ := List.mem_filterMap.mp (Upper.mem_cap ht)
-  cases h : c.bound with
-  | tag | lower => simp [h] at eq
-  | upper v =>
-    simp [h] at eq
-    obtain ⟨yes, rfl⟩ := eq
-    have assertion := sat c hc
-    simp [Clause.Guarantee, h, yes, here, locate_get here, Tree.get] at assertion
-    exact Nat.le_trans assertion (resolveUpper_sound ok _ (Upper.mem_cap mem))
+  exact Nat.le_trans (termAt_sound (sat c hc) here eq) (resolveUpper_sound ok _ (Upper.mem_cap mem))
 
-def leaf (input : Mark) (cs : List Clause) (p : Path) : Mark :=
-  .atom (amount input p cs) (upperBounds input p cs)
+/-- Rebase the public sequence equality onto the caller's original input.
+A result that only promises the right length has no known origin. -/
+def rebase (input : Mark) (p : Path) : List Clause → Option Path
+  | [] => none
+  | c :: cs =>
+    match c.bound with
+    | .contents q => if c.path = p then origin (inspect input q) else rebase input p cs
+    | _ => rebase input p cs
+
+theorem rebase_sound {root x y : Tree} {m : Mark} {cs : List Clause} (ok : Holds root m x)
+    (sat : ∀ c ∈ cs, c.Guarantee x y) (p : Path) (xs) (here : locate y p = some (.words xs)) :
+    Tracks root (rebase m p cs) xs := by
+  induction cs with
+  | nil => exact untracked _ _
+  | cons c cs ih =>
+    have rest := ih (fun d hd => sat d (List.mem_cons_of_mem _ hd))
+    simp only [rebase]
+    split
+    · rename_i q h
+      split
+      · rename_i yes
+        have assertion := sat c List.mem_cons_self
+        simp only [Clause.Guarantee, h, yes] at assertion
+        intro r known
+        obtain ⟨data, hx, orig⟩ := origin_sound ok known
+        exact orig.trans (hx.symm.trans (assertion _ here))
+      · exact rest
+    · exact rest
+
+def leaf (input : Mark) (cs : List Clause) : Leaves :=
+  ⟨fun p => .atom (amount input p cs) (upperBounds input p cs), fun p => rebase input p cs⟩
 
 def compatible (out : Mark) (c : Clause) : Bool :=
   match c.bound with
@@ -149,7 +187,7 @@ theorem compatible_sound {x y root : Tree} {out : Mark} {c : Clause}
     (ok : Holds root out y) (sat : c.Guarantee x y) : compatible out c = true := by
   simp only [compatible, Clause.Guarantee] at *
   cases hc : c.bound with
-  | lower | upper => rfl
+  | lower | upper | contents => rfl
   | tag =>
     rw [hc] at sat
     simp [not_absent ok sat]
@@ -170,10 +208,9 @@ theorem publish_sound {k : Kind} {cs : List Clause} (x : Tree) (y : k.denote)
     obtain ⟨member, yes⟩ := List.mem_filter.mp hc
     exact ok c member (Post.active_sound known yes)
   let leaf := Post.leaf m facts
-  have good : ∀ p n, locate (k.measure.view y) p = some (.atom n) →
-      Holds root (leaf p) (.atom n) := by
-    intro p n here
-    exact ⟨Post.amount_sound known sat p n here, Post.upperBounds_sound known sat p n here⟩
+  have good : leaf.Sound root (k.measure.view y) :=
+    ⟨fun p v here => ⟨Post.amount_sound known sat p v here, Post.upperBounds_sound known sat p v here⟩,
+     Post.rebase_sound known sat⟩
   obtain ⟨out,mem,holds⟩ :=
     Post.shapes_sound leaf root _ good k y [] (by simp [locate])
   exact ⟨out, List.mem_filter.mpr ⟨mem,List.all_eq_true.mpr fun c hc =>

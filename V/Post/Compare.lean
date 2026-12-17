@@ -50,6 +50,7 @@ def Clause.covers (actual required : Clause) : Bool :=
     decide (actual.path = required.path ∧ actual.result = required.result) &&
     match actual.bound, required.bound with
     | .tag, .tag => true
+    | .contents a, .contents b => decide (a = b ∧ actual.input = required.input)
     | .lower a, .lower b => namedLe b a required.input actual.input
     | .upper a, .upper b => namedLe a b actual.input required.input
     | _, _ => false
@@ -58,7 +59,7 @@ theorem Clause.covers_refl (c : Clause) : c.covers c = true := by
   unfold covers
   rw [Guard.covers_refl]
   cases c.bound with
-  | tag => simp
+  | tag | contents => simp
   | lower t | upper t => cases t <;> simp [namedLe]
 
 theorem Clause.covers_sound {a b : Clause} {x y : Tree}
@@ -71,6 +72,9 @@ theorem Clause.covers_sound {a b : Clause} {x y : Tree}
   specialize h (Guard.covers_sound guardOk met)
   cases aa <;> cases bb <;> simp only [namedLe, Bool.and_eq_true] at valid <;> try contradiction
   · exact h
+  · simp only [decide_eq_true_eq] at valid
+    rw [← valid.1]
+    exact h
   · exact fun present => Nat.le_trans (Term.le_sound valid.1 x) (h present)
   · exact fun present => Nat.le_trans (h present) (Term.le_sound valid.1 x)
 
