@@ -1,4 +1,5 @@
 import V.Proof.Normalize
+import V.Proof.Open
 import Lean.Meta.Tactic.AuxLemma
 import Lean.Elab.Tactic.Decide
 import Lean.Meta.AppBuilder
@@ -50,6 +51,14 @@ operation producing their fields. In particular keep an edit's result
 as a projection of the call so the loop stays symbolic. -/
 private partial def project (e : Expr) : MetaM Expr := withIncRecDepth do
   let e := e.headBeta
+  -- Preserve the push before reducing its internal capacity test.
+  if e.isAppOfArity ``Store.sem 5 then
+    let a := e.getAppArgs
+    let op ← head a[2]!
+    if op.isConstOf ``Store.Op.pushWord then
+      return mkApp2 (mkConst ``Store.push) (mkProj ``Prod 0 a[3]!) (mkProj ``Prod 1 a[3]!)
+    if op.isAppOfArity ``Store.Op.push 1 then
+      return mkApp2 (mkConst ``Store.push) a[3]! op.appArg!
   if e.isAppOfArity ``Scalar.Expr.eval 2 then
     return ← project (mkProj ``Prod 0 (mkAppN (mkConst ``Scalar.Expr.run) e.getAppArgs))
   if e.isAppOfArity ``Static.Edit.apply 4 then
@@ -141,11 +150,31 @@ private partial def value (source : Expr) (e : Expr) : MetaM Expr := withIncRecD
     return mkAppN ctor (← (a.extract 2 a.size).mapM read)
   unsupported v
 
-private partial def branches (source post : Expr) (e : Expr) : MetaM Expr := withIncRecDepth do
+/-- Keep the callee visible in open equations. The key only suggests a
+binding. The kernel checks its entire signature and selected execution. -/
+private structure Calls where
+  env : Expr
+  exports : List (String × Expr)
+
+private partial def branches (source post : Expr) (calls : Option Calls) (e : Expr) :
+    MetaM Expr := withIncRecDepth do
   let v ← head e
+  let recur := branches source post calls
   if v.isAppOfArity ``Sum.rec 6 then
-    return ← readSplit v (mkSort .zero) (branches source post) (value source)
+    return ← readSplit v (mkSort .zero) recur (value source)
   if v.isApp && v.appFn! == post then return mkApp post (← value source v.appArg!)
+  if let some table := calls then
+    if v.isAppOfArity ``Named.Call 5 then
+      let a := v.getAppArgs
+      let key := mkApp (mkConst ``Named.Signature.key) a[0]!
+      let name := String.ofList (← chars (mkApp (mkConst ``String.toList) key))
+      let some f := table.exports.lookup name | throwError "missing V export for call to '{name}'"
+      let call ← mkAppM ``Named.Export.call #[f, table.env, ← value source a[2]!]
+      let out ← mkAppM ``Named.Signature.Output #[← mkAppM ``Named.Export.api #[f]]
+      let ty ← mkAppM ``Prod #[← valueType out, mkConst ``Usage]
+      let next ← withLocalDeclD (Name.mkSimple name) ty fun r => do
+        mkLambdaFVars #[r] (← recur (mkApp a[4]! r))
+      return mkApp call next
   unsupported v
 
 /-- Open each named input once. In particular the terminal unit in a
@@ -164,28 +193,46 @@ private partial def withInputs (fields : Expr) (args : Array Expr)
     withInputs v.appArg! (args.push x) fun xs tail => do
       k xs (← mkAppM ``Prod.mk #[x,tail])
 
-/-- The generated theorem is closed and kernel checked, even for
-interactive display. Only explicit simplification rules go beyond
-reflexivity on the reduced continuation transformer. -/
-def caseLemma (f : Expr) : MetaM Expr := do
+private def exportArgs (f : Expr) : MetaM (Array Expr) := do
   if f.hasFVar || f.hasMVar then throwError "expected a closed V export"
   let ty ← whnf (← inferType f)
   unless ty.isAppOfArity ``Named.Export 4 do throwError "expected a V procedure export"
-  let source := ty.getAppArgs[0]!
-  let params := ty.getAppArgs[2]!
-  let casesFn ← mkAppM ``Named.Export.casesOf #[f]
+  return ty.getAppArgs
+
+private def withCalls (f : Expr) (imports : Option (Array Expr))
+    (k : Expr → Option Calls → MetaM Expr) : MetaM Expr := do
+  let some gs := imports | return ← k (← mkAppM ``Named.Export.casesOf #[f]) none
+  let mut exports := []
+  for g in gs do
+    let key := (← exportArgs g)[1]!
+    let name := String.ofList (← chars (mkApp (mkConst ``String.toList) key))
+    if (exports.lookup name).isSome then throwError "duplicate V export for call to '{name}'"
+    exports := (name,g) :: exports
+  let body ← mkAppM ``Named.Export.body #[f]
+  withLocalDeclD `env (mkConst ``Static.Providers) fun env => do
+    k (← mkAppM ``Named.OpenBody.casesOf #[body,env]) (some ⟨env, exports⟩)
+
+/-- The generated theorem is closed and kernel checked, even for
+interactive display. Only explicit simplification rules go beyond
+reflexivity on the reduced continuation transformer. -/
+def caseLemma (f : Expr) (imports : Option (Array Expr) := none) : MetaM Expr := do
+  let ty ← exportArgs f
+  let source := ty[0]!
+  let params := ty[2]!
   let out ← mkAppM ``Named.Signature.Output #[← mkAppM ``Named.Export.api #[f]]
   let postTy ← mkArrow out (mkSort .zero)
-  withInputs params #[] fun xs input =>
-    withLocalDeclD `free (mkConst ``Nat) fun free =>
-      withLocalDeclD `post postTy fun post => do
-        let lhs := mkApp3 casesFn input free post
-        let rhs ← simplifyCases (← branches source post lhs)
-        let args := xs.push free |>.push post
-        let body ← shareResults post rhs.expr
-        let statement ← mkForallFVars args (← mkEq lhs body)
-        let proof ← mkLambdaFVars args (← rhs.getProof)
-        let decl ← withOptions (Elab.async.set · false) do mkAuxLemma [] statement proof
-        return mkConst decl
+  withCalls f imports fun casesFn calls =>
+    withInputs params (calls.toArray.map (·.env)) fun xs input =>
+      withLocalDeclD `free (mkConst ``Nat) fun free =>
+        withLocalDeclD `post postTy fun post => do
+          let lhs := mkApp3 casesFn input free post
+          let raw ← branches source post calls lhs
+          let rhs : Simp.Result ← if calls.isSome then pure {expr := raw} else simplifyCases raw
+          let args := xs.push free |>.push post
+          let body ← shareResults post rhs.expr
+          let statement ← mkForallFVars args (← mkEq lhs body)
+          let proof ← mkLambdaFVars args (← rhs.getProof)
+          let decl ← withOptions (Elab.async.set · false) do mkAuxLemma [] statement proof
+          return mkConst decl
 
 end V.Proof

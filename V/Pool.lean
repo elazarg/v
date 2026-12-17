@@ -158,6 +158,7 @@ def Procedure.invoke (p : Procedure) : Code (layout p.params) (layout p.body.ys)
     flowWeight := 1
     summarize := Fact.Analysis.single (Fact.publish (layout p.body.ys) p.clauses)
     link := fun env => (choose env).code
+    view := .invoke p.signature (fun env => (choose env).code)
     calls := .single ⟨p.signature, fun env => (choose env).code, by
       intro env f yes
       simp [choose, binding, yes]⟩

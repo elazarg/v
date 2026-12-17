@@ -1,4 +1,4 @@
-import V.Interface
+import V.Boundary
 import V.Iteration
 
 namespace V.Static
@@ -67,6 +67,7 @@ structure Block (i : Account α) (j : Account β) where
   covers : ∀ env n a s, Fact.Describes (summarize n) (i.view a)
     (j.view ((link env).run sem a s).1)
   calls : Calls link
+  view : View link
 
 namespace Block
 
@@ -91,6 +92,7 @@ def withFlow (p : Block i j) (f : Fact.Flow)
     link := fun _ => p.code
     original := rfl
     calls := .closed p.code
+    view := .closed p.code
     portable := ⟨p.growth, p.plan⟩
     shaped := fun _ => p.shape
     priced := fun _ => by
@@ -104,7 +106,7 @@ def leaf (p : Prog Op α β) (h : Shape i j p)
       by intro a s; exact Fact.forget_sound _ _) : Block i j :=
   ⟨p, h, (infer p).growth, offer p, 1, rfl, rfl, 1, Fact.Analysis.single f,
     fun _ => p, rfl, costOf p, fun _ => h, fun _ => .refl _,
-    fun _ n a s => Fact.Describes.single (describes a s) n, .closed p⟩
+    fun _ n a s => Fact.Describes.single (describes a s) n, .closed p, .closed p⟩
 
 def skip : Block i i :=
   leaf .skip .skip Fact.Flow.same fun _ _ => Fact.Describes.same _
@@ -130,7 +132,11 @@ def seq (x : Block i j) (y : Block j k) : Block i k :=
       Fact.Describes.seq (fun fuel => x.covers env fuel a s)
         (fun fuel => y.covers env fuel r.1 (r.2.cells.remaining s))
         x.flowWeight y.flowWeight n,
-    x.calls.join y.calls Prog.seq⟩
+    x.calls.join y.calls Prog.seq,
+    x.view.join y.view (fun p q => .seq p q) (by
+      intro p q r t h k
+      funext a s
+      simp only [Prog.run, h, k])⟩
 
 def first (x : Block i j) : Block (pair i k) (pair j k) :=
   ⟨.first x.code, .first x.shape, x.growth, x.plan, 1 + x.weight,
@@ -140,7 +146,11 @@ def first (x : Block i j) : Block (pair i k) (pair j k) :=
     fun env => .first (x.shaped env), fun env => x.priced env,
     fun env n a s =>
       Fact.Describes.first (fun fuel => x.covers env fuel a.1 s) (k.view a.2) n,
-    x.calls.map Prog.first⟩
+    x.calls.map Prog.first,
+    x.view.map (fun p => .first p) (by
+      intro p q h
+      funext a s
+      simp only [Prog.run, h])⟩
 
 def swap : Block (pair i j) (pair j i) :=
   leaf .swap .swap Fact.Flow.swap fun _ _ => Fact.Describes.swap _ _
@@ -184,7 +194,11 @@ def branch (x : Block i k) (y : Block j k) : Block (sum i j) k :=
           x.flowWeight y.flowWeight n
       · exact Fact.Describes.branchRight (fun fuel => y.covers env fuel b s) x.summarize
           x.flowWeight y.flowWeight n,
-    x.calls.join y.calls Prog.branch⟩
+    x.calls.join y.calls Prog.branch,
+    x.view.join y.view (fun p q => .branch p q) (by
+      intro p q r t h k
+      funext a s
+      simp only [Prog.run, h, k])⟩
 
 def loop (n : Nat) (x : Block i i) : Block i i :=
   ⟨.loop n x.code, .loop x.shape, n * x.growth, x.plan.times n, 1 + x.weight,
@@ -194,7 +208,11 @@ def loop (n : Nat) (x : Block i i) : Block i i :=
     fun env => .loop (x.shaped env), fun env => (x.priced env).times n,
     fun env => Fact.Analysis.loop_sound i.view ((x.link env).run sem) x.summarize
       (x.covers env) n,
-    x.calls.map (Prog.loop n)⟩
+    x.calls.map (Prog.loop n),
+    x.view.map (fun p => .loop n p) (by
+      intro p q h
+      funext a s
+      simp only [Prog.run, h])⟩
 
 def call (x : Block i j) : Block i j :=
   ⟨.call x.code, .call x.shape, x.growth, x.plan.invoke, 1 + x.weight,
@@ -203,7 +221,11 @@ def call (x : Block i j) : Block i j :=
     fun env => .call (x.link env), by rw [x.original], x.portable.invoke,
     fun env => .call (x.shaped env), fun env => (x.priced env).invoke,
     fun env n a s => Fact.Describes.call (fun fuel => x.covers env fuel a s) n,
-    x.calls.map Prog.call⟩
+    x.calls.map Prog.call,
+    x.view.map (fun p => .call p) (by
+      intro p q h
+      funext a s
+      simp only [Prog.run, h])⟩
 
 end Block
 

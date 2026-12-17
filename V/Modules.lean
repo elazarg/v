@@ -95,7 +95,10 @@ def parse (lib : Library) (tokens : List String) (site : Site := {}) : Except St
 def maxFiles := 64
 private def maxBytes := 65536
 
-private def imports : Scalar.Parse.Parser (List FilePath) := do
+/-- Embedded libraries can supply a platform-independent path check for
+kernel reduction. The filesystem loader uses the host convention. -/
+def imports (isAbsolute : FilePath → Bool := FilePath.isAbsolute) :
+    Scalar.Parse.Parser (List FilePath) := do
   let mut uses := []
   for _ in [:maxFiles+1] do
     unless ← Scalar.Parse.accept "use" do return uses.reverse
@@ -103,7 +106,7 @@ private def imports : Scalar.Parse.Parser (List FilePath) := do
     unless t.startsWith "\"" && t.endsWith "\"" && t.utf8ByteSize > 2 do
       throw "expected a nonempty quoted import path"
     let path : FilePath := ⟨((t.drop 1).dropEnd 1).toString⟩
-    if path.isAbsolute || path.toString.contains '\x00' then throw "invalid relative import path"
+    if isAbsolute path || path.toString.toList.contains '\x00' then throw "invalid relative import path"
     Scalar.Parse.expect ";"
     uses := path :: uses
   throw s!"more than {maxFiles} imports"

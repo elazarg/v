@@ -1,14 +1,14 @@
 import V.Next
-import V.Refinement
+import V.Proof.Source
 
 /-! A strengthened law for a coroutine belongs to the same dispatch and
 the same receipt as the published quote. -/
 namespace V.Named
 
-/-- Use the method lookup of a V caller on a self-contained library. -/
-def embeddedMethod (source : String) (owner : Static.Kind) (method : Method) :
+/-- Use the method lookup of a V caller on a checked source graph. -/
+def embeddedMethod (source : Source) (owner : Static.Kind) (method : Method) :
     Option (Next owner) := do
-  let some p := embeddedLibrary source | none
+  let some p := source.project | none
   (nextContract p.types p.procs owner method).toOption
 
 /-- Fund any provider certified for this law. The word arguments and

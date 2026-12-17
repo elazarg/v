@@ -1,4 +1,5 @@
 import V.Cases
+import V.Proof.Source
 import V.Replace
 
 /-!
@@ -13,16 +14,16 @@ namespace V.Named
 
 /-- Layouts remain part of the type even when distinct nominal owners have
 the same Lean representation. A proof may require an explicit layout. -/
-structure Export (source key : String) (params results : Fields) : Type where
-  found : (embedded source key).isSome
+structure Export (source : Source) (key : String) (params results : Fields) : Type where
+  found : (source.procedure key).isSome
   accepted :
-    let p := (embedded source key).get found
+    let p := (source.procedure key).get found
     (Signature.mk key params results p.bill p.clauses).accepts p = true
 
 namespace Export
-variable {source key : String} {xs ys : Fields} (f : Export source key xs ys)
+variable {source : Source} {key : String} {xs ys : Fields} (f : Export source key xs ys)
 
-def provider : Procedure := (embedded source key).get f.found
+def provider : Procedure := (source.procedure key).get f.found
 
 def api : Signature := ⟨key, xs, ys, f.provider.bill, f.provider.clauses⟩
 
@@ -74,14 +75,14 @@ def PublicSequence.owner {src tag label : String} {k : Static.Kind}
 /-- Recover the lexical helper for a proof of an inlined loan. This view
 does not extend the module's exports. A case equation using it is checked
 against the program in the actual exported binding. -/
-def localLoan? (source key : String) : Option Loan.Func := do
-  let .ok tokens := Scalar.lex source | none
+def localLoan? (source : Source) (key : String) : Option Loan.Func := do
+  let tokens ← source.body?
   let .ok (_, rest) := Modules.exports.run tokens | none
   let .ok (_, rest) := (types []).run rest | none
   let .ok (lib, _) := Modules.parse {} rest | none
   lib.loans.find? (·.name == key)
 
-def localLoan (source key : String) (ok : (localLoan? source key).isSome) : Loan.Func :=
+def localLoan (source : Source) (key : String) (ok : (localLoan? source key).isSome) : Loan.Func :=
   (localLoan? source key).get ok
 
 end V.Named

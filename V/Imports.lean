@@ -46,6 +46,12 @@ def bind (b : Signature) (a : Procedure) (ok : b.accepts a = true) : b.Implement
   exact bindBody a xs ys bill cs h (a.checked.trans k) fits
     (fun x s => Fact.covers_sound facts (a.obeys_declared x s))
 
+theorem bind_self (p : Procedure) (ok : p.signature.accepts p = true) :
+    (p.signature.bind p ok).code = (p.implementation .original).code := by
+  change _ = Prog.call (p.body.code.link .original)
+  rw [p.body.code.original]
+  rfl
+
 def resolve (b : Signature) (impl : List Procedure) (ok : impl.any b.accepts = true) : b.Implementation :=
   match h : impl.find? b.accepts with
   | some a => b.bind a (List.find?_some h)
