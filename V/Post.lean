@@ -5,8 +5,8 @@ import V.Post.Shape
 
 The exported flow depends only on the output kind and declared clauses.
 For each output leaf, substitute the caller's knowledge of the inputs into
-the declared bounds. Retain every alternative consistent with the
-declared exit tags. No implementation flow is needed by a caller.
+the declared bounds. Eliminate alternatives ruled out by exit tags or
+contradictory bounds. No implementation flow is needed by a caller.
 -/
 namespace V.Fact
 open Static (Kind)
@@ -178,6 +178,38 @@ theorem rebase_sound {root x y : Tree} {m : Mark} {cs : List Clause} (ok : Holds
 def leaf (input : Mark) (cs : List Clause) : Leaves :=
   ⟨fun p => .atom (amount input p cs) (upperBounds input p cs), fun p => rebase input p cs⟩
 
+/-- A reached leaf cannot have an upper bound strictly below its lower
+bound for every root. Compare the successor so equal bounds, crossing
+symbolic bounds and unknown subtrees all remain possible. -/
+def possible : Mark → Bool
+  | .unknown => true
+  | .atom lo us => us.all fun u => !(u.amount.shift 0 1).le lo
+  | .words m _ | .inl m | .inr m => possible m
+  | .pair a b => possible a && possible b
+
+theorem possible_sound {root x : Tree} {m : Mark} (ok : Holds root m x) :
+    possible m = true := by
+  induction m generalizing x with
+  | unknown => rfl
+  | atom lo us =>
+    cases x <;> simp only [Holds] at ok <;> try contradiction
+    apply List.all_eq_true.mpr
+    intro u mem
+    rw [Bool.not_eq_true', Bool.eq_false_iff]
+    intro yes
+    have lt := Amount.le_sound yes root
+    rw [Amount.eval_shift, Term.eval_amount, Nat.sub_zero] at lt
+    exact Nat.not_succ_le_self _ (Nat.le_trans lt (Nat.le_trans ok.1 (ok.2 u mem)))
+  | words _ _ ih =>
+    cases x <;> simp only [Holds] at ok <;> try contradiction
+    exact ih ok.1
+  | inl _ ih | inr _ ih =>
+    cases x <;> simp only [Holds] at ok <;> try contradiction
+    exact ih ok
+  | pair _ _ left right =>
+    cases x <;> simp only [Holds] at ok <;> try contradiction
+    exact Bool.and_eq_true_iff.mpr ⟨left ok.1, right ok.2⟩
+
 def compatible (out : Mark) (c : Clause) : Bool :=
   match c.bound with
   | .tag => !absent (inspect out c.path)
@@ -196,7 +228,8 @@ end Post
 
 def publish (k : Kind) (cs : List Clause) : Flow := fun input =>
   let cs := cs.filter (Post.active input)
-  (Post.shapes (Post.leaf input cs) k []).filter fun out => cs.all (Post.compatible out)
+  (Post.shapes (Post.leaf input cs) k []).filter fun out =>
+    cs.all (Post.compatible out) && Post.possible out
 
 theorem publish_sound {k : Kind} {cs : List Clause} (x : Tree) (y : k.denote)
     (ok : Satisfies cs x (k.measure.view y)) :
@@ -213,7 +246,8 @@ theorem publish_sound {k : Kind} {cs : List Clause} (x : Tree) (y : k.denote)
      Post.rebase_sound known sat⟩
   obtain ⟨out,mem,holds⟩ :=
     Post.shapes_sound leaf root _ good k y [] (by simp [locate])
-  exact ⟨out, List.mem_filter.mpr ⟨mem,List.all_eq_true.mpr fun c hc =>
-    Post.compatible_sound holds (sat c hc)⟩, holds⟩
+  have tags := List.all_eq_true.mpr (fun c hc => Post.compatible_sound holds (sat c hc))
+  exact ⟨out, List.mem_filter.mpr ⟨mem, Bool.and_eq_true_iff.mpr
+    ⟨tags, Post.possible_sound holds⟩⟩, holds⟩
 
 end V.Fact

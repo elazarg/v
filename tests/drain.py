@@ -27,8 +27,6 @@ def contracts(root):
          "seen.left when job.length >= 2"),
         ("data.remaining <= data.length", "data.remaining <= data.length + 1",
          "seen.right when job.length <= 1"),
-        ("job.left when job.remaining >= 1", "job.left when job.remaining >= 2",
-         "seen.left when job.remaining >= 2"),
         ("job.right when job.remaining <= 0", None, "seen.right when job.remaining <= 1"),
         (f"{successor} >= job.remaining - 1", f"{successor} >= job.remaining - 2",
          "seen.left when job.remaining >= 2"),
@@ -47,6 +45,17 @@ def contracts(root):
         invoke("check", DRAIN, "--against", provider)
         expect("does not preserve ensures", invoke("check", provider, "--against", DRAIN, reject=True))
         expect("cannot prove ensures " + lost, invoke("check", client, reject=True))
+
+    # The weaker tag fails interface comparison, but an early completion
+    # would still need a positive length at most zero. Relax that ceiling
+    # too and the second turn can finish with one word remaining.
+    weaker = original.replace("job.left when job.remaining >= 1", "job.left when job.remaining >= 2")
+    provider.write_text(weaker)
+    invoke("check", DRAIN, "--against", provider)
+    expect("does not preserve ensures", invoke("check", provider, "--against", DRAIN, reject=True))
+    invoke("check", client)
+    provider.write_text(weaker.replace("job.right.length <= 0", "job.right.length <= 1"))
+    expect("cannot prove ensures seen.left when job.remaining >= 2", invoke("check", client, reject=True))
 
     # Restoring a popped word stalls at positive depth. Yielding a dummy
     # word forever at depth zero satisfies even the exact length clauses.

@@ -67,6 +67,23 @@ example : Post.resolveUpper .unknown (.ref [.snd] 0 1) = [] := by decide
 example : Post.resolveUpper (.atom (.lit 0) [.lit 3, .ref [.fst] 1 0]) (.ref [] 0 2) =
     [.lit 5, .ref [.fst] 1 2] := by decide
 
+-- These arguments may refer to the same caller observation after substitution.
+-- Only the right exit promises a length between them.
+private def exits (lo hi : Term) : List Mark :=
+  publish (.sum .saved .buffer)
+    [⟨[.inr,.snd], .lower (.ref [.fst]), "r.right.length", "x", none⟩,
+     ⟨[.inr,.snd], .upper (.ref [.snd]), "r.right.length", "y", none⟩]
+    (.pair (.known lo) (.known hi))
+
+example : exits (.ref [] 0 1) (.ref []) = [.inl (.atom (.lit 0) [])] := by decide +kernel
+example : (exits (.ref []) (.ref [])).length = 2 := by decide +kernel
+
+-- The floor alone cannot rule out crossing bounds or independent inputs.
+-- Saturating subtraction even permits x ≤ x - 1 at x = 0.
+example : (exits (.ref [] 2 1) (.ref [])).length = 2 := by decide +kernel
+example : (exits (.ref [.fst] 0 1) (.ref [.snd])).length = 2 := by decide +kernel
+example : (exits (.ref []) (.ref [] 1 0)).length = 2 := by decide +kernel
+
 -- Below the limit, normalization preserves the full conjunction.
 example (xs : List Term) (root : Tree) (n : Nat) (room : (Upper.cap xs).length < Upper.limit) :
     (∀ t ∈ Upper.cap xs, n ≤ t.eval root) ↔ (∀ t ∈ xs, n ≤ t.eval root) := by
