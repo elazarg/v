@@ -239,8 +239,9 @@ The checker tracks the input path from which the words came. It follows
 that path through moves, reads, reservation, cancellation and published
 equalities. A write, trim, fill or mutable loan forgets the origin.
 Consequently a program can restore every word and still fail to prove
-preservation. General transformations such as sorting need a separate
-proof or a concrete delivery check. These observations cost no V steps
+preservation. General transformations need a separate proof, as in
+[sorted insertion](Refinement.md), or a concrete delivery check.
+These observations cost no V steps
 or cells, and the checker never compares runtime arrays to infer a clause.
 
 Each type can declare up to 64 measures and sequences in total. Each

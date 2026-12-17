@@ -10,6 +10,7 @@ from source import ROOT, expect, invoke
 
 LIB = ROOT / "lib/insert.vlib"
 EXAMPLE = ROOT / "examples/insert.v"
+APPEND = ROOT / "examples/lib/append-only.vlib"
 MAX = (1 << 32) - 1
 
 
@@ -30,6 +31,12 @@ def boundary():
     refused = invoke("trace", EXAMPLE, 18, 6, 1)
     for part in ("reserve 1 -> refused", "words=[1,6]", "words=[0]", "grant=18 work=18"):
         expect(part, refused)
+    # This provider passes the automatic clauses but fails the separate
+    # insertion law. Replay the same counterexample in a real pool.
+    invoke("check", APPEND, "--against", LIB)
+    failure = invoke("relink", EXAMPLE, LIB, APPEND, reject=True)
+    expect("at 7 cells", failure)
+    expect("observed drops=[[1,6,4],[1]]", failure)
 
 
 def compare(path, value):

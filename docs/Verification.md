@@ -32,7 +32,7 @@ lake env lean tests/Audit.lean
    evidence that the reference sweep succeeded. [`Store.interval`](../V/Stable.lean)
    explains why the sweep may skip cell counts between allocation changes.
 4. Read [`Parsed.header_sound`](../V/SourceClaims.lean) for the conclusion.
-   The [axiom audit](../tests/Audit.lean) checks imported V and Main
+   The [axiom audit](../tests/Audit.lean) checks imported V, Proofs and Main
    declarations against `propext`, `Classical.choice` and `Quot.sound`.
    It does not check that a file expresses its author's intent.
 
@@ -89,6 +89,17 @@ words directly. [Satisfies.contents_eq](../V/Post/Path.lean) gives list
 equality on a reached result path. [Post.rebase_sound](../V/Post.lean)
 transports the input origin through a call. [Clause.covers_sound](../V/Post/Compare.lean)
 preserves these clauses under replacement.
+
+## Data laws for library code
+
+The [sorted insertion proof](Refinement.md) embeds the shipped V library
+and proves its exact data transformation for sorted inputs of arbitrary
+length. [Signature.certifies_iff](../V/Refinement.lean) reuses the ordinary
+contract of a matching provider. [Import.substituteWith](../V/Refinement.lean)
+applies the link theorem to clients that require the additional law.
+These proofs depend on the included source text and V elaboration.
+They do not verify the filesystem loader or establish an independent
+semantics for the source language.
 
 ## Demonstrations
 

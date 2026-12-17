@@ -85,8 +85,10 @@ ascending array and a word. The left exit returns the extended array
 with the value inserted after its equals. A caller with at least one
 spare slot is guaranteed the left exit. Success adds exactly one
 initialized word and leaves at least the old spare minus one. Refusal
-preserves both measures and every initialized word in order. The success
-clause leaves sortedness open. For input length `s`, the public contract includes
+preserves both measures and every initialized word in order. The V clauses
+leave sortedness open. A [Lean proof](../docs/Refinement.md) verifies
+the exact insertion and the storage needed for success against this file.
+For input length `s`, the public contract includes
 dispatch and allows `12s+23` steps, `2s+3` extra cells, two frames and
 growth of one word. See the [client](../examples/insert.v) and
 [boundary tests](../tests/insert.py).
@@ -138,5 +140,6 @@ destination keeps its previous contents and capacity.
 
 The checker proves the declared resource and owner contracts. The
 [library tests](../tests/library.py) check prices and concrete data.
-Algorithm descriptions such as sortedness and the returned top word
-are specifications that need a separate argument for arbitrary inputs.
+Claims about arbitrary inputs, such as the order of a merged stream or
+the word returned by a pop, need a separate argument like the
+[proof for sorted insertion](../docs/Refinement.md).

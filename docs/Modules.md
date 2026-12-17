@@ -281,9 +281,10 @@ proves that a caller can always afford to drop an imported result.
 `Import.substitute` takes that client proof and a successful `conforms`
 check, resolves the source procedures, and applies `Prog.link_sound`.
 A caller can rely on promised exit tags, bounds and sequence equalities.
-For example, insertion preserves every word on refusal. The ordering
-of the successful result still needs a separate proof or a check of
-the linked pool.
+For example, insertion preserves every word on refusal. To rely on
+ordering after success, a Lean client can [require a data law](Refinement.md).
+`Import.substituteWith` requires a proof for the provider selected for each
+slot. A named pool can also check its own concrete delivery with `relink`.
 
 ## Loader limits and tests
 

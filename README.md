@@ -56,6 +56,8 @@ can refuse growth. When the input has spare capacity its contract
 guarantees success and a result one word longer. On refusal,
 [`ensures xs.right.contents == xs.contents`](docs/Postconditions.md#preserving-initialized-words)
 guarantees the original words in order for every input and pool size.
+A [companion Lean proof](docs/Refinement.md) checks the library source
+and proves the exact result on success for every sorted input.
 
 The [stack client](examples/lib/stack-replace.vlib) proves that a pop
 from a nonempty stack makes room for the next push. It can reason
@@ -292,8 +294,9 @@ equality of initialized sequences, bounds on owner measures and exits conditiona
 on input length, spare capacity or reservation width. [Portable admission](V/Portable.lean)
 uses the procedure contracts at every call in the compiled client.
 [Import.substitute](V/Imports.lean) also supports hand-written Lean
-proofs against abstract imports. General predicates on arbitrary data
-still require Lean. Use `relink` to check a named pool's delivery
+proofs against abstract imports. [Import.substituteWith](V/Refinement.lean)
+lets those proofs require additional data laws established in Lean.
+Use `relink` to check a named pool's delivery
 and concrete budget after changing a provider file. An unannotated pool makes no delivery
 promise. `compare` observes array drops, which can miss differences in
 intermediate states. Hardware backends, device I/O and task slots stay
