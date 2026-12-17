@@ -1,4 +1,4 @@
-import V.Loan.Program
+import V.Loan.Bound
 
 /-!
 # Checking symbolic loan prices
@@ -280,15 +280,26 @@ theorem aligned_sound {x y : Bound} (h : aligned x y = true) (n : Nat) :
 
 end Compare
 
-def fits (f : Func) (b : Bound) : Bool :=
-  Compare.aligned f.body.bound b || [0,1,2,4,8].any (Compare.verify f.body.bound b)
+def Bound.fits (a b : Bound) : Bool :=
+  Compare.aligned a b || [0,1,2,4,8].any (Compare.verify a b)
 
-theorem fits_sound {f : Func} {b : Bound} (h : fits f b = true) (n : Nat) :
-    f.cost n ≤ b.eval n := by
+theorem Bound.fits_sound {a b : Bound} (h : a.fits b = true) (n : Nat) :
+    a.eval n ≤ b.eval n := by
   simp only [fits, Bool.or_eq_true] at h
   rcases h with same | checked
   · exact Compare.aligned_sound same n
   · obtain ⟨_, _, ok⟩ := List.any_eq_true.mp checked
     exact Compare.verify_sound ok n
+
+/-- A published bound carries evidence of coverage at every length. -/
+structure Quote (actual : Bound) where
+  bill : Bound
+  valid : ∀ n, actual.eval n ≤ bill.eval n
+  deriving Repr
+
+def Quote.exact (a : Bound) : Quote a := ⟨a, fun _ => Nat.le_refl _⟩
+
+def Quote.publish {a : Bound} (q : Quote a) (b : Bound) (h : q.bill.fits b = true) : Quote a :=
+  ⟨b, fun n => Nat.le_trans (q.valid n) (Bound.fits_sound h n)⟩
 
 end V.Loan

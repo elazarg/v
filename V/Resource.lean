@@ -269,6 +269,9 @@ theorem Valid.join (h : x.Valid) (k : y.Valid) : (x.join y).Valid :=
 
 def tick (n : Nat) : Usage := ⟨.ofGate n 0, .zero, .zero⟩
 
+theorem tick_mono {n m : Nat} (h : n ≤ m) : (Usage.tick n).Le (.tick m) :=
+  ⟨⟨h, by simp [Usage.tick, Demand.ofGate, h]⟩, .refl _, .refl _⟩
+
 @[simp] theorem tick_zero : tick 0 = zero := rfl
 
 @[simp] theorem tick_seq (m n : Nat) : (tick m).seq (tick n) = tick (m+n) := by

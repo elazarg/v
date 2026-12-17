@@ -9,6 +9,9 @@ namespace V.Scalar
 def Helper.publish (h : Helper) (n : Nat) (ok : h.upper ≤ n) : Helper :=
   { h with upper := n, bounded := fun xs => Nat.le_trans (h.bounded xs) ok }
 
+def Helper.budget (h : Helper) (n : Nat) (ok : h.cost ≤ n) : Helper :=
+  { h with cost := n, covered := Nat.le_trans h.covered ok }
+
 namespace Parse
 open WordCode
 
@@ -115,10 +118,7 @@ def helper (helpers : List Helper) : Parser Helper := do
   let params ← parameters
   expect "returns"
   expect "word"
-  expect "steps"
-  let ceiling ← if ← accept "infer" then pure none else do
-    expect "at_most"
-    pure (some (← naturalLiteral))
+  let policy ← stepPolicy naturalLiteral
   let mut bound := none
   let mut claim := none
   for _ in [:2] do
@@ -145,8 +145,12 @@ def helper (helpers : List Helper) : Parser Helper := do
     | some t => match a.certify fn params t with
       | .ok checked => pure checked
       | .error msg => throw msg
-  if let some limit := ceiling then
-    if h.cost > limit then throw s!"'{fn}' needs {h.cost} steps, above {limit}"
+  let h ← match policy with
+    | .infer => pure h
+    | .check limit | .publish limit => do
+      if ok : h.cost ≤ limit then
+        if let .publish _ := policy then pure (h.budget limit ok) else pure h
+      else throw s!"'{fn}' needs {h.cost} steps, above {limit}"
   if ok : h.upper ≤ upper then return h.publish upper ok
   throw s!"'{fn}' result bound {h.upper} exceeds {upper}"
 

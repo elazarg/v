@@ -51,67 +51,38 @@ theorem word_run {a b : Scalar.Helper} (h : wordFits a b = true) (args : List Sc
   exact ⟨Nat.le_trans (a.paid args) work, Nat.le_trans (a.bounded args) val⟩
 
 def loanFits (a b : Loan.Func) : Bool :=
-  decide (signatureLoan a = signatureLoan b) && Loan.fits a b.body.bound
+  decide (signatureLoan a = signatureLoan b) && Loan.fits a b.quote.bill
 
 theorem loanFits_sound {a b : Loan.Func} (h : loanFits a b = true) :
     signatureLoan a = signatureLoan b ∧ ∀ n, a.cost n ≤ b.cost n := by
   simp only [loanFits, Bool.and_eq_true, decide_eq_true_eq] at h
   exact ⟨h.1, Loan.fits_sound h.2⟩
 
-private theorem tick_mono {n m : Nat} (h : n ≤ m) : (Usage.tick n).Le (.tick m) :=
-  ⟨⟨h, by simp [Usage.tick, Demand.ofGate, h]⟩, .refl _, .refl _⟩
-
 theorem loan_run {a b : Loan.Func} (h : loanFits a b = true) (buf readers args) :
     (a.execute buf readers args).2.Le (.tick (b.cost (Loan.limit buf readers))) :=
-  (a.sound buf readers args).trans (tick_mono ((loanFits_sound h).2 _))
+  (a.sound buf readers args).trans (Usage.tick_mono ((loanFits_sound h).2 _))
 
-/-- Preserve joins when translating stream costs and widths into the common
-polynomial comparison language. -/
-def translate : Stream.Formula → Loan.Bound
-  | .affine k c => .add (.mul (.lit k) .size) (.lit c)
-  | .add a b => .add (translate a) (translate b)
-  | .worst a b => .join (translate a) (translate b)
-  | .visits k a => .mul (.mul (.lit k) .size) (translate a)
-
-theorem translate_eval (x : Stream.Formula) (n : Nat) : (translate x).eval n = x.eval n := by
-  induction x <;> simp_all [translate, Loan.Bound.eval, Stream.Formula.eval]
-
-/-- Comparing corresponding arms can succeed even when a single polynomial
-upper envelope for a maximum would be too expensive. -/
-abbrev aligned := Loan.Compare.aligned
-
-theorem aligned_sound {x y : Loan.Bound} (h : aligned x y = true) (n : Nat) :
-    x.eval n ≤ y.eval n := Loan.Compare.aligned_sound h n
-
-def formulaFits (a b : Stream.Formula) : Bool :=
-  let x := translate a.simplify
-  let y := translate b.simplify
-  aligned x y || [0,1,2,4,8].any (Loan.Compare.verify x y)
+def formulaFits (a b : Stream.Formula) : Bool := a.bound.fits b.bound
 
 theorem formulaFits_sound {a b : Stream.Formula} (h : formulaFits a b = true) (n : Nat) :
     a.eval n ≤ b.eval n := by
-  rw [← a.simplify_eval, ← b.simplify_eval, ← translate_eval, ← translate_eval b.simplify]
-  simp only [formulaFits, Bool.or_eq_true] at h
-  rcases h with same | checked
-  · exact aligned_sound same _
-  · obtain ⟨_, _, ok⟩ := List.any_eq_true.mp checked
-    exact Loan.Compare.verify_sound ok _
+  simpa only [Stream.Formula.bound_eval] using Loan.Bound.fits_sound h n
 
 def streamFits (a b : Stream.Func) : Bool :=
   decide (signatureStream a = signatureStream b) &&
-    formulaFits (a.body.bound true) (b.body.bound true) &&
-    formulaFits (a.body.bound false) (b.body.bound false)
+    a.work.bill.fits b.work.bill &&
+    a.output.bill.fits b.output.bill
 
 theorem streamFits_sound {a b : Stream.Func} (h : streamFits a b = true) :
     signatureStream a = signatureStream b ∧ ∀ n, a.cost n ≤ b.cost n ∧ a.width n ≤ b.width n := by
   simp only [streamFits, Bool.and_eq_true, decide_eq_true_eq] at h
-  exact ⟨h.1.1, fun n => ⟨formulaFits_sound h.1.2 n, formulaFits_sound h.2 n⟩⟩
+  exact ⟨h.1.1, fun n => ⟨Loan.Bound.fits_sound h.1.2 n, Loan.Bound.fits_sound h.2 n⟩⟩
 
 theorem stream_run {a b : Stream.Func} (h : streamFits a b = true)
     (rs : Stream.Readers) (args : List Scalar.Word) (n : Nat) (ok : ∀ xs ∈ rs, xs.length ≤ n) :
     (a.pass rs args).2.Le (.tick (b.cost n)) ∧ (a.run rs args).1.length ≤ b.width n := by
   obtain ⟨work, width⟩ := (streamFits_sound h).2 n
-  exact ⟨(a.work_bounded rs args n ok).trans (tick_mono work),
+  exact ⟨(a.work_bounded rs args n ok).trans (Usage.tick_mono work),
     Nat.le_trans (a.bounded rs args n ok) width⟩
 
 def covers {α : Type} (fits : α → α → Bool) (impl spec : List α) : Bool :=
@@ -143,9 +114,9 @@ def reason (impl spec : Library) : String := Id.run do
   for b in spec.streams do
     let some a := impl.streams.find? (·.name == b.name) | return missing impl "stream" b.name
     if signatureStream a != signatureStream b then return s!"'{b.name}' changed stream signature"
-    unless formulaFits (a.body.bound true) (b.body.bound true) do
+    unless a.work.bill.fits b.work.bill do
       return s!"'{b.name}' pass price unproved ({a.formula} <= {b.formula})"
-    unless formulaFits (a.body.bound false) (b.body.bound false) do
+    unless a.output.bill.fits b.output.bill do
       return s!"'{b.name}' width unproved ({a.widthFormula} <= {b.widthFormula})"
   return "incompatible exports"
 

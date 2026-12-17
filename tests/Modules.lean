@@ -1,4 +1,4 @@
-import V.Project
+import V.Public
 
 open V.Modules
 open System (FilePath)
@@ -103,9 +103,12 @@ private def fixture (dir : FilePath) : IO Unit := do
   reject (dir / "many") "source files"
 
 private def checkPrice (path key : String) (n : Nat) (expected formula : String) : IO Unit := do
-  let (lib, rest) ← IO.ofExcept (← read path)
+  let files ← IO.ofExcept (← graph path)
+  let .ok project := elaborate files | throw (IO.userError "elaboration failed")
+  let lib := project.lib
   let line ← IO.ofExcept (price lib key n)
-  unless line == expected && (describe lib).contains formula && rest.head? == some "pool" do
+  unless line == expected && (project.describe true).contains formula &&
+      project.tail.head? == some "pool" do
     throw (IO.userError s!"incorrect price or missing pool in {path}, got {line}")
   if (price lib "missing" 0).isOk then throw (IO.userError "priced a missing name")
 

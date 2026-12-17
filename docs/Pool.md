@@ -130,6 +130,10 @@ proc record(array dst, saved misses, word sample) {
 
 Omit `returns` to return every owner in parameter order under the same
 name. Otherwise write a list such as `returns (array data, saved total)`.
+Pass word expressions directly in all call positions. The callee
+signature identifies the word arguments. In `call f(a, word(7));` the
+expression `word(7)` calls a helper named `word`.
+
 A call such as `call f(a, 8) as (out, count);` names the results explicitly.
 Without `as`, returned parameters keep their caller names. New results
 take their declared names. A result cannot overwrite another live owner.
@@ -188,7 +192,8 @@ uses spare capacity after cancellation.
 
 ## Procedure ceilings
 
-Use `check` on a library to inspect the inferred contract. Inference
+Use `interface` on a library to inspect its public contracts. See the
+[portable pricing worksheet](Portable.md) for a worked example. Inference
 uses the public ceiling at every nested procedure call. A procedure
 may also publish a checked ceiling after its signature, as in
 [record.vlib](../examples/lib/record.vlib).

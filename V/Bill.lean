@@ -17,18 +17,13 @@ def Bill.describe (b : Bill) : String :=
 def Bill.covers (a b : Bill) : Bool :=
   decide (a.growth ≤ b.growth ∧ a.offer.cells.peak ≤ b.offer.cells.peak ∧
     a.offer.frames.peak ≤ b.offer.frames.peak) &&
-  (Modules.Replacement.aligned a.offer.steps b.offer.steps ||
-    [0,1,2,4,8].any (Loan.Compare.verify a.offer.steps b.offer.steps))
+  a.offer.steps.fits b.offer.steps
 
 theorem Bill.refines {a b : Bill} (ok : a.covers b = true) :
     a.allowance.Le b.allowance := by
-  simp only [covers, Bool.and_eq_true, decide_eq_true_eq, Bool.or_eq_true] at ok
+  simp only [covers, Bool.and_eq_true, decide_eq_true_eq] at ok
   obtain ⟨⟨g,c,f⟩, prices⟩ := ok
-  have price : ∀ m, a.offer.steps.eval m ≤ b.offer.steps.eval m := by
-    rcases prices with same | proof
-    · exact Modules.Replacement.aligned_sound same
-    · obtain ⟨_,_,cert⟩ := List.any_eq_true.mp proof
-      exact Loan.Compare.verify_sound cert
+  have price := Loan.Bound.fits_sound prices
   refine ⟨g, fun n => ?_⟩
   have := price n
   simp only [allowance, Offer.atSize, Usage.Le, Demand.Le, Demand.ofGate]
@@ -56,7 +51,7 @@ theorem Bill.covers_sound {a b : Bill} (ok : a.covers b = true) (n : Nat) :
   exact ⟨g, Nat.add_le_add_left steps n, Nat.add_le_add_left c (2*n), f⟩
 
 theorem Bill.refl (b : Bill) : b.covers b = true := by
-  simp [covers]
+  simp [covers, Loan.Bound.fits]
 
 open Scalar.Parse (Parser pop accept expect amount)
 

@@ -62,11 +62,17 @@ Both frontends use the same typed block and receipt checks.
 
 | Command | Evidence required and conclusion |
 | --- | --- |
-| Library `check`, `price` | For elaborated definitions, [`Scalar.Helper`](../V/ScalarExpr.lean) carries proofs of cost, range and any exact formula. [`Loan.Func.sound`](../V/Loan/Program.lean) bounds work at the maximum input length and [`index_safe`](../V/Loan/Safety.lean) excludes invalid accesses. [`Stream.Func.work_bounded` and `bounded`](../V/Stream/Sound.lean) bound one pass and emissions when each reader fits the size. |
+| Library `interface`, `check`, `price` | For elaborated definitions, [`Scalar.Helper`](../V/ScalarExpr.lean) carries proofs of cost, range and any exact formula. [`Loan.Func.sound`](../V/Loan/Program.lean) bounds work at the maximum input length and [`index_safe`](../V/Loan/Safety.lean) excludes invalid accesses. [`Stream.Func.work_bounded` and `bounded`](../V/Stream/Sound.lean) bound one pass and emissions when each reader fits the size. |
 | Procedure `check`, `price` | Given a bound on logical input size, [`Procedure.billed`](../V/Provider.lean) covers dispatch, work and growth. [`Procedure.sound` and `obeys_declared`](../V/Pool.lean) cover the linked estimate and resolved exit clauses respectively. |
 | `next`, `if fits` | Given a resolved method and sufficient size bound, its bill covers the method. [`Next.test_run`](../V/NextTest.lean) checks the actual handle size. [`Next.dispatch_sound`](../V/Next.lean) proves admission for a typed implementation with matching arguments and a sufficient budget. See L3 below. |
 | `check NEW --against OLD` | [`Compatible`](../V/SourceClaims.lean) includes nominal types, public measure paths and methods, procedure conformance and a successful library check. [`Modules.against_sound`](../V/Replace.lean) and [`Named.conforms_sound`](../V/Provider.lean) give matching exports with the checked bounds, word formulas and procedure clauses. |
-| `relink` | [`relinkGraphs`](../Main.lean) returns evidence of [`Relinked`](../V/SourceClaims.lean) for the loaded graphs and chosen path. The replacement is compatible and both registries have the same client path and pool tokens. `Parsed.relink_sound` proves both satisfy the original header, including any exact drops, at every covered size. A headerless client has no delivery guarantee. |
+| `relink` | [`relinkGraphs`](../Main.lean) returns evidence of [`Relinked`](../V/SourceClaims.lean) for the loaded graphs and chosen path. [`Rewire.edges` and `unique_paths`](../V/Modules.lean) describe the substituted sources and their unique canonical paths. The provider selected in the rebuilt registry is compatible and both registries have the same client path and pool tokens. `Parsed.relink_sound` proves both satisfy the original header, including any exact drops, at every covered size. A headerless client has no delivery guarantee. |
+
+[`Bound.fits_sound` and `Quote.publish`](../V/Loan/Compare.lean) justify
+the polynomial ceilings for loans and streams. [Formula.bound_eval](../V/Stream/Formula.lean)
+connects the stream's work and emission formulas to those same bounds.
+The [public view](../V/Public.lean) renders the selected bindings and
+their signatures. Text formatting remains outside the proof boundary.
 
 [Amount.le_iff](../V/Amount.lean) characterizes comparison for independent
 natural observations. `eval_join` proves pointwise maximum and `shift_ref`
@@ -75,7 +81,7 @@ connects successive changes to the resource algebra. The
 cover changes to length, width and spare.
 [Analysis.loop_sound](../V/Iteration.lean) relates repeated analysis to
 the interpreter, including loss of precision when its allowance runs out.
-[Fact.check_sound](../V/Post/Shape.lean) checks the provider's clauses.
+[Fact.check_sound](../V/Post/Split.lean) checks the provider's clauses.
 [Fact.publish_sound](../V/Post.lean) justifies the caller's deductions.
 These theorems concern resolved observations. Equality is elaborated
 into a lower and an upper bound before checking.

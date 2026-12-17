@@ -40,7 +40,7 @@ theorem follow_le (p rest : Block) (n : Nat) :
   | branch t x y =>
     simp only [follow]
     split <;> (try split) <;>
-      simp only [bound, Bound.eval_plus, Bound.eval_choice, Bound.eval] <;> omega
+      simp only [bound, compute, Bound.eval_plus, Bound.eval_choice, Bound.eval] <;> omega
   | _ => exact Nat.le_refl _
 
 private def resume (r : State len × Usage) (k : State len → Nat → State len × Usage)

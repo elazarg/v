@@ -1,7 +1,8 @@
 # Source libraries
 
-Use `use "relative/path";` before declarations. An optional single
-`export` list selects the names a file publishes. For example, a library
+Write `use "relative/path";` before declarations. A single optional
+`export` list follows all imports and precedes every declaration,
+including `linear`. It selects the public names across all categories. For example, a library
 named `offset.v` can keep its normalization helper private.
 
 ```v
@@ -64,13 +65,57 @@ loan encode n=4 steps=37
 stream gather n=3 pass_steps=29 width=3
 ```
 
-Use `check` on a library to list its exported formulas, public measure
-names and [procedure postconditions](Postconditions.md). A word price
+Use `v interface LIBRARY` to see all public declarations with
+parameter and result types, prices, measures, resumption methods and
+[procedure postconditions](Postconditions.md). This view omits bodies,
+private definitions and the representation of opaque owners. It is
+written for callers. The provider check can also see private layout and
+measure paths. Equal listings alone do not establish compatibility.
+`check` prints a compact version with the same call signatures. A word price
 covers the function body. For a loan, `n` bounds the initialized lengths
 of the target and each reader. For a stream, it bounds reader lengths.
 A stream reports work for one pass and the maximum number of emitted
 words. A pool accounts for call overhead, reservation and any additional
 passes. See [word helpers](Scalar.md) and [streams](Stream.md).
+
+## Publishing a price
+
+A caller uses the published bound. The provider chooses how to set it.
+
+| Declaration | Check performed | Public price |
+| --- | --- | --- |
+| `steps infer` | Infer the price | Inferred price |
+| `steps at_most P` | Prove the inferred price fits P | Inferred price |
+| `budget steps P` | Prove the inferred price fits P | P |
+| Stream `budget steps P width W` | Also prove the emission bound fits W | P per pass and W words |
+
+For example, save this library as `before.vlib`. Make a second copy
+called `after.vlib` with `return x + 0;` in the first function.
+
+```v
+fn ident(word x) returns word budget steps 20 ensures result == x { return x; }
+fn twice(word x) returns word steps infer { return ident(ident(x)); }
+```
+
+```sh
+v=.lake/build/bin/v
+"$v" interface before.vlib
+"$v" price after.vlib ident 0
+"$v" check after.vlib --against before.vlib
+```
+
+Both versions publish 20 steps for `ident` and 42 for `twice`.
+The first implementation of `ident` needs two steps and the second
+needs four. With `steps at_most 20` both bodies pass the local check,
+but the second price exceeds the first. `price` prints the published
+price first. A separate inferred line shows the body's estimate at that
+size when it differs. This estimate can itself include public calls.
+
+Word helpers use a constant P. Loans and streams can use the same
+[polynomial syntax](Loan.md#prices-and-guarantees) as step ceilings.
+Procedures publish a [complete resource budget](Pool.md) with growth,
+cells and frames. The [worksheet](Portable.md) explains the accounting
+when combining procedure budgets in a pool.
 
 ## Checking replacement
 
@@ -197,9 +242,18 @@ pool header. An added export can conflict with an importer even when
 the provider alone passes `--against`. No file is modified. For a concrete data guarantee, give the
 pool a `delivers` clause as in [the sample log](Log.md). Without a header,
 relinking checks elaboration and reports the new inferred budget.
+
+Relinking redirects every import of the old canonical path before
+elaborating the replacement graph. Shared files have one binding
+regardless of import order. A replacement which depends directly or
+indirectly on the old provider would create a cycle and is rejected.
+Replacing a file with itself is allowed. A module present in both loads
+must have the same import paths and tokens. File and depth limits also
+apply to the combined graph.
+
 The [relink certificate](../V/SourceClaims.lean) records the original
-registry, the provider selected by path, compatibility and the rebuilt
-registry. The client path and pool tokens must match. `Parsed.relink_sound`
+registry, the source substitution, the rebuilt registry and compatibility
+of the provider selected from that rebuilt registry. The client path and pool tokens must match. `Parsed.relink_sound`
 then gives the original header guarantee for both programs at every
 allowed storage size. A header without `delivers` permits different data.
 
@@ -226,7 +280,7 @@ contents still require a separate proof or a check of the linked pool.
 Sources are regular UTF-8 files of at most 65,536 bytes. The loader
 rejects NULs, absolute import paths, cycles, more than 64 files including
 the root, import chains longer than 32 files, over 64 direct imports or
-more than 256 visible functions. Imported paths can use `..`. Run
+more than 256 visible definitions. Imported paths can use `..`. Run
 programs from trusted source trees. The loader does not confine relative
 paths to a project directory.
 

@@ -110,6 +110,8 @@ structure Call where
   args : Args
   finish : Option Index
   result : Option String
+  /-- The resolved callee's public price, including any nested calls. -/
+  bill : Bound
   deriving Repr
 
 inductive Flow where

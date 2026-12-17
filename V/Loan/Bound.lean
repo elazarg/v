@@ -95,7 +95,7 @@ def choice : Bound → Bound → Bound
   unfold choice
   split <;> (try split) <;> simp only [eval] at * <;> omega
 
-private def render (p : Nat) : Bound → String
+def render (p : Nat) : Bound → String
   | .lit k => toString k
   | .size => "n"
   | .depth => "bits(n)"

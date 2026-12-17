@@ -28,7 +28,11 @@ the same declaration using a named state record and a pool call.
 The signature takes one `mut array` first, then any `array` readers, then
 any `word` parameters. Omit `returns word` for a stream with no result.
 Use `steps infer` in either case. Only a stream promising a word ends in a
-`return expression;` at the top level.
+`return expression;` at the top level. `steps at_most P` checks a ceiling
+on one pass. To [publish stable prices](Modules.md#publishing-a-price)
+for both work and output count, write `budget steps P width W`.
+For example, the framing stream above fits `budget steps 12*n + 10 width 2*n + 2`.
+The caller's `upto` still limits the requested output allocation.
 
 - `let sum = seed;` introduces mutable local state. A record such as
   `state acc { sum = seed; count = 0; }` groups several words. Use

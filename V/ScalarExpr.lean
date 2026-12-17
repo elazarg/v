@@ -115,9 +115,11 @@ def limit (fuel : Nat) (r : α × Nat) : Option (α × Nat) :=
 structure Helper where
   name : String
   params : List String
-  cost : Nat
+  inferred : Nat
+  cost : Nat := inferred
+  covered : inferred ≤ cost := by exact Nat.le_refl _
   run : List Word → Word × Nat
-  paid : ∀ xs, (run xs).2 ≤ cost
+  metered : ∀ xs, (run xs).2 ≤ inferred
   within : List Word → Nat → Option (Word × Nat) := fun xs n => limit n (run xs)
   within_spec : ∀ xs n, within xs n = limit n (run xs) := by intros; rfl
   upper : Nat
@@ -125,6 +127,9 @@ structure Helper where
   result : Option (Term Nat) := none
   correct : ∀ xs t, result = some t → (run xs).1 = t.eval (values xs) := by
     intros; contradiction
+
+theorem Helper.paid (h : Helper) (xs : List Word) : (h.run xs).2 ≤ h.cost :=
+  Nat.le_trans (h.metered xs) h.covered
 
 def Helper.eval (h : Helper) (xs : List Word) : Word := (h.run xs).1
 

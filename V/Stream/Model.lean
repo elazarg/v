@@ -1,4 +1,4 @@
-import V.Core
+import V.Stream.Formula
 import V.Scalar
 
 /-! A stream is a pure, bounded visit over immutable readers. The same program
@@ -122,28 +122,6 @@ def sem : Sem Op
   | _, _, .step a, f, _ => (a.apply f, .tick a.cost)
   | _, _, .test rs g, f, _ => (g.choose rs f, .tick g.cost)
 
-/-- One symbolic expression serves both numerical evaluation and printing. -/
-inductive Formula where
-  | affine (slope base : Nat)
-  | add (a b : Formula)
-  | worst (a b : Formula)
-  | visits (factor : Nat) (each : Formula)
-
-def Formula.lit (k : Nat) : Formula := .affine 0 k
-
-def Formula.eval (n : Nat) : Formula → Nat
-  | .affine k c => k * n + c
-  | .add a b => eval n a + eval n b
-  | .worst a b => max (eval n a) (eval n b)
-  | .visits k a => k * n * eval n a
-
-theorem Formula.mono (f : Formula) {n m : Nat} (h : n ≤ m) : f.eval n ≤ f.eval m := by
-  induction f with
-  | affine k c => exact Nat.add_le_add_right (Nat.mul_le_mul_left k h) c
-  | add _ _ ih ik => exact Nat.add_le_add ih ik
-  | worst _ _ ih ik => simp only [eval]; omega
-  | visits k _ ih => exact Nat.mul_le_mul (Nat.mul_le_mul_left k h) ih
-
 inductive Block where
   | skip
   | step (a : Act)
@@ -177,6 +155,8 @@ structure Func where
   params : List String
   returnsWord : Bool
   body : Block
+  work : Loan.Quote (body.bound true).bound
+  output : Loan.Quote (body.bound false).bound
 
 def Func.start (f : Func) (rs : Readers) (args : List Word) : Frame :=
   let sizes := (f.readers.zip rs).map fun (key,xs) => ("len(" ++ key ++ ")", BitVec.ofNat 32 xs.length)
@@ -189,14 +169,14 @@ def Func.run (f : Func) (rs : Readers) (args : List Word) : List Word × Word :=
   let result := (f.pass rs args).1
   (result.output.reverse, result.env "$result")
 
-def Func.cost (f : Func) (n : Nat) := (f.body.bound true).eval n
+def Func.cost (f : Func) (n : Nat) := f.work.bill.eval n
 
-def Func.width (f : Func) (n : Nat) := (f.body.bound false).eval n
+def Func.width (f : Func) (n : Nat) := f.output.bill.eval n
 
 theorem Func.mono (f : Func) {n m : Nat} (h : n ≤ m) : f.cost n ≤ f.cost m :=
-  Formula.mono _ h
+  Loan.Bound.mono _ h
 
 theorem Func.width_mono (f : Func) {n m : Nat} (h : n ≤ m) : f.width n ≤ f.width m :=
-  Formula.mono _ h
+  Loan.Bound.mono _ h
 
 end V.Stream

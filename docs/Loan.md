@@ -144,6 +144,10 @@ structures, running time and memory are outside the resource model.
 `steps at_most` checks a sum of products of natural constants, `n` and
 `bits(n)`, with parentheses. It leaves the inferred price available to
 clients. For example, `9*n` fails on encode at zero, and `9*n+1` passes.
+Use [`budget steps P`](Modules.md#publishing-a-price) to publish P itself.
+A loan calling an earlier definition uses its published price even
+when the compiler expands the callee's body. The expanded
+body retains an independent checked estimate for execution.
 The checker first compares matching syntax, allowing smaller constants
 and either pairing of the arms of a maximum. This also applies to stream
 and procedure replacement. If that comparison fails, it tries shifts 0,

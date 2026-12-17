@@ -1,3 +1,4 @@
+import V.Loan.Compare
 import V.Loan.Address
 
 /-!
@@ -35,14 +36,20 @@ def indexOK (g : Bounds) : Block → Bool
   | .partition q => free g q.result
   | .inlineCall c x => c.allowed g && x.indexOK []
 
-def bound : Block → Bound
+/-- The executable quote follows the expanded body. The interface quote
+stops at each inlined call and uses the callee's published price. -/
+def compute (useBills : Bool) : Block → Bound
   | .skip => .lit 0
   | .act a => .lit a.cost
-  | .seq x y => x.bound.plus y.bound
-  | .branch t yes no => (Bound.lit t.cost).plus (yes.bound.choice no.bound)
-  | .loop l body => .add (.mul ((Bound.lit 1).plus body.bound) l.limit) (.lit l.setup)
+  | .seq x y => (compute useBills x).plus (compute useBills y)
+  | .branch t yes no => (Bound.lit t.cost).plus
+      ((compute useBills yes).choice (compute useBills no))
+  | .loop l body => .add (.mul ((Bound.lit 1).plus (compute useBills body)) l.limit) (.lit l.setup)
   | .partition q => .add (.mul (.lit q.cost) .depth) (.lit 2)
-  | .inlineCall c body => (Bound.lit (c.args.cost + 1)).plus body.bound
+  | .inlineCall c body => (Bound.lit (c.args.cost + 1)).plus
+      (if useBills then c.bill else compute useBills body)
+
+def bound (b : Block) := b.compute false
 
 abbrev Program (len : Nat) := Prog (Op len) (State len) (State len)
 
@@ -92,24 +99,25 @@ private theorem tick_join (a b : Nat) :
 
 theorem quote (p : Block) (len n : Nat) :
     (p.compile len n).quote price = Usage.tick (p.bound.eval n) := by
+  unfold bound
   have zero : Usage.zero = Usage.tick 0 := rfl
   induction p with
   | skip | act => rfl
   | seq x y hx hy =>
     simp only [compile, Prog.quote, price, hx, hy, zero, tick_join, Nat.max_zero,
-      Usage.tick_seq, Nat.zero_add, bound, Bound.eval_plus]
+      Usage.tick_seq, Nat.zero_add, compute, Bound.eval_plus]
   | branch t yes no hy hn =>
-    simp only [compile, Prog.quote, price, hy, hn, tick_join, Usage.tick_seq, bound,
+    simp only [compile, Prog.quote, price, hy, hn, tick_join, Usage.tick_seq, compute,
       Bound.eval_plus, Bound.eval_choice, Bound.eval]
   | loop l body ih =>
     simp only [compile, Prog.quote, price, ih, zero, tick_join, Nat.max_zero,
-      Usage.tick_seq, Usage.times_tick, Nat.add_zero, bound, Bound.eval, Bound.eval_plus]
+      Usage.tick_seq, Usage.times_tick, Nat.add_zero, compute, Bound.eval, Bound.eval_plus]
     rw [Nat.add_comm l.setup]
   | inlineCall c body ih =>
-    simp only [compile, Prog.quote, price, ih, Usage.tick_seq, Nat.add_zero, bound,
-      Bound.eval_plus, Bound.eval]
+    simp only [compile, Prog.quote, price, ih, Usage.tick_seq, Nat.add_zero, compute,
+      Bound.eval_plus, Bound.eval, Bool.false_eq_true, ite_false]
   | partition q =>
-    simp only [compile, Prog.quote, price, Usage.times_tick, Usage.tick_seq, bound, Bound.eval]
+    simp only [compile, Prog.quote, price, Usage.times_tick, Usage.tick_seq, compute, Bound.eval]
     rw [Nat.add_comm 1, Nat.add_assoc]
 
 theorem sound (p : Block) {len : Nat} (n : Nat) (s : State len) (space : Nat) :
@@ -127,6 +135,7 @@ structure Func where
   returnsWord : Bool
   body : Block
   checked : body.indexOK [] = true
+  quote : Quote body.bound
   deriving Repr
 
 def limit (buf : List Word) (readers : List (List Word)) : Nat :=
@@ -134,11 +143,11 @@ def limit (buf : List Word) (readers : List (List Word)) : Nat :=
 
 namespace Func
 
-def cost (f : Func) (n : Nat) : Nat := f.body.bound.eval n
+def cost (f : Func) (n : Nat) : Nat := f.quote.bill.eval n
 
-def formula (f : Func) : String := toString f.body.bound
+def formula (f : Func) : String := toString f.quote.bill
 
-theorem mono (f : Func) {n m : Nat} (h : n ≤ m) : f.cost n ≤ f.cost m := f.body.bound.mono h
+theorem mono (f : Func) {n m : Nat} (h : n ≤ m) : f.cost n ≤ f.cost m := f.quote.bill.mono h
 
 def initial (f : Func) (buf : List Word) (readers : List (List Word)) (args : List Word) :
     State buf.length :=
@@ -160,7 +169,13 @@ theorem length (f : Func) (buf readers args) :
 
 theorem sound (f : Func) (buf readers args) :
     (f.execute buf readers args).2.Le (Usage.tick (f.cost (limit buf readers))) :=
-  f.body.sound _ _ _
+  (f.body.sound _ _ _).trans (Usage.tick_mono (f.quote.valid _))
 
 end Func
+
+def fits (f : Func) (b : Bound) : Bool := f.quote.bill.fits b
+
+theorem fits_sound {f : Func} {b : Bound} (h : fits f b = true) (n : Nat) :
+    f.cost n ≤ b.eval n := Bound.fits_sound h n
+
 end V.Loan

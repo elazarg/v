@@ -109,11 +109,14 @@ theorem Block.valid (b : Block) (rs : Readers) (n : Nat)
 theorem Func.work_bounded (f : Func) (readers : Readers) (args : List Word) (n : Nat)
     (h : ∀ xs ∈ readers, xs.length ≤ n) :
     (f.pass readers args).2.Le (.tick (f.cost n)) :=
-  (f.body.valid readers n h (f.start readers args) 0).1
+  (f.body.valid readers n h (f.start readers args) 0).1.trans
+    (Usage.tick_mono (by simpa only [Func.cost, Formula.bound_eval] using f.work.valid n))
 
 theorem Func.bounded (f : Func) (readers : Readers) (args : List Word) (n : Nat)
     (h : ∀ xs ∈ readers, xs.length ≤ n) : (f.run readers args).1.length ≤ f.width n := by
   have hlen := (f.body.valid readers n h (f.start readers args) 0).2
-  simpa only [run, pass, start, width, List.length_reverse, List.length_nil, Nat.zero_add] using hlen
+  refine Nat.le_trans ?_ (f.output.valid n)
+  simpa only [run, pass, start, Formula.bound_eval, List.length_reverse, List.length_nil,
+    Nat.zero_add] using hlen
 
 end V.Stream

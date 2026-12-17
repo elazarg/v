@@ -1,4 +1,4 @@
-import V.Loan.Compare
+import V.Loan.Price
 import V.Loan.Control
 import V.Loan.Isolation
 import V.Loan.Safety
@@ -205,7 +205,7 @@ def Context.call (ctx : Context) : Parser Block := do
   if ← accept "into" then
     unless f.returnsWord do throw s!"'{fn}' does not return a word"
     dest := some (← ctx.destination)
-  let call := Call.mk f.target readers.reverse f.params (.ofList args.reverse) finish dest
+  let call := Call.mk f.target readers.reverse f.params (.ofList args.reverse) finish dest f.quote.bill
   return .inlineCall call f.body
 
 def Context.simple (ctx : Context) (op : String) : Parser (Block × Context) := do
@@ -333,47 +333,6 @@ private def returns : Block → Bool
   | .branch _ a b => returns a && returns b
   | _ => false
 
-private def factor (nested : Parser Bound) : Parser Bound := do
-  match ← pop with
-  | "n" => return .size
-  | "bits" =>
-    expect "("
-    expect "n"
-    expect ")"
-    return .depth
-  | "(" =>
-    let b ← nested
-    expect ")"
-    return b
-  | t =>
-    unless t.utf8ByteSize ≤ 20 && t.toList.all Char.isDigit do
-      throw s!"expected a nonnegative coefficient, n or bits(n), found '{t}'"
-    let some k := t.toNat? | throw "invalid step coefficient"
-    return .lit k
-
-private def productTerm (nested : Parser Bound) : Parser Bound := do
-  let mut b ← factor nested
-  for _ in [:64] do
-    unless ← accept "*" do return b
-    b := .mul b (← factor nested)
-  throw "more than 64 factors in a step bound"
-
-private def polynomial : Nat → Parser Bound
-  | 0 => throw "step bound nested too deeply"
-  | depth+1 => do
-    let term := productTerm (polynomial depth)
-    let mut b ← term
-    for _ in [:128] do
-      unless ← accept "+" do return b
-      b := .add b (← term)
-    throw "more than 128 terms in a step bound"
-
-/-- Parse the expression following `steps at_most`. -/
-def ceiling : Parser Bound := do
-  let b ← polynomial 32
-  unless Compare.affordable b do throw "step bound exceeds polynomial comparison work limit"
-  return b
-
 private def failure (f : Func) (b : Bound) : String :=
   let msg := s!"cannot prove '{f.name}' step estimate {f.formula} ≤ {b}"
   match (List.range 9).find? (fun i => f.cost i > b.eval i) with
@@ -405,21 +364,25 @@ def function (helpers : List Helper) (earlier : List Func) : Parser Func := do
   expect ")"
   let returnsWord ← accept "returns"
   if returnsWord then expect "word"
-  let mut budget := none
-  if ← accept "steps" then
-    unless ← accept "infer" do
-      expect "at_most"
-      budget := some (← ceiling)
+  let policy ← stepPolicy ceiling (optional := true)
   let ctx : Context := { helpers, earlier, target, readers := readers.reverse,
                           returnsWord, vars := params.reverse }
   let body ← block 32 ctx
   if returnsWord && !returns body then throw s!"'{fn}' must return a word on every path"
-  let f ← if h : body.indexOK [] then
-    pure (Func.mk fn target ctx.readers ctx.vars returnsWord body h)
+  let checked ← if h : body.indexOK [] then
+    pure (Func.mk fn target ctx.readers ctx.vars returnsWord body h (.exact _))
   else throw s!"'{fn}' has an uncertified array access"
-  if let some b := budget then
-    unless fits f b do throw (failure f b)
-  return f
+  let estimate := body.compute true
+  if paid : fits checked estimate = true then
+    let f := { checked with quote := checked.quote.publish estimate paid }
+    match policy with
+    | .infer => return f
+    | .check b | .publish b =>
+      if ok : fits f b = true then
+        if let .publish _ := policy then return { f with quote := f.quote.publish b ok }
+        return f
+      throw (failure f b)
+  throw (failure checked estimate)
 
 end Elab
 

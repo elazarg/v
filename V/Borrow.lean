@@ -119,7 +119,7 @@ def loan (f : Loan.Func) (xs : Fields) (key : String) (rs : List (Reader xs)) (a
         have prev := Fact.Holds.fst h
         simpa only [Kind.measure, pair, bufferSize, editBuffer, Buffer.spare, f.length]
           using prev
-      formula := f.body.bound
+      formula := f.quote.bill
       agrees := fun _ => rfl
       price := f.cost
       mono := f.mono
@@ -168,8 +168,8 @@ def plan (f : Stream.Func) (xs : Fields) (key : String) (rs : List (Reader xs))
         exact ⟨_, List.mem_cons_self, ⟨h.fst.fst, trivial⟩, h.fst.snd⟩
       · erw [ite_eq_right fits]
         exact ⟨.inr m.fst, by simp, h.fst⟩
-    formula := Modules.Replacement.translate (f.body.bound true)
-    agrees := Modules.Replacement.translate_eval _
+    formula := f.work.bill
+    agrees := fun _ => rfl
     price := f.cost
     mono := f.mono
     actual := fun ((b,v),table) =>
@@ -203,8 +203,8 @@ def commit (f : Stream.Func) (xs : Fields) (key : String) (rs : List (Reader xs)
     describes := by
       rintro ⟨⟨p,v⟩,table⟩ root m h
       exact ⟨_, List.mem_singleton_self _, trivial, ⟨h.fst.fst, trivial⟩, h.fst.snd⟩
-    formula := Modules.Replacement.translate (f.body.bound true)
-    agrees := Modules.Replacement.translate_eval _
+    formula := f.work.bill
+    agrees := fun _ => rfl
     price := f.cost
     mono := f.mono
     actual := fun ((p,v),table) =>

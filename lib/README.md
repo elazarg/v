@@ -104,7 +104,8 @@ entry. A caller-supplied `saved` word has logical size zero.
 | `stackPop` | Left removes one word and frees one slot. An empty stack takes the right exit. | `s+8` | `2s` |
 
 The [exchange client](../examples/lib/stack-replace.vlib) uses the slot
-freed by a pop to guarantee the next push. It cannot open `Stack`.
+freed by a pop to guarantee the next push. It proves exact depth on
+either exit using only the public measures and methods of `Stack`.
 The [pool](../examples/stack.v) replaces 8 with 31 and reports the
 previous top. Four cells cover the full stack and the caller's saved word
 during the exchange.

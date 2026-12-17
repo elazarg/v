@@ -89,6 +89,23 @@ def amount : Parser Nat := do
   let some n := token.toNat? | throw s!"expected a nonnegative amount, found '{token}'"
   return n
 
+/-- A local ceiling checks the inferred price. A public budget also
+selects the price available to callers and replacement checks. -/
+inductive StepPolicy (α : Type) where
+  | infer
+  | check (limit : α)
+  | publish (limit : α)
+
+def stepPolicy (price : Parser α) (optional : Bool := false) : Parser (StepPolicy α) := do
+  if ← accept "budget" then
+    expect "steps"
+    return .publish (← price)
+  if optional && (← get).head? != some "steps" then return .infer
+  expect "steps"
+  if ← accept "infer" then return .infer
+  expect "at_most"
+  return .check (← price)
+
 def name : Parser String := do
   let n ← pop
   unless isName n do throw s!"expected a name, found '{n}'"

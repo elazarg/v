@@ -22,20 +22,22 @@ structure Library where
 def Library.names (lib : Library) : List String :=
   lib.words.map (·.name) ++ lib.loans.map (·.name) ++ lib.streams.map (·.name)
 
-def describe (lib : Library) : String :=
-  let ws := lib.words.map fun f => s!"word {f.name} steps={f.cost} result<={f.upper}{f.exactText}"
-  let ls := lib.loans.map fun f => s!"loan {f.name} steps={f.formula}"
-  let ss := lib.streams.map fun f =>
-    s!"stream {f.name} pass_steps={f.formula} width={f.widthFormula}"
-  String.intercalate "\n" (ws ++ ls ++ ss)
+/-- Keep the public price first. A second line gives the current body
+estimate when an explicit budget or a nested one leaves room. -/
+private def stepListing (header : String) (published inferred : Nat) : String :=
+  if published == inferred then header else header ++ s!"\ninferred steps={inferred}"
 
 def price (lib : Library) (name : String) (n : Nat) : Except String String := do
   if let some f := lib.words.find? (·.name == name) then
-    return s!"word {name} steps={f.cost} result<={f.upper}{f.exactText}"
+    return stepListing s!"word {name} steps={f.cost} result<={f.upper}{f.exactText}" f.cost f.inferred
   if let some f := lib.loans.find? (·.name == name) then
-    return s!"loan {name} n={n} steps={f.cost n}"
+    return stepListing s!"loan {name} n={n} steps={f.cost n}" (f.cost n) (f.body.bound.eval n)
   if let some f := lib.streams.find? (·.name == name) then
-    return s!"stream {name} n={n} pass_steps={f.cost n} width={f.width n}"
+    let first := s!"stream {name} n={n} pass_steps={f.cost n} width={f.width n}"
+    let work := (f.body.bound true).eval n
+    let words := (f.body.bound false).eval n
+    if f.cost n == work && f.width n == words then return first
+    return first ++ s!"\ninferred pass_steps={work} width={words}"
   throw s!"unknown function '{name}'"
 
 def maxNames := 256

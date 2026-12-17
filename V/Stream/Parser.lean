@@ -1,3 +1,4 @@
+import V.Loan.Price
 import V.Stream.Model
 
 /-! Streams share the scalar lexer, word expressions and resolved helpers.
@@ -150,11 +151,27 @@ def parseFunc (helpers : List Helper) : Parser Func := do
   let (readers,params) ← signature target
   let returnsWord ← accept "returns"
   if returnsWord then expect "word"
-  expect "steps"
-  expect "infer"
+  let policy ← stepPolicy Loan.Elab.ceiling
+  let width ← if let .publish _ := policy then do
+    expect "width"
+    pure (some (← Loan.Elab.ceiling))
+  else pure none
   let sizes := readers.map fun r => "len(" ++ r ++ ")"
   let body ← block 16 { helpers, target, readers, names := params ++ sizes } returnsWord
-  return ⟨fn,target,readers,params,returnsWord,body⟩
+  let work := Loan.Quote.exact (body.bound true).bound
+  let output := Loan.Quote.exact (body.bound false).bound
+  let work ← match policy with
+    | .infer => pure work
+    | .check b | .publish b => do
+      if ok : work.bill.fits b = true then
+        if let .publish _ := policy then pure (work.publish b ok) else pure work
+      else throw s!"cannot prove '{fn}' pass step estimate {work.bill} ≤ {b}"
+  let output ← match width with
+    | none => pure output
+    | some w => do
+      if ok : output.bill.fits w = true then pure (output.publish w ok)
+      else throw s!"cannot prove '{fn}' width estimate {output.bill} ≤ {w}"
+  return ⟨fn,target,readers,params,returnsWord,body,work,output⟩
 
 /-- Enter just after the declaration keyword. Leave all following tokens intact. -/
 def parse (helpers : List Helper) (tokens : List String) : Except String (Func × List String) :=

@@ -781,6 +781,51 @@ fn oddBits(word input) returns word steps infer {
 
 
 @law("prices")
+def public_prices_survive_private_discounts(t):
+    """Public budgets compose through calls. Smaller implementation prices
+    remain visible to the reviewer without changing replacement obligations."""
+    source = """
+        fn ident(word x) returns word budget steps 20 ensures result == x { return x; }
+        fn nested(word x) returns word steps infer { return ident(x); }
+        fn move(mut array a) budget steps 8*n + 2 { for x in a { set x = x; } }
+        fn both(mut array a) steps infer { call move(a); call move(a); }
+        stream copy(mut array dst, array src) budget steps 6*n + 3 width 2*n {
+          for x in src { emit dst x; }
+        }
+        proc run(array a) { call move(a); }
+        proc append(array a, array b) { call copy(b, a) upto 2 {} else {} }
+    """
+    a = t.file("a.vlib", source)
+    b = t.file("b.vlib", source.replace("return x;", "return x + 0;")
+               .replace("set x = x;", "set x = x + 0;").replace("emit dst x;", "emit dst x + 0;"))
+    require(t.ok("interface", a) == t.ok("interface", b), "private work changed a public price")
+    for f, g in ((a, b), (b, a)):
+        t.ok("check", f, "--against", g)
+    for name in ("ident", "move", "both", "copy"):
+        left, right = (t.ok("price", path, name, 3).splitlines() for path in (a, b))
+        require(left[0] == right[0] and left[1:] != right[1:], f"lost price distinction for {name}")
+    client = t.file("use.v", 'use "a.vlib"; ' + with_header("""
+        pool {
+          array a; array b; push a nested(5); call both(a); call run(a);
+          call append(a, b); drop a; drop b;
+        }
+    """, *AMPLE, [[5], [5]]))
+    t.ok("relink", client, a, b)
+    for before, after in [("steps 20", "steps 1"), ("8*n + 2", "n"), ("6*n + 3", "n"),
+                          ("width 2*n", "width 0"), ("width 2*n", ""),
+                          ("both(mut array a) steps infer", "both(mut array a) budget steps 8*n + 2")]:
+        t.no("check", t.file("low.vlib", source.replace(before, after)))
+    for before, after in [("steps 20", "steps 21"), ("8*n + 2", "9*n + 2"),
+                          ("6*n + 3", "7*n + 3"), ("width 2*n", "width 3*n")]:
+        wide = t.file("wide.vlib", source.replace(before, after))
+        t.ok("check", a, "--against", wide)
+        t.no("check", wide, "--against", a)
+    inferred = t.file("inferred.vlib", source.replace("budget steps 20", "steps infer"))
+    local = t.file("checked.vlib", source.replace("budget steps 20", "steps at_most 20"))
+    require(t.ok("interface", inferred) == t.ok("interface", local), "local check changed the bill")
+
+
+@law("prices")
 def declared_ceilings_are_tight(t):
     """Whatever price `check` infers can be declared as the ceiling, and one
     step, cell, frame or slot less cannot. Holds for a helper, three kernel

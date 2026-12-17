@@ -39,9 +39,10 @@ is `4 + 2 + 10*12 + 4 = 130`. On input zero, `score.run` takes the break
 on the first visit and reports 12 steps. The first visit still pays for
 its test and decision.
 
-A call pays once for each argument expression and adds the inferred
-body price. An explicit `steps at_most K` checks that price. Even a
-generous cap leaves the price available to callers unchanged.
+A call's static estimate includes each argument expression once and
+adds the published body price. An explicit `steps at_most K` checks the
+inferred price and keeps it public. Use [`budget steps K`](Modules.md#publishing-a-price)
+to publish K instead. Execution of the helper still meters its actual work.
 `pairScore` costs at most `2*(1 + 130) + 1 + 1 = 264`. Scalar calls
 need no separate frame or array storage on the abstract machine.
 

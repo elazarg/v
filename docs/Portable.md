@@ -55,8 +55,9 @@ step per literal, read or ordinary operator.
 | Procedure or method | public growth | public step polynomial plus word arguments | public cell constant |
 
 Add steps along a sequence. Track a running cell count starting at zero
-and remember its highest value. A branch takes the larger value of each
-of the two peaks and the larger final count for continuing. Take the
+and remember its highest value. At a branch, compute the peak and final
+count for each arm. Keep the larger peak and continue with the larger
+final count, even if they come from different arms. Take the
 larger step cost and frame depth independently. Both arms count even if
 one is impossible on the example input. A counted repeat costs one extra
 step per scheduled visit. Sequential calls reuse their frames.

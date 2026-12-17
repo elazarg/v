@@ -207,11 +207,11 @@ def answer (n : Nat) (p : Prog Op Frame (Limited n))
 def Answer.helper (a : Answer) (name : String) (params : List String) : Helper where
   name := name
   params := params
-  cost := a.cost.steps.peak
+  inferred := a.cost.steps.peak
   run xs :=
     let r := a.exec {params := bind params xs}
     (r.1.val, r.2.steps.peak)
-  paid xs := (a.paid {params := bind params xs}).1.1
+  metered xs := (a.paid {params := bind params xs}).1.1
   within xs n :=
     (a.within {params := bind params xs} n).map fun r => (r.1.val, r.2.steps.peak)
   within_spec xs n := by simp only [a.spec, Meter.cap, limit]; split <;> rfl
