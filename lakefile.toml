@@ -41,6 +41,19 @@ path = "examples/lib/segmented-delta.vlib"
 name = "stalledControl"
 path = "examples/lib/stalled-encoder.vlib"
 
+[[input_file]]
+name = "drainSource"
+path = "examples/lib/drain.vlib"
+
+[[input_file]]
+name = "duetSource"
+path = "examples/lib/duet.vlib"
+
+[[input_file]]
+name = "primedSource"
+path = "examples/lib/primed.vlib"
+
 [[lean_lib]]
 name = "Proofs"
-needs = ["insertSource", "appendControl", "stackSource", "mergeSource", "encoderSource", "stalledControl"]
+needs = ["insertSource", "appendControl", "stackSource", "mergeSource", "encoderSource",
+  "stalledControl", "drainSource", "duetSource", "primedSource"]

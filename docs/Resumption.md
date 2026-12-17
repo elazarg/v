@@ -66,6 +66,41 @@ actual words and prefix for input lengths zero through three. The test
 also tries a provider that yields zeros. It satisfies all the length and
 progress clauses, but fails the check on the delivered words.
 
+## Pair two readers
+
+The LAS Duet experiment asks whether two independently suspended
+readers can act as one. [Duet](../examples/lib/duet.vlib) packages
+both owners and forwards their remaining lengths.
+
+```v
+linear Duet = (Drain, Drain)
+  measure aCount = first.remaining
+  measure bCount = second.remaining
+  resume stepPair cancel stopPair;
+```
+
+A turn yields two words and another Duet, or returns both arrays. The
+left reader goes first. With two empty readers the left completion tag
+wins. If the right reader finishes after the left yields, Duet cancels
+the left successor and pushes back the unmatched word. Cancellation
+between turns returns both remaining prefixes.
+
+The [example](../examples/duet.v) pairs 20 with 30, then encounters the
+end of the right input. It returns `[10]`, `[]` and the observed pair
+`[20,30]`. Replacing the push back with a push of zero preserves the
+length contracts. Relinking detects that the first output becomes `[0]`.
+
+```sh
+.lake/build/bin/v check examples/duet.v
+.lake/build/bin/v check examples/lib/primed.vlib
+python3 -B tests/duet.py
+```
+
+The [caller](../examples/lib/primed.vlib) pushes a word on each input.
+V proves `ensures job.left` from the published [bounds](Postconditions.md)
+on the two completion exits. Lean additionally proves which words are
+returned and what remains, by [composing the three libraries](Lean.md#compose-procedure-laws).
+
 ## Inspect a turn
 
 Run from the repository root after `lake build`.

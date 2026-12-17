@@ -1,0 +1,12 @@
+use "duet.vlib";
+export Duet, primed, stepPair, stopPair;
+proc primed(array a, array b, word u, word v)
+    returns ((((saved, saved), Duet) | ((array, array) | (array, array))) job)
+    ensures job.left
+    ensures job.left.second.aCount == a.length
+    ensures job.left.second.bCount == b.length {
+  push a u;
+  push b v;
+  call startPair(a, b) as (job);
+  resume(job);
+}

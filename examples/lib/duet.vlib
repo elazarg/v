@@ -1,0 +1,72 @@
+use "drain.vlib";
+export Duet, startPair, stepPair, stopPair;
+
+linear Duet = (Drain, Drain)
+  measure aCount = first.remaining
+  measure bCount = second.remaining
+  resume stepPair cancel stopPair;
+
+proc startPair(array a, array b) returns (Duet job)
+    ensures job.aCount == a.length
+    ensures job.bCount == b.length {
+  call start(a);
+  call start(b);
+  pack a b as job;
+  seal job as Duet;
+}
+
+proc stopPair(Duet job) returns (array a, array b)
+    ensures a.length == job.aCount
+    ensures b.length == job.bCount {
+  open job;
+  unpack job as a b;
+  cancel(a);
+  cancel(b);
+}
+
+// Success yields a pair and a successor. On completion the inner choice
+// identifies which input ended first. The left input wins ties.
+proc stepPair(Duet job)
+    returns ((((saved, saved), Duet) | ((array, array) | (array, array))) job)
+    ensures job.left.second.aCount == job.aCount - 1
+    ensures job.left.second.bCount == job.bCount - 1
+    ensures job.right.left.first.length == job.aCount
+    ensures job.right.left.first.length <= 0
+    ensures job.right.left.second.length == job.bCount
+    ensures job.right.right.first.length == job.aCount
+    ensures job.right.right.second.length == job.bCount
+    ensures job.right.right.second.length <= 0 {
+  open job;
+  unpack job as a b;
+  resume(a);
+  match a {
+    left {
+      unpack a as x a;
+      resume(b);
+      match b {
+        left {
+          unpack b as y b;
+          pack x y as values;
+          pack a b as job;
+          seal job as Duet;
+          pack values job as job;
+          left job ((array, array) | (array, array));
+        }
+        right {
+          cancel(a);
+          push a x;
+          drop x;
+          pack a b as job;
+          right job (array, array);
+          right job ((saved, saved), Duet);
+        }
+      }
+    }
+    right {
+      cancel(b);
+      pack a b as job;
+      left job (array, array);
+      right job ((saved, saved), Duet);
+    }
+  }
+}

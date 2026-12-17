@@ -7,3 +7,4 @@ import Proofs.Merge
 import Proofs.Interfaces
 import Proofs.Encoder
 import Proofs.EncoderControl
+import Proofs.Primed

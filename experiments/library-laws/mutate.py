@@ -1,6 +1,8 @@
 """Replay behavior changes against the shipped V contracts and Lean proofs."""
 
+from os.path import relpath
 from pathlib import Path
+from shutil import copyfile
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -10,12 +12,15 @@ V = ROOT / ".lake/build/bin/v"
 # For handwritten equations require a kernel mismatch at the named theorem.
 # For a generated equation require the changed behavior in the law's goal.
 MUTATIONS = [
-    ("insert", "set item = carry;", "set item = displaced;",
+    ("lib/insert", "set item = carry;", "set item = displaced;",
      "InsertProof", "Insert.CodeProof.resolved_eq"),
-    ("stack", "fill s value;", "fill s 0;",
+    ("lib/stack", "fill s value;", "fill s 0;",
      "Stack", "Stack.push_certified", ("error: 'change' tactic failed", "pushLaw", "=> 0#32")),
-    ("merge", "prefer x <= y", "prefer x >= y",
+    ("lib/merge", "prefer x <= y", "prefer x >= y",
      "Merge", "Merge.body"),
+    ("examples/lib/duet", "push a x;", "push a 0;",
+     "Duet", "Duet.stepLinked",
+     ("error: Type mismatch", "(push left x.value).fst.data", "0#32).fst.data = read a")),
 ]
 
 
@@ -27,7 +32,7 @@ def replace_once(path, original, replacement):
 
 
 def check(folder, library, original, replacement, proof, claim, expected=None):
-    source = ROOT / "lib" / f"{library}.vlib"
+    source = ROOT / f"{library}.vlib"
     changed = folder / source.name
     changed.write_text(replace_once(source, original, replacement), encoding="utf-8")
     subprocess.run([V, "check", changed, "--against", source], cwd=ROOT,
@@ -35,7 +40,7 @@ def check(folder, library, original, replacement, proof, claim, expected=None):
 
     module = ROOT / "Proofs" / f"{proof}.lean"
     target = folder / module.name
-    target.write_text(replace_once(module, f'"../lib/{source.name}"', f'"{changed.name}"'),
+    target.write_text(replace_once(module, f'"{relpath(source, module.parent)}"', f'"{changed.name}"'),
                       encoding="utf-8")
     result = subprocess.run(["lake", "env", "lean", target], cwd=ROOT, text=True,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -51,5 +56,6 @@ def check(folder, library, original, replacement, proof, claim, expected=None):
 if __name__ == "__main__":
     subprocess.run(["lake", "build", "v", "Proofs"], cwd=ROOT, check=True)
     with TemporaryDirectory() as tmp:
+        copyfile(ROOT / "examples/lib/drain.vlib", Path(tmp) / "drain.vlib")
         for mutation in MUTATIONS:
             check(Path(tmp), *mutation)

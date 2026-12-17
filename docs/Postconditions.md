@@ -222,6 +222,18 @@ least three writes might require more. To prove that a fill leaves at
 least the old spare minus three, the caller needs an **upper** bound of
 three on the width.
 
+The checker discards an exit when a single observation on that exit
+would need to be both above and below incompatible bounds. After
+substitution, it checks whether a retained upper bound plus one is at
+most the combined lower bound for **every** input. For example,
+[primed](../examples/lib/primed.vlib) pushes one word onto each of two
+arrays before calling a [paired reader](Resumption.md#pair-two-readers).
+The first completion arm returns a first array with length at least one
+and at most zero. The second arm makes the same impossible promise about
+the second array. Only a yield remains. Equal or crossing bounds leave
+the exit possible. The test is sufficient and can miss contradictions
+between different observations.
+
 The analysis follows tags through `match`, tracks both outcomes of an
 unknown word test and refines the length on each arm of `if pop`.
 A fixed-length loan preserves length and spare. A counted `repeat`

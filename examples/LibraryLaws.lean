@@ -75,3 +75,19 @@ open V V.Library
 #print axioms Encoder.completion
 #print axioms Encoder.Control.stuck
 #print axioms Encoder.Control.rejected
+
+#eval IO.println "\n=== Two suspended readers in examples/lib/duet.vlib ==="
+#eval IO.println (Modules.PublicDecl.proc Duet.stepPair.api |>.render false)
+#eval IO.println "=== Drain laws, then Duet's guarantee for any selection satisfying them ==="
+#print Drain.Taken
+#print Drain.Stopped
+#print Duet.paired
+#check Duet.stepLinked
+#check Duet.stepped
+#eval IO.println "=== A third file pushes two words and asks for a pair ==="
+#eval IO.println (Modules.PublicDecl.proc Primed.primed.api |>.render false)
+#print Primed.law
+#check Primed.linked
+#check Primed.fromDrain
+#check Primed.certified
+#print axioms Primed.certified

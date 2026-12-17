@@ -101,6 +101,7 @@ also fail the experiment.
 | Write the displaced word back during insertion | The incoming word can be lost | `Insert.CodeProof.resolved_eq` |
 | Push zero instead of the supplied value | A push of 7 saves 0 | `Stack.push_certified` shows the zero write |
 | Prefer the larger head in merge | Readers `[1]` and `[2]` yield `[2,1]` | `Merge.body` |
+| Push zero back after the other reader finishes | The unmatched word is lost | `Duet.stepLinked` requires the saved word and sees zero |
 
 These failures establish that the old proofs depend on the changed code.
 A behavior-preserving rewrite can also invalidate a case equation.

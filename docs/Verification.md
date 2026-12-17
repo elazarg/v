@@ -83,6 +83,8 @@ cover changes to length, width and spare.
 the interpreter, including loss of precision when its allowance runs out.
 [Fact.check_sound](../V/Post/Split.lean) checks the provider's clauses.
 [Fact.publish_sound](../V/Post.lean) justifies the caller's deductions.
+[Post.possible_sound](../V/Post.lean) proves that filtering contradictory
+numeric bounds retains every reachable result.
 These theorems concern resolved observations. Numeric equality expands
 into a lower and an upper bound. A sequence clause compares initialized
 words directly. [Satisfies.contents_eq](../V/Post/Path.lean) gives list
@@ -99,6 +101,12 @@ Run `lake build Proofs` and
 [Signature.certifies_iff](../V/Refinement.lean) reuses the ordinary
 contract of a matching provider. [Import.substituteWith](../V/Refinement.lean)
 applies the link theorem to clients that require the additional law.
+[View.sound](../V/Boundary.lean) relates the program with visible calls
+to the ordinary linked execution, including usage. [OpenBody.sound](../V/Proof/Open.lean)
+applies the same continuation transformer at these boundaries.
+[Primed.fromDrain](../Proofs/Primed.lean) composes two levels of source calls
+under a single provider environment. Its assumptions identify which
+bodies stay in place and which selected procedures must satisfy extra laws.
 These proofs depend on the included source text and V elaboration.
 They do not verify the filesystem loader or establish an independent
 semantics for the source language.

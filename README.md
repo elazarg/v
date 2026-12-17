@@ -70,7 +70,7 @@ run the [library law report](examples/LibraryLaws.lean)
 after building. A client relying on a Lean law also needs that law proved
 for the selected replacement. The [proof examples](examples/ProofCases.lean)
 show how to inspect a procedure with `#v_cases` and prove its behavior
-with [Lean](docs/Lean.md).
+with [Lean](docs/Lean.md). See [Duet](docs/Lean.md#compose-procedure-laws) for a proof across three V files.
 
 ```sh
 "$v" check lib/stack.vlib
@@ -130,7 +130,7 @@ The last command checks delivery using the actual implementation.
 | Guide | Examples |
 |---|---|
 | [Named pools, linear types and procedures](docs/Pool.md) | [Preparing storage](examples/prepare.v), [transferring a ticket](examples/ticket.v), [resumable delta encoding](examples/segmented-delta.v) |
-| [Resuming and cancelling suspended work](docs/Resumption.md) | [A yield that changes the next price](examples/drain.v), [proving two turns](examples/lib/drain-two.vlib) |
+| [Resuming and cancelling suspended work](docs/Resumption.md) | [A yield that changes the next price](examples/drain.v), [proving two turns](examples/lib/drain-two.vlib), [pairing two readers](docs/Resumption.md#pair-two-readers) |
 | [Procedure postconditions](docs/Postconditions.md) | [Opaque batches and guarded retries](examples/batch/recover.vlib) |
 | [Portable admission](docs/Modules.md#portable-admission) | [Replacing a dependency inside a wrapper](tests/Imports.lean) |
 | [Word helpers and exact result promises](docs/Scalar.md) | [Digit scores](examples/words.v) |
