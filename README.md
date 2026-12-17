@@ -1,6 +1,6 @@
 # V
 
-[Libraries](lib/README.md) · [Research goal](docs/Goal.md) · [What each command proves](docs/Verification.md) · [First author pilot](trials/01-observatory/REPORT.md)
+[Libraries](lib/README.md) · [Research goal](docs/Goal.md) · [What each command proves](docs/Verification.md) · [Hand pricing](docs/Portable.md) · [Label press pilot](trials/02-handoff/REPORT.md)
 
 V checks how much a program needs and what it delivers. A request for
 storage can return a charged refusal. The caller keeps the original
@@ -41,10 +41,15 @@ For instance, [the codec client](examples/codec.v) starts with
 with the built checker.
 
 ```sh
-"$v" check lib/codec.vlib
+"$v" interface lib/codec.vlib
 "$v" price lib/codec.vlib encode 8
 "$v" trace examples/codec.v 1000 64 2
 ```
+
+Use `v interface` to see public call signatures, prices, measures and exit
+guarantees without the private representation. A [declared budget](docs/Modules.md#publishing-a-price)
+can keep the same price across different implementations. The
+[portable worksheet](docs/Portable.md) shows how to compose those prices.
 
 [Sorted insertion](examples/insert.v) shows an owning procedure that
 can refuse growth. When the input has spare capacity its contract
@@ -326,10 +331,14 @@ thresholds and provider changes. [The law suite](tests/laws.py)
 checks relationships between answers from the CLI. Run
 `python3 -B tests/laws.py --list` for the catalogue.
 
-Replay the frozen author trial with the current checker.
+Replay both frozen author trials with the current checker. The second
+[trial](trials/02-handoff/REPORT.md) uses a generated public interface,
+a resumable owner and a storage refusal. The author calculated the
+portable estimate exactly before rounding the submitted budget.
 
 ```sh
 (cd trials/01-observatory && python3 -B score/replay.py ../../.lake/build/bin/v)
+(cd trials/02-handoff && python3 -B score/replay.py ../../.lake/build/bin/v)
 ```
 
 For an optional historical comparison, run `bash tests/compare_legacy.sh`

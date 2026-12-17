@@ -1,0 +1,26 @@
+linear Press measure used measure room resume printPair cancel unload
+
+proc loadPress(array tape, saved serial) returns (Press job)
+  steps<=s+(1) cells<=2*s+0 frames<=1 n=s+0
+  ensures job.used >= tape.length
+  ensures job.used <= tape.length
+  ensures job.room >= tape.spare
+  ensures job.room <= tape.spare
+
+proc printPair(Press job, word stride) returns ((Press | Press) job)
+  steps<=s+(19) cells<=2*s+6 frames<=2 n=s+2
+  ensures job.left when job.room >= 2
+  ensures job.left.used >= job.used + 2
+  ensures job.left.used <= job.used + 2
+  ensures job.left.room >= job.room - 2
+  ensures job.right.used >= job.used
+  ensures job.right.used <= job.used
+  ensures job.right.room >= job.room
+  ensures job.right.room <= job.room
+
+proc unload(Press job) returns (array tape, saved serial)
+  steps<=s+(1) cells<=2*s+0 frames<=1 n=s+0
+  ensures tape.length >= job.used
+  ensures tape.length <= job.used
+  ensures tape.spare >= job.room
+  ensures tape.spare <= job.room

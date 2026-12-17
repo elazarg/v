@@ -3,7 +3,10 @@
 Can an unfamiliar author predict a budget from public contracts, then
 keep the same client when a provider changes? A reviewer should be able
 to check the calculation by hand and reproduce a failure. We study AI
-authors. The [first pilot](../trials/01-observatory/REPORT.md) covers one task and one attempt.
+authors. The [observatory pilot](../trials/01-observatory/REPORT.md) and
+[label press pilot](../trials/02-handoff/REPORT.md) each cover one
+first attempt. The second includes cancellation, refusal and a
+[hand calculation](Portable.md) from the generated public interface.
 
 Start with the [sample log](Log.md). Check the cost of admission, then
 ask whether **every** sufficiently large pool delivers the requested

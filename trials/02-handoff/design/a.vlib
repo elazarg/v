@@ -1,0 +1,46 @@
+export Press, loadPress, printPair, unload;
+
+linear Press = (array, saved)
+    measure used = first.length
+    measure room = first.spare
+    resume printPair cancel unload;
+
+proc loadPress(array tape, saved serial) returns (Press job)
+    ensures job.used == tape.length
+    ensures job.room == tape.spare {
+  pack tape serial as job;
+  seal job as Press;
+}
+
+proc printPair(Press job, word stride) returns ((Press | Press) job)
+    budget steps s + 19 cells 2*s + 6 frames 2 growth 2
+    ensures job.left when job.room >= 2
+    ensures job.left.used == job.used + 2
+    ensures job.left.room >= job.room - 2
+    ensures job.right.used == job.used
+    ensures job.right.room == job.room {
+  open job;
+  unpack job as tape serial;
+  issue tape 2;
+  match tape {
+    left {
+      fill tape serial;
+      set serial = serial + stride;
+      pack tape serial as job;
+      seal job as Press;
+      left job Press;
+    }
+    right {
+      pack tape serial as job;
+      seal job as Press;
+      right job Press;
+    }
+  }
+}
+
+proc unload(Press job) returns (array tape, saved serial)
+    ensures tape.length == job.used
+    ensures tape.spare == job.room {
+  open job;
+  unpack job as tape serial;
+}
