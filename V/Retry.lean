@@ -59,7 +59,7 @@ def submitSpec : Contract Pair Pair where
 set_option maxHeartbeats 2000000 in
 theorem submit_verified : submit.Verified imports submitSpec := by
   rintro _ s ⟨rfl, hs⟩
-  simp only [submit, Prog.wp, Prog.follow, imports, Prog.second, appendSpec, submitSpec]
+  simp only [submit, Prog.wp, Prog.transform, Prog.follow, imports, Prog.second, appendSpec, submitSpec]
   refine ⟨?_, ?_⟩
   · exact hs
   rintro ⟨ok | fail, u⟩ h

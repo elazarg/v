@@ -25,7 +25,7 @@ theorem rejects (p : Procedure) (ok : api.accepts p = true)
   rw [Signature.certifies_iff ok]
   intro satisfies
   have result := satisfies input 4
-  unfold law at result
+  change outcome input.1 input.2.1 4 ((api.bind p ok).code.run sem input 4).1.1 at result
   erw [run] at result
   have sorted : Sorted [1,6] := by decide
   have wrong : ([1,6,4] : List Word) = insertRight 4 [1,6] := (result.2.2 sorted).1

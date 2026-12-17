@@ -49,15 +49,18 @@ def repeatWP (step : α → Nat → Post α → Prop) : Nat → α → Nat → P
   | n+1, a, s, Q =>
     step a s fun r => repeatWP step n r.1 (r.2.cells.remaining s) (follow r.2 Q)
 
-/-- Check every legal result of every import. The context available to the
-suffix includes exactly the owners and space returned by that result. -/
-def wp (api : Rules Op) {α β : Type} : Prog Op α β → α → Nat → Post β → Prop
+/-- A rule for one primitive can quantify over an abstract contract or
+expose the concrete result. Both use the same structural equations. -/
+abbrev Transformer (Op : Type → Type → Type) :=
+  ∀ {α β : Type}, Op α β → α → Nat → Post β → Prop
+
+def transform (step : Transformer Op) {α β : Type} : Prog Op α β → α → Nat → Post β → Prop
   | .skip, a, _, Q => Q (a, .zero)
   | .tick n, a, _, Q => Q (a, .tick n)
-  | .prim op, a, s, Q => (api op).requires a s ∧ ∀ r, (api op).ensures a s r → Q r
+  | .prim op, a, s, Q => step op a s Q
   | .seq x y, a, s, Q =>
-    x.wp api a s fun r => y.wp api r.1 (r.2.cells.remaining s) (follow r.2 Q)
-  | .first x, (a,b), s, Q => x.wp api a s fun r => Q ((r.1,b),r.2)
+    x.transform step a s fun r => y.transform step r.1 (r.2.cells.remaining s) (follow r.2 Q)
+  | .first x, (a,b), s, Q => x.transform step a s fun r => Q ((r.1,b),r.2)
   | .swap, (a,b), _, Q => Q ((b,a), .zero)
   | .unit, a, _, Q => Q ((a,()), .zero)
   | .ununit, (a,_), _, Q => Q (a, .zero)
@@ -66,31 +69,32 @@ def wp (api : Rules Op) {α β : Type} : Prog Op α β → α → Nat → Post �
   | .inl, a, _, Q => Q (.inl a, .zero)
   | .inr, b, _, Q => Q (.inr b, .zero)
   | .branch x y, choice, s, Q =>
-    choice.elim (fun a => x.wp api a s Q) (fun b => y.wp api b s Q)
-  | .loop n body, a, s, Q => repeatWP (body.wp api) n a s Q
-  | .call body, a, s, Q => body.wp api a s fun r => Q (r.1,r.2.invoke)
+    choice.elim (fun a => x.transform step a s Q) (fun b => y.transform step b s Q)
+  | .loop n body, a, s, Q => repeatWP (body.transform step) n a s Q
+  | .call body, a, s, Q => body.transform step a s fun r => Q (r.1,r.2.invoke)
 
-theorem wp_sound {api : Rules Op} {sem : Sem Op} (impl : Implements sem api)
-    (p : Prog Op α β) (a : α) (s : Nat) (Q : Post β) (ok : p.wp api a s Q) :
+theorem transform_sound {step : Transformer Op} {sem : Sem Op}
+    (sound : ∀ {A B} (op : Op A B) x s Q, step op x s Q → Q (sem op x s))
+    (p : Prog Op α β) (a : α) (s : Nat) (Q : Post β) (ok : p.transform step a s Q) :
     Q (p.run sem a s) := by
   induction p generalizing s with
   | skip | tick | swap | unit | ununit | dist | assoc | inl | inr => exact ok
   | prim op =>
-    rw [wp] at ok
-    exact ok.2 _ (impl op a s ok.1)
+    rw [transform] at ok
+    exact sound op a s Q ok
   | seq x y ih ik =>
-    rw [wp] at ok
+    rw [transform] at ok
     have rest := ih a s _ ok
     exact ik _ _ _ rest
   | first x ih =>
-    rw [wp] at ok
+    rw [transform] at ok
     exact ih _ _ _ ok
   | branch x y ih ik =>
     cases a with
     | inl a => exact ih a s Q ok
     | inr b => exact ik b s Q ok
   | loop n body ih =>
-    rw [wp] at ok
+    rw [transform] at ok
     rw [run]
     induction n generalizing a s Q with
     | zero => exact ok
@@ -98,8 +102,20 @@ theorem wp_sound {api : Rules Op} {sem : Sem Op} (impl : Implements sem api)
       rw [repeatWP] at ok
       exact hk _ _ _ (ih a s _ ok)
   | call body ih =>
-    rw [wp] at ok
+    rw [transform] at ok
     exact ih _ _ _ ok
+
+/-- Check every legal result of every import. The context available to the
+suffix includes exactly the owners and space returned by that result. -/
+def wp (api : Rules Op) (p : Prog Op α β) : α → Nat → Post β → Prop :=
+  p.transform fun op a s Q => (api op).requires a s ∧ ∀ r, (api op).ensures a s r → Q r
+
+theorem wp_sound {api : Rules Op} {sem : Sem Op} (impl : Implements sem api)
+    (p : Prog Op α β) (a : α) (s : Nat) (Q : Post β) (ok : p.wp api a s Q) :
+    Q (p.run sem a s) :=
+  transform_sound (step := fun op a s Q =>
+    (api op).requires a s ∧ ∀ r, (api op).ensures a s r → Q r)
+    (fun op x n _ h => h.2 _ (impl op x n h.1)) p a s Q ok
 
 def Verified (p : Prog Op α β) (api : Rules Op) (C : Contract α β) : Prop :=
   ∀ a s, C.requires a s → p.wp api a s (C.ensures a s)

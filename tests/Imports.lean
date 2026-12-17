@@ -39,7 +39,7 @@ private theorem verified {api : List Signature} (pub : supplier ∈ api) :
   subst r
   simp only [Import.rules,Signature.contract,supplier,Bill.budget,Loan.Bound.eval,Usage.Fits,layout,
     Kind.measure,pair,unitSize,bufferSize,Balanced,Usage.Valid,Demand.Valid] at h
-  simp only [Prog.wp, promise, Prog.follow, sem, release, Usage.Fits, Usage.seq, Usage.zero,
+  simp only [Prog.wp, Prog.transform, promise, Prog.follow, sem, release, Usage.Fits, Usage.seq, Usage.zero,
     Demand.seq,Demand.ofGate,Demand.zero]
   omega
 

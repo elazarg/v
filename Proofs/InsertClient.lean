@@ -11,7 +11,7 @@ def program : Prog (Import [api]) api.Input Buffer :=
   .seq (.prim (.invoke api (List.mem_singleton_self _))) (.seq .ununit (.branch .skip .skip))
 
 def promise : Contract api.Input Buffer where
-  requires x s := Sorted x.1.data ∧ x.1.required 1 ≤ s
+  requires x free := Sorted x.1.data ∧ x.1.required 1 ≤ free
   ensures x _ r :=
     r.1.data = insertRight x.2.1 x.1.data ∧ Sorted r.1.data ∧
     r.2.Fits (api.bill.budget x.1.data.length)

@@ -11,12 +11,34 @@ The resulting contract includes the ordinary resource and exit facts.
 namespace V.Named
 open Store
 
-/-- Elaborate a self-contained library using the same module path as
-a named client. Only an exported procedure is available for refinement. -/
-def embedded (source key : String) : Option Procedure := do
+/-- Lex and elaborate a self-contained source through the module checker.
+Downstream proofs see only its exports. -/
+def embeddedLibrary (source : String) : Option Modules.Project := do
   let .ok tokens := Scalar.lex source | none
   let p ← (Modules.elaborate [⟨"entry", [], tokens, {}⟩]).toOption
-  if p.tail.isEmpty then p.procs.find? (·.key == key) else none
+  if p.tail.isEmpty then some p else none
+
+def embedded (source key : String) : Option Procedure := do
+  (← embeddedLibrary source).procs.find? (·.key == key)
+
+def embeddedStream (source key : String) : Option Stream.Func := do
+  let some p := embeddedLibrary source | none
+  p.lib.streams.find? (·.name == key)
+
+/-- A published sequence is tied both to the declaration in the library
+and to the actual initialized words at its declared path. -/
+def sequencePath (source tag label : String) (k : Static.Kind) : Option Fact.Path := do
+  let some p := embeddedLibrary source | none
+  let ts := p.types
+  guard (ts.entries.lookup tag == some k)
+  let some (path, .sequence) := (ts.measures tag).lookup label | none
+  pure path
+
+structure PublicSequence (source tag label : String) (k : Static.Kind) where
+  path : Fact.Path
+  published : sequencePath source tag label k = some path
+  read : k.denote → List Word
+  sound : ∀ x, Fact.locate (k.measure.view x) path = some (.words (read x))
 
 namespace Signature
 
