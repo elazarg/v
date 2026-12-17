@@ -4,7 +4,9 @@ proc prepare(array log, word count, saved width)
     returns ((array | array) log, saved width)
     ensures log.left.spare >= count
     ensures log.left.spare >= log.spare
+    ensures log.left.contents == log.contents
     ensures log.left.length == log.length
+    ensures log.right.contents == log.contents
     ensures log.right.spare == log.spare
     ensures log.right.length == log.length {
   call orderSlots(log, count);

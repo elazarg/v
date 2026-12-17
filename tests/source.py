@@ -22,10 +22,18 @@ def invoke(*args, reject=False):
 
 
 def expanded(library, copy):
-    """Check both directions of == expansion before mutating just one side."""
+    """Expand the numeric equalities and preserve sequence assertions."""
+    code = library.read_text()
+    public = set(line.strip() for line in invoke("interface", library).splitlines())
+
+    def expand(match):
+        if match[0].strip() in public:
+            return match[0]
+        return f"{match[1]} >= {match[2]}\n{match[1]} <= {match[2]}"
+
     text = re.sub(r"^( *ensures [\w.]+) == ([^\n{]+?)(?= *\{?$)",
-                  r"\1 >= \2\n\1 <= \2", library.read_text(), flags=re.MULTILINE)
-    assert text != library.read_text()
+                  expand, code, flags=re.MULTILINE)
+    assert text != code
     copy.write_text(text)
     invoke("check", library, "--against", copy)
     invoke("check", copy, "--against", library)

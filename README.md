@@ -46,19 +46,20 @@ with the built checker.
 "$v" trace examples/codec.v 1000 64 2
 ```
 
-Use `v interface` to see public call signatures, prices, measures and exit
-guarantees without the private representation. A [declared budget](docs/Modules.md#publishing-a-price)
+Use `v interface` to see call signatures, prices, public observations and
+exit guarantees without the private representation. A [declared budget](docs/Modules.md#publishing-a-price)
 can keep the same price across different implementations. The
 [portable worksheet](docs/Portable.md) shows how to compose those prices.
 
 [Sorted insertion](examples/insert.v) shows an owning procedure that
 can refuse growth. When the input has spare capacity its contract
-guarantees the success exit. Its result length is exactly the original
-length plus one.
+guarantees success and a result one word longer. On refusal,
+[`ensures xs.right.contents == xs.contents`](docs/Postconditions.md#preserving-initialized-words)
+guarantees the original words in order for every input and pool size.
 
 The [stack client](examples/lib/stack-replace.vlib) proves that a pop
 from a nonempty stack makes room for the next push. It can reason
-about the sealed stack through its two public measures. The
+about the sealed stack through two measures and a named sequence. The
 [pool](examples/stack.v) checks the values separately.
 
 ```sh
@@ -287,7 +288,7 @@ These limits give no wall-clock or host memory guarantee. Use trusted
 source trees.
 
 The named language supports exact word formulas, procedure ceilings,
-exact or bounded changes to public owner measures and exits conditional
+equality of initialized sequences, bounds on owner measures and exits conditional
 on input length, spare capacity or reservation width. [Portable admission](V/Portable.lean)
 uses the procedure contracts at every call in the compiled client.
 [Import.substitute](V/Imports.lean) also supports hand-written Lean

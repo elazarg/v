@@ -21,6 +21,7 @@ proc insort_right(array xs, word value) returns ((array | array) xs)
     ensures xs.left.length == xs.length + 1
     ensures xs.left.spare >= xs.spare - 1
     ensures xs.right.length == xs.length
+    ensures xs.right.contents == xs.contents
     ensures xs.right.spare == xs.spare {
   issue xs 1;
   match xs {

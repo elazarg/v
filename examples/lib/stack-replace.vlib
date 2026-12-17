@@ -10,6 +10,7 @@ proc replaceTop(Stack s, saved item, word value)
     ensures s.left.depth == s.depth
     ensures s.left.room >= s.room
     ensures s.right.depth == s.depth
+    ensures s.right.items == s.items
     ensures s.right.room == s.room {
   call stackPop(s, item);
   match s {

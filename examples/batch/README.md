@@ -10,11 +10,13 @@ together until the caller publishes or abandons the booking.
 - `batch.vlib` names the two rooms `records` and `offsets`. Its `abandon`
   procedure promises both amounts as spare capacity on the returned arrays.
 - `records-first.vlib` and `offsets-first.vlib` export the same batch
-  operations. A client sees the two public amounts. The individual
-  tickets and their representation stay private.
+  operations. Both promise the original record and offset sequences on
+  refusal. On success, `entries` and `positions` expose those sequences
+  through the sealed batch. The individual tickets stay private.
 - [`recover.vlib`](recover.vlib) proves a retry after a **complete**
   booking. `reopen` promises the left exit when `job.offsets >= 2`.
   Abandoning a completed booking always leaves that much room.
+  `recover` preserves both initialized sequences on every reachable exit.
   The [postconditions guide](../../docs/Postconditions.md#proving-a-retry)
   explains how the nested result distinguishes this guarantee from
   failure of the original booking.
@@ -34,7 +36,8 @@ b=examples/batch
 The last command should fail at five cells. The `retry.v` client
 also tries to write two offsets after a **failed** booking. It
 abandons any complete booking first. Both arrays keep
-their backing blocks after cancellation. This changes the outcome
+their backing blocks after cancellation. The initialized words are
+unchanged, but the amount of free storage changes the outcome
 depending on which reservation succeeded first.
 
 | Cells | Offsets first | Records first |

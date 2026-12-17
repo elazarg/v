@@ -1,8 +1,10 @@
 // Transferring a Ticket also transfers the right to write its entire suffix.
 export Ticket, claim, release, stamp;
-linear Ticket = pending measure room = width;
+linear Ticket = pending measure room = width sequence prefix = contents;
 
 proc claim(array a, word n) returns ((Ticket | array) a)
+    ensures a.left.prefix == a.contents
+    ensures a.right.contents == a.contents
     ensures a.left.room >= n {
   issue a n upto 3;
   match a {
@@ -12,6 +14,7 @@ proc claim(array a, word n) returns ((Ticket | array) a)
 }
 
 proc release(Ticket t) returns (array t)
+    ensures t.contents == t.prefix
     ensures t.spare >= t.room {
   open t;
   cancel t;

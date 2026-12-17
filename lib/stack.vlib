@@ -1,15 +1,17 @@
 export Stack, asStack, stackItems, stackPush, stackPop;
 
-linear Stack = array measure depth = length measure room = spare;
+linear Stack = array measure depth = length measure room = spare sequence items = contents;
 
 // Transfer the existing allocation. The last initialized word is the top.
 proc asStack(array s) returns (Stack s)
+    ensures s.items == s.contents
     ensures s.depth == s.length
     ensures s.room == s.spare {
   seal s as Stack;
 }
 
 proc stackItems(Stack s) returns (array s)
+    ensures s.contents == s.items
     ensures s.length == s.depth
     ensures s.spare == s.room {
   open s;
@@ -21,6 +23,7 @@ proc stackPush(Stack s, word value) returns ((Stack | Stack) s)
     ensures s.left.depth == s.depth + 1
     ensures s.left.room >= s.room - 1
     ensures s.right.depth == s.depth
+    ensures s.right.items == s.items
     ensures s.right.room == s.room {
   open s;
   issue s 1;
@@ -37,6 +40,7 @@ proc stackPop(Stack s, saved item) returns ((Stack | Stack) s, saved item)
     ensures s.left.depth == s.depth - 1
     ensures s.left.room == s.room + 1
     ensures s.right.depth == s.depth
+    ensures s.right.items == s.items
     ensures s.right.room == s.room {
   open s;
   if pop top = s {

@@ -56,6 +56,50 @@ can publish a measure named `length` explicitly. Choose a unique
 name per type. The selectors `first`, `second`, `left`, `right`, `spare`,
 `width` and the keywords `measure`, `ensures` are reserved.
 
+## Preserving initialized words
+
+An array exposes its initialized words as `contents`. A pending reservation
+exposes the same sequence, excluding the unfilled suffix. Compare a result
+sequence with an input sequence using `==`. For example, the
+[insertion library](../lib/insert.vlib) includes these two promises.
+
+```v
+ensures xs.left when xs.spare >= 1
+ensures xs.right.contents == xs.contents
+```
+
+The first clause requires success when the array has space. The second
+requires the original words in the original order whenever the procedure
+returns the right arm. It puts no condition on the left arm. A provider
+that increments each word on refusal can preserve length and spare space,
+but fails the second clause.
+
+Sequence equality implies equal lengths. It leaves capacity open. For
+example, a reservation can grow an array before the caller cancels it.
+To preserve the spare space too, add `ensures xs.right.spare == xs.spare`.
+
+Use `sequence` to expose a named sequence through a sealed owner.
+The [ticket](../examples/batch/ticket.vlib) and
+[batch](../examples/batch/batch.vlib) use this pattern.
+
+```v
+linear Ticket = pending measure room = width sequence prefix = contents;
+
+proc release(Ticket t) returns (array t)
+    ensures t.contents == t.prefix
+    ensures t.spare >= t.room {
+  open t;
+  cancel t;
+}
+```
+
+A wrapper can forward this observation with `sequence entries = first.prefix`.
+Only the defining module can select that private field. A caller can
+refer to `entries` in contracts. Sequence names share a namespace with
+numeric measures. They support equality only, with no arithmetic,
+literal values, guards or runtime reads. A call uses the equality only
+if the provider publishes it.
+
 ## Promising an exit
 
 Place any clauses after the signature and optional `budget`, before
@@ -81,7 +125,7 @@ the resource ceiling, even if a guard is false.
 A path ending in a measure constrains the amount **only when all
 selected tags occur**. With no tags, the bound holds unconditionally.
 Sum selectors are allowed only on results. Use `>=` for a lower bound,
-`<=` for an upper bound or `==` for both. The checker expands an equality
+`<=` for an upper bound or `==` for both. The checker expands a numeric equality
 into its two inequalities and prints them separately.
 
 The right side can be an unsigned 32-bit literal, a by-value `word`
@@ -93,7 +137,7 @@ values, word computations and array contents.
 
 ## Reusing a slot
 
-The [stack](../lib/stack.vlib) exposes `depth` and `room`. The
+The [stack](../lib/stack.vlib) exposes `depth`, `room` and the sequence `items`. The
 [exchange procedure](../examples/lib/stack-replace.vlib) calls
 `stackPop`, then `stackPush` only on the successful exit.
 
@@ -101,7 +145,7 @@ The [stack](../lib/stack.vlib) exposes `depth` and `room`. The
 | --- | --- |
 | Pop from a nonempty stack | Left exit, depth `d - 1`, room `r + 1` |
 | Push to that successor | Left exit, depth `(d - 1) + 1`, room at least `(r + 1) - 1` |
-| Pop from an empty stack | Right exit, both measures unchanged |
+| Pop from an empty stack | Right exit, both measures and all items unchanged |
 
 The first success guarantees room for the second call even when the
 pool has zero free cells. The exchange publishes both exit guards,
@@ -128,6 +172,9 @@ contract for an arbitrary batch. Its private tickets can be any width.
 ```v
 proc reopen(Batch job) returns (array records, (pending | array) index)
     ensures index.left when job.offsets >= 2
+    ensures records.contents == job.entries
+    ensures index.left.contents == job.positions
+    ensures index.right.contents == job.positions
     ensures index.left.width >= 2 {
   call abandon(job) as (records, index);
   issue index 2;
@@ -145,6 +192,9 @@ success. It returns a nested choice and the records array.
 proc recover(array records, array index)
     returns (((pending | array) | array) index, array records)
     ensures index.left
+    ensures records.contents == records.contents
+    ensures index.left.left.contents == index.contents
+    ensures index.left.right.contents == index.contents
     ensures index.left.left.width >= 2 {
 ```
 
@@ -154,7 +204,9 @@ proc recover(array records, array index)
 | `index.left.right` | Booking failed. The caller gets the index array back. |
 | `index.right` | A retry after a complete booking failed. The first clause rules this out. |
 
-On success, `book` promises `job.left.offsets >= 2`. That discharges
+Both reachable paths preserve the original records and index words.
+Booking and cancelling may still change the two capacities. On success,
+`book` promises `job.left.offsets >= 2`. That discharges
 the guard on `reopen`. The checker can eliminate its refusal arm using
 only the published contract. Removing either promise breaks the proof.
 The original booking can still fail. Use a [pool delivery claim](Pool.md#questions-you-can-ask)
@@ -183,8 +235,17 @@ two unknown lengths. It can also lose information after converting an
 owner size to a word, or when a proof needs a relationship between an
 exit tag and an earlier input that has already gone out of scope.
 
-Each type can declare up to 64 measures. Each procedure can declare
-up to 64 inequalities and tags after expanding equalities. A projection
+The checker tracks the input path from which the words came. It follows
+that path through moves, reads, reservation, cancellation and published
+equalities. A write, trim, fill or mutable loan forgets the origin.
+Consequently a program can restore every word and still fail to prove
+preservation. General transformations such as sorting need a separate
+proof or a concrete delivery check. These observations cost no V steps
+or cells, and the checker never compares runtime arrays to infer a clause.
+
+Each type can declare up to 64 measures and sequences in total. Each
+procedure can declare up to 64 clauses after expanding numeric equalities.
+A sequence equality counts once. A projection
 can contain up to 64 selectors. The analysis keeps at most 128 alternatives
 and 128 upper bounds per observation. When a product has too many
 alternatives it keeps facts shared by the alternatives on each side.

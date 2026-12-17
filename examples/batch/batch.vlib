@@ -1,12 +1,16 @@
 use "ticket.vlib";
 export Batch, Ticket, bundle, abandon, publish;
 
-// The two amounts survive transfer. Ticket's representation remains private.
+// The widths and initialized prefixes survive transfer. Ticket's representation remains private.
 linear Batch = (Ticket, Ticket)
   measure records = first.room
-  measure offsets = second.room;
+  measure offsets = second.room
+  sequence entries = first.prefix
+  sequence positions = second.prefix;
 
 proc bundle(Ticket data, Ticket index) returns (Batch job)
+    ensures job.entries == data.prefix
+    ensures job.positions == index.prefix
     ensures job.records >= data.room
     ensures job.offsets >= index.room {
   pack data index as job;
@@ -14,6 +18,8 @@ proc bundle(Ticket data, Ticket index) returns (Batch job)
 }
 
 proc abandon(Batch job) returns (array data, array offsets)
+    ensures data.contents == job.entries
+    ensures offsets.contents == job.positions
     ensures data.spare >= job.records
     ensures offsets.spare >= job.offsets {
   open job;

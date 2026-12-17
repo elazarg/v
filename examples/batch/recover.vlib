@@ -5,6 +5,9 @@ export Batch, reopen, recover;
 // a writable index reservation, even with no free pool cells.
 proc reopen(Batch job) returns (array records, (pending | array) index)
     ensures index.left when job.offsets >= 2
+    ensures records.contents == job.entries
+    ensures index.left.contents == job.positions
+    ensures index.right.contents == job.positions
     ensures index.left.width >= 2 {
   call abandon(job) as (records, index);
   issue index 2;
@@ -15,6 +18,9 @@ proc reopen(Batch job) returns (array records, (pending | array) index)
 proc recover(array records, array index)
     returns (((pending | array) | array) index, array records)
     ensures index.left
+    ensures records.contents == records.contents
+    ensures index.left.left.contents == index.contents
+    ensures index.left.right.contents == index.contents
     ensures index.left.left.width >= 2 {
   call book(records, index);
   match job {

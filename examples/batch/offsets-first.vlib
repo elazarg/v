@@ -3,6 +3,10 @@ use "batch.vlib";
 export Batch, book, abandon, publish;
 
 proc book(array data, array index) returns ((Batch | (array, array)) job)
+    ensures job.left.entries == data.contents
+    ensures job.left.positions == index.contents
+    ensures job.right.first.contents == data.contents
+    ensures job.right.second.contents == index.contents
     ensures job.left.records >= 3
     ensures job.left.offsets >= 2 {
   call claim(index, 2);

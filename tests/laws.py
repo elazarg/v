@@ -1430,6 +1430,9 @@ def recovery_uses_only_public_measures(t):
     require("cannot prove ensures index.left" in t.no("check", wrong), "unfunded retry")
     for name, assertion in [
             ("ticket.vlib", "ensures t.spare >= t.room"),
+            ("ticket.vlib", "ensures t.contents == t.prefix"),
+            ("batch.vlib", "ensures data.contents == job.entries"),
+            ("offsets-first.vlib", "ensures job.right.second.contents == index.contents"),
             ("batch.vlib", "ensures offsets.spare >= job.offsets"),
             ("offsets-first.vlib", "ensures job.left.offsets >= 2")]:
         weakened = t.file(name, sources[name].replace(assertion, ""))

@@ -66,7 +66,7 @@ stream gather n=3 pass_steps=29 width=3
 ```
 
 Use `v interface LIBRARY` to see all public declarations with
-parameter and result types, prices, measures, resumption methods and
+parameter and result types, prices, measures, sequences, resumption methods and
 [procedure postconditions](Postconditions.md). This view omits bodies,
 private definitions and the representation of opaque owners. It is
 written for callers. The provider check can also see private layout and
@@ -128,9 +128,10 @@ the same name and function kind. Extra exports are allowed. Word helpers,
 loans and streams can rename parameters while retaining word and reader
 counts and the return shape. Procedures must preserve the full lists
 of named parameters and results. A public linear type must retain its
-name, representation and each public measure at the same resolved
-position. The provider can add measures or change their declaration
-order. Re-exporting a type includes its measure names. Only its
+name, representation and each public observation at the same resolved
+position with the same kind (`measure` or `sequence`). The provider can add
+observations or change their declaration order. Re-exporting a type
+includes its public observations. Only its
 declaring module can seal or open it.
 
 | Kind | Required upper bounds |
@@ -143,10 +144,17 @@ declaring module can seal or open it.
 The checker also compares [procedure clauses](../V/Post/Compare.lean).
 Each old `ensures` needs a matching declaration on the same named
 result path. A replacement can raise a lower bound, reduce an upper
-bound, reorder clauses and add guarantees. An equality requires both
+bound, reorder clauses and add guarantees. Numeric equality requires both
 directions. Symbolic comparisons preserve the input path and public name.
 For example, `ensures a.length >= a.length + 2` implies
 `ensures a.length >= a.length + 1`. Upper bounds have the reverse order.
+
+A [sequence equality](Postconditions.md#preserving-initialized-words)
+requires the same input and result names and paths. An implementation
+that preserves only the lengths cannot replace a provider promising
+`ensures a.right.contents == a.contents`. Keep any explicitly declared
+length clauses when adding the stronger data promise. Replacement
+checks the named clauses individually.
 
 A replacement must keep required tags. It may broaden a guard on the
 same named input measure by lowering a `>=` threshold or raising a `<=`
@@ -159,8 +167,8 @@ and range of `normalize`. It would give a different value at input five.
 To require the exact normalized value, add
 `ensures result == min(x, 15)` to its declaration. A replacement must
 publish an exact formula that the checker proves equivalent for every
-argument list. Exact word formulas are optional. Array contents and
-required delivery outcomes need a separate argument.
+argument list. Exact word formulas are optional. A general transformation
+of array contents or a specific delivery outcome needs a separate argument.
 
 The theorem `V.Modules.against_sound` covers exported words, loans
 and streams. [`V.Named.conforms_sound`](../V/Provider.lean) covers
@@ -272,8 +280,10 @@ conservation of owners' resources and declared postconditions.
 proves that a caller can always afford to drop an imported result.
 `Import.substitute` takes that client proof and a successful `conforms`
 check, resolves the source procedures, and applies `Prog.link_sound`.
-A caller can rely on promised exit tags and lower bounds. Exact array
-contents still require a separate proof or a check of the linked pool.
+A caller can rely on promised exit tags, bounds and sequence equalities.
+For example, insertion preserves every word on refusal. The ordering
+of the successful result still needs a separate proof or a check of
+the linked pool.
 
 ## Loader limits and tests
 

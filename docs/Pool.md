@@ -63,7 +63,7 @@ this observation. To publish a saved word, append it to a report array.
 | `verify FILE S C F` | Do these steps and frames work for every pool with at least C cells? |
 | `require FILE S F` | What is the least cell threshold guaranteeing admission at all larger sizes? |
 | `compare LEFT RIGHT C` | Given enough steps and frames, do both programs drop identical arrays for every size from C up? |
-| `check NEW --against OLD` | Does the replacement preserve signatures, public measures, ceilings, word formulas and procedure promises? |
+| `check NEW --against OLD` | Does the replacement preserve signatures, public observations, ceilings, word formulas and procedure promises? |
 | `relink CLIENT OLD NEW` | After that check, does the original client with this replacement still satisfy its header? |
 
 `check` and `relink` enforce the header. Without explicit numbers, `run`,
@@ -177,16 +177,18 @@ replacement must currently use the same named representation. The
 show how to transfer the obligation without exposing a fill operation.
 [Prepare](../examples/prepare.v) uses a computed request, reads the granted
 width inside the library, cancels the ticket and reuses the spare space.
-Its contract proves that either exit preserves the initialized length.
+Its contract proves that either exit preserves all initialized words.
 On success it recovers at least the requested width and at least the old
 spare capacity. The [booking provider](../examples/lib/booking.vlib)
-publishes the width, prefix length and pre-fill spare on its sealed ticket.
+publishes the width, initialized prefix, prefix length and pre-fill spare
+on its sealed ticket.
 
 To let clients reason about that space, declare
 `linear Ticket = pending measure room = width;`. A procedure returning
 `(Ticket | array) a` can promise `ensures a.left.room >= n` on success.
 Use `==` for an exact amount or `<=` for a ceiling. Add `ensures a.left`
-to require success on every call. See
+to require success on every call. Use `ensures a.right.contents == a.contents`
+to require the original words in order on refusal. See
 [procedure postconditions](Postconditions.md) for a checked retry that
 uses spare capacity after cancellation.
 

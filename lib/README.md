@@ -85,7 +85,8 @@ ascending array and a word. The left exit returns the extended array
 with the value inserted after its equals. A caller with at least one
 spare slot is guaranteed the left exit. Success adds exactly one
 initialized word and leaves at least the old spare minus one. Refusal
-preserves both measures and returns the original array. For input length `s`, the public contract includes
+preserves both measures and every initialized word in order. The success
+clause leaves sortedness open. For input length `s`, the public contract includes
 dispatch and allows `12s+23` steps, `2s+3` extra cells, two frames and
 growth of one word. See the [client](../examples/insert.v) and
 [boundary tests](../tests/insert.py).
@@ -93,19 +94,20 @@ growth of one word. See the [client](../examples/insert.v) and
 ## Stacks
 
 [stack](stack.vlib) seals an array and exposes two measures, `depth`
-and `room`. The top is the last initialized word. The following published
+and `room`, plus the sequence `items`. The top is the last initialized word. The following published
 ceilings include dispatch and use one frame. Here `s` bounds the depth on
 entry. A caller-supplied `saved` word has logical size zero.
 
 | Operation | On return | Steps | Extra cells |
 | --- | --- | --- | --- |
-| `asStack`, `stackItems` | Transfer the allocation with both measures unchanged | `s+1` | `2s` |
-| `stackPush` | Left adds one word. Right preserves depth and room. One spare slot guarantees left. | `s+7` | `2s+3` |
+| `asStack`, `stackItems` | Transfer the allocation with both measures and all items unchanged | `s+1` | `2s` |
+| `stackPush` | Left adds one word. Right preserves depth, room and items. One spare slot guarantees left. | `s+7` | `2s+3` |
 | `stackPop` | Left removes one word and frees one slot. An empty stack takes the right exit. | `s+8` | `2s` |
 
 The [exchange client](../examples/lib/stack-replace.vlib) uses the slot
 freed by a pop to guarantee the next push. It proves exact depth on
-either exit using only the public measures and methods of `Stack`.
+either exit and unchanged items on the right using only the public
+contract of `Stack`.
 The [pool](../examples/stack.v) replaces 8 with 31 and reports the
 previous top. Four cells cover the full stack and the caller's saved word
 during the exchange.
