@@ -65,7 +65,8 @@ about the sealed stack through two measures and a named sequence. The
 [pool](examples/stack.v) checks the values separately.
 
 To inspect the V declarations alongside the Lean proofs for stack,
-insertion and merge, run the [library law report](examples/LibraryLaws.lean)
+insertion, merge and [encoder progress](docs/Resumption.md#counting-funded-resumes),
+run the [library law report](examples/LibraryLaws.lean)
 after building. A client relying on a Lean law also needs that law proved
 for the selected replacement. The [proof examples](examples/ProofCases.lean)
 show how to inspect a procedure with `#v_cases` and prove its behavior

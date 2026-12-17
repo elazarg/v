@@ -1,4 +1,4 @@
-"""Prove two yields from an opaque handle, then check the words separately."""
+"""Check coroutine protocols, progress and observable results."""
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -100,9 +100,20 @@ def results(root):
     expect("observed drops=[[1],[7,0,0],[8]]", check_words(root, [8, 3, 9], reject=True))
 
 
+def stalled_encoder():
+    original = ROOT / "examples/lib/segmented-delta.vlib"
+    stalled = ROOT / "examples/lib/stalled-encoder.vlib"
+    client = ROOT / "examples/segmented-delta.v"
+    invoke("check", stalled, "--against", original)
+    expect("drops=[[4294967294,5,17,4]]", invoke("check", client))
+    expect("observed drops=[[4294967294,3,17,21]]",
+           invoke("relink", client, original, stalled, reject=True))
+
+
 if __name__ == "__main__":
     with TemporaryDirectory() as directory:
         root = Path(directory)
         contracts(root)
         results(root)
-    print("Drain progress, successor bounds and cancellation checked across two turns")
+    stalled_encoder()
+    print("Drain progress, successor bounds, cancellation and stalled encoder checked")

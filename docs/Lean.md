@@ -3,7 +3,7 @@
 The V file contains the executable algorithm, resource bill and automatic
 guarantees. A companion Lean file can state a stronger law, prove it for
 an export and let clients use it through a contract. The shipped examples
-leave the V grammar and all three library files unchanged.
+leave the V grammar and the original library files unchanged.
 
 ## Read the claims
 
@@ -25,6 +25,7 @@ in those libraries have no implied data guarantee.
 | [stackPush and stackPop](../Proofs/Stack.lean) | A successful push followed by pop returns the pushed word and restores the original sequence. Empty pop keeps the saved word. | The laws observe `Stack.items`. The composition allows separate free space at each call. It makes no claim about restoring capacity. |
 | [insort_right](Refinement.md) | Exact insertion, multiplicities, and the free space needed for success. Refusal returns the entire original buffer. | Ordering needs sorted input. Multiplicities hold on any successful call. |
 | [mergeSorted](../Proofs/Merge.lean) | The output equals Lean's `List.merge` and preserves all multiplicities. | One pass, for arbitrary readers. Two ascending readers give ascending output. The theorem does not cover reserving or extending a destination. |
+| [Encoder](Resumption.md#counting-funded-resumes) | An exact count of funded resumes to internal completion. The current buffer keeps its length and capacity. | A fresh quote per turn, with arbitrary reset words. The encoded contents need a separate proof. |
 
 **Replacement needs separate evidence.** A V `--against` check preserves
 the published V guarantees. A client that assumes a Lean law also needs
@@ -110,17 +111,23 @@ remaining proof uses `Buffer.ready_spec` and ordinary Lean simplification.
 The booking example shows a width check before reservation and reading a
 ticket's width before cancelling it.
 
-The [encoder](../examples/lib/segmented-delta.vlib) carries either a
-buffer and two cursor cells or a completed buffer. `finish` recovers the
-current buffer in both cases. `resume_cancel` combines that proof with
-the law for `advance`. One resume followed by cancellation preserves the
-input length and capacity. Encoding may change the words.
+For the [encoder](../examples/lib/segmented-delta.vlib), read the active
+payload of `#v_cases advance` as `(buffer, position, previous)`. Its three
+projections are `a.fst`, `a.snd.fst` and `a.snd.snd`. A single local
+`result` binds the return word and edited buffer of `encodeOne`. Both
+guards use the original length because every in-place loan preserves it.
+The [proof](../Proofs/Encoder.lean) uses this equation to show how the
+count of remaining turns changes. `finish` recovers the current buffer
+from either an active or completed handle.
 
 The [reducer](../V/Proof/Reduce.lean) proposes an equation by evaluating
 the existing transformer on symbolic inputs. Lean's kernel checks the
-equation before display or use. Proved rules move a continuation through
-conditionals and matches so that temporary tuples disappear. The command
-and tactic cover closed procedure exports and a subset of operations.
+equation before display or use. The [normalization rules](../V/Proof/Normalize.lean)
+move a continuation through a match, expose word comparisons, and use
+the branch hypothesis to remove redundant tests. Repeated results can
+share a local name in the equation. This leaves the V bill unchanged.
+The command and tactic cover closed procedure exports and a subset of
+operations.
 For example, a mutable loan can stay as a call to a named helper whose
 algorithm still needs its own proof. For an unsupported operation, state
 a closed equation for `f.casesOf` and use `kernel_rfl` if it holds by

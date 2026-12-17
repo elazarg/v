@@ -1,6 +1,5 @@
-import V.Proof.Export
+import V.Proof.Normalize
 import Lean.Meta.Tactic.AuxLemma
-import Lean.Meta.Tactic.Simp.Main
 import Lean.Elab.Tactic.Decide
 import Lean.Meta.AppBuilder
 
@@ -46,10 +45,6 @@ private partial def valueType (e : Expr) : MetaM Expr := withIncRecDepth do
   if v.isConst then return v
   throwError "unsupported V field type in case equation"
 
-private def opaqueResult (e : Expr) : Bool :=
-  e.isAppOf ``Named.editBuffer || e.isAppOf ``Store.write || e.isAppOf ``Store.trim ||
-    e.isAppOf ``Store.push || e.isAppOf ``Pending.finish || e.isAppOf ``Pending.cancel
-
 /-- Project through pair constructors without expanding the storage
 operation producing their fields. In particular keep an edit's result
 as a projection of the call so the loop stays symbolic. -/
@@ -90,7 +85,10 @@ private partial def value (source : Expr) (e : Expr) : MetaM Expr := withIncRecD
   let read := value source
   let p ← project e
   if p.isFVar || p.isLit then return p
-  if let .proj ``Prod i x := p then return mkProj ``Prod i (← read x)
+  -- Use the same projection constants as Lean source. Arithmetic tactics
+  -- may otherwise treat a kernel projection and its field as distinct atoms.
+  if let .proj ``Prod i x := p then
+    return ← mkAppM (if i == 0 then ``Prod.fst else ``Prod.snd) #[← read x]
   if p.isAppOf ``Scalar.Bin.eval || p.isAppOf ``Scalar.Un.eval then
     let args := p.getAppArgs
     let op ← head args[0]!
@@ -123,9 +121,8 @@ private partial def value (source : Expr) (e : Expr) : MetaM Expr := withIncRecD
     return ← readSplit v (← valueType (← inferType v)) read read
   if let .proj n i x := v then
     let obj ← read x
-    if n != ``Prod then
-      if let some info := getStructureInfo? (← getEnv) n then
-        if let some field := info.fieldNames[i]? then return ← mkProjection obj field
+    if let some info := getStructureInfo? (← getEnv) n then
+      if let some field := info.fieldNames[i]? then return ← mkProjection obj field
     return mkProj n i obj
   if v.isAppOf ``BitVec.ofFin then
     let width := mkRawNatLit (← natural v.appFn!.appArg!)
@@ -167,29 +164,6 @@ private partial def withInputs (fields : Expr) (args : Array Expr)
     withInputs v.appArg! (args.push x) fun xs tail => do
       k xs (← mkAppM ``Prod.mk #[x,tail])
 
-/-- A check may carry the entire context in each arm. Push its
-continuation inside the decision to expose the original variables. -/
-private theorem elim_if {α β : Type} (yes : α → Prop) (no : β → Prop)
-    (cond : Prop) [Decidable cond] (x y : Sum α β) :
-    Sum.elim yes no (if cond then x else y) =
-      (if cond then Sum.elim yes no x else Sum.elim yes no y) := by
-  split <;> rfl
-
-/-- Commuting a continuation through distribution lets a match on an
-input sum show the two arms directly. -/
-private theorem elim_elim {α β γ δ : Type} (yes : γ → Prop) (no : δ → Prop)
-    (left : α → Sum γ δ) (right : β → Sum γ δ) (x : Sum α β) :
-    Sum.elim yes no (Sum.elim left right x) =
-      Sum.elim (fun a => Sum.elim yes no (left a)) (fun b => Sum.elim yes no (right b)) x := by
-  cases x <;> rfl
-
-private def simplifyCases (e : Expr) : MetaM Simp.Result := do
-  let mut rules : SimpTheorems := {}
-  for name in [``elim_if, ``elim_elim, ``Sum.elim_inl, ``Sum.elim_inr] do
-    rules ← rules.addConst name
-  let ctx ← Simp.mkContext (simpTheorems := #[rules])
-  return (← simp e ctx).1
-
 /-- The generated theorem is closed and kernel checked, even for
 interactive display. Only explicit simplification rules go beyond
 reflexivity on the reduced continuation transformer. -/
@@ -208,7 +182,8 @@ def caseLemma (f : Expr) : MetaM Expr := do
         let lhs := mkApp3 casesFn input free post
         let rhs ← simplifyCases (← branches source post lhs)
         let args := xs.push free |>.push post
-        let statement ← mkForallFVars args (← mkEq lhs rhs.expr)
+        let body ← shareResults post rhs.expr
+        let statement ← mkForallFVars args (← mkEq lhs body)
         let proof ← mkLambdaFVars args (← rhs.getProof)
         let decl ← withOptions (Elab.async.set · false) do mkAuxLemma [] statement proof
         return mkConst decl

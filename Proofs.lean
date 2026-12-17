@@ -5,3 +5,5 @@ import Proofs.InsertClient
 import Proofs.Stack
 import Proofs.Merge
 import Proofs.Interfaces
+import Proofs.Encoder
+import Proofs.EncoderControl

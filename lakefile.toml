@@ -33,6 +33,14 @@ path = "lib/stack.vlib"
 name = "mergeSource"
 path = "lib/merge.vlib"
 
+[[input_file]]
+name = "encoderSource"
+path = "examples/lib/segmented-delta.vlib"
+
+[[input_file]]
+name = "stalledControl"
+path = "examples/lib/stalled-encoder.vlib"
+
 [[lean_lib]]
 name = "Proofs"
-needs = ["insertSource", "appendControl", "stackSource", "mergeSource"]
+needs = ["insertSource", "appendControl", "stackSource", "mergeSource", "encoderSource", "stalledControl"]

@@ -1,3 +1,4 @@
+import V.Proof.Dispatch
 import V.Proof.Reduce
 import Lean.Elab.Tactic.Rewrite
 import Lean.Elab.Command

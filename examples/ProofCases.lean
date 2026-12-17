@@ -1,4 +1,4 @@
-import V.Proof
+import Proofs.Encoder
 
 /-! Inspect the decision and prove what changes on each path.
 Run with `lake env lean examples/ProofCases.lean`. -/
@@ -30,7 +30,7 @@ theorem recorded : record.api.certifies records record.provider := by
     obtain ⟨same, width, _⟩ := Buffer.ready_spec h
     simp [records, Records, enough, write, same, width]
   · intro small
-    simp [records, Records, Nat.not_le.mpr small, Scalar.Bin.eval]
+    simp [records, Records, Nat.not_le.mpr small]
 
 def booking := include_str "lib/booking.vlib"
 def order := vproc "orderSlots" from booking
@@ -58,53 +58,12 @@ example : releaseSlots.api.certifies (fun (ticket, _, _) _ (log, width, _) =>
   v_cases
   exact ⟨rfl, rfl⟩
 
-def encoder := include_str "lib/segmented-delta.vlib"
-def finish := vproc "finish" from encoder
-def advance := vproc "advance" from encoder
-abbrev Job := Sum (Buffer × Saved × Saved) Buffer
-def current : Job → Buffer := Sum.elim Prod.fst id
+end ProofCases
+
+-- The derivations and the induction over funded resumes are in Proofs/Encoder.lean.
+open V V.Store V.Named V.Library.Encoder
 
 #v_cases finish
-
-/-- The active state carries a cursor. Both states return the whole
-current buffer to the caller on cancellation. -/
-def recovers : finish.api.Law := fun (job, _) _ (out, _) =>
-  out = current job
-
-theorem recovered : finish.api.certifies recovers finish.provider := by
-  apply finish.certify
-  rintro ⟨(job : Job), _⟩ s
-  v_cases
-  cases job <;> rfl
-
-def extent (b : Buffer) := (b.data.length, b.cap)
-
-theorem extent_edit (f : Loan.Func) (b : Buffer) (readers : List (List Word)) (args : List Word) :
-    extent (editBuffer f b readers args).2 = extent b :=
-  Prod.ext (f.length ..) rfl
-
-def preserves : advance.api.Law := fun (job, _, _) _ (next, _) =>
-  extent (current next) = extent (current job)
-
-/-- Inspect the full update with `#v_cases advance`. Its loan can
-change data but carries its own proof that length stays fixed. -/
-theorem preserved : advance.api.certifies preserves advance.provider := by
-  apply advance.certify
-  rintro ⟨(job : Job), (reset : Word), _⟩ s
-  v_cases
-  cases job
-  · simp only [Sum.elim_inl]
-    split
-    · rfl
-    · split <;> exact extent_edit ..
-  · rfl
-
-theorem resume_cancel {job next : Job} {reset : Word} {s t : Nat} {out : Buffer}
-    (step : advance.output (job, reset, ()) s = (next, ()))
-    (stop : finish.output (next, ()) t = (out, ())) :
-    extent out = extent (current job) := by
-  have h : out = current next := finish.satisfies_of_eq recovered stop
-  rw [h]
-  exact advance.satisfies_of_eq preserved step
-
-end ProofCases
+#v_cases advance
+#check resume_cancel
+#check completion

@@ -54,3 +54,24 @@ open V V.Library
 #check Merge.preserves
 #check Merge.sorted
 #print axioms Merge.sorted
+
+#eval IO.println "\n=== Resume and cancel in examples/lib/segmented-delta.vlib ==="
+#eval IO.println (((Named.embeddedLibrary Encoder.source).map (·.describe false)).getD "unavailable")
+#check Encoder.published
+#print Encoder.turns
+#print Encoder.Step
+#check Encoder.funded
+#eval IO.println "Each resume gets a fresh quote. Completion describes the internal state."
+#eval IO.println "The proof covers progress and storage. It leaves the encoded words unspecified."
+#check Encoder.countdown
+#check Encoder.completion
+#check Encoder.completion Encoder.advance.accepted Encoder.certified
+#check Encoder.resume_cancel
+#eval IO.println "A stalled provider passes ordinary replacement and fails the progress law."
+#check Encoder.Control.accepted
+#check Encoder.Control.stuck
+#check Encoder.Control.rejected
+#print axioms Encoder.certified
+#print axioms Encoder.completion
+#print axioms Encoder.Control.stuck
+#print axioms Encoder.Control.rejected

@@ -171,6 +171,47 @@ keeps two saved words and an array between calls and accepts a reset
 bit on each turn. Its completed state is private. The drain example
 makes completion visible to the caller.
 
+## Counting funded resumes
+
+The [encoder proof](../Proofs/Encoder.lean) gives an exact count for
+any sequence of reset words. After a successful `start` on a buffer of
+length `n`, the handle is in its completed branch after `k` resumes
+exactly when
+
+```text
+max 1 (n % 2^32) ≤ k
+```
+
+The V guard reads the length as a 32-bit word. For an input of four
+words, four turns suffice. The [sample client](../examples/segmented-delta.v)
+also tries a fifth. An empty input starts with an active cursor and
+needs one turn to signal completion. Completion remains private. The
+proof leaves the values of the encoded words unspecified.
+
+[`Next.dispatchAll`](../V/Proof/Dispatch.lean) supplies a fresh allowance
+at the current handle's quote for each call. It applies when a method
+returns exactly one handle of the same type. `dispatchAll_induct`
+lets the proof use both the receipt and a certified law on each step.
+The encoder's `countdown` theorem works with any fixed provider certified
+for its progress law. Funding an entire pool and paying for the caller's
+work are separate obligations.
+
+Try a [provider that never moves the cursor](../examples/lib/stalled-encoder.vlib).
+
+```sh
+v=.lake/build/bin/v
+"$v" check examples/lib/stalled-encoder.vlib --against examples/lib/segmented-delta.vlib
+"$v" relink examples/segmented-delta.v examples/lib/segmented-delta.vlib examples/lib/stalled-encoder.vlib
+```
+
+The replacement lowers the published step bound for `advance` from
+`s + 34` to `s + 1` and passes the ordinary contract check. The second
+command deliberately fails at seven cells because the client gets its
+original words back. [`Control.stuck`](../Proofs/EncoderControl.lean) proves
+that any finite sequence of freshly funded calls succeeds and returns
+the exact starting handle. A one-word input then suffices to disprove
+the countdown law.
+
 ## Proofs
 
 [Bill.threshold_iff](../V/Threshold.lean) proves that the three budget

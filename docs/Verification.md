@@ -93,7 +93,8 @@ preserves these clauses under replacement.
 ## Data laws for library code
 
 The [library proofs](Lean.md) cover stack push and pop, sorted insertion,
-and one pass of the merge stream. Run `lake build Proofs` and
+one pass of the merge stream and the [funded encoder countdown](Resumption.md#counting-funded-resumes).
+Run `lake build Proofs` and
 `lake env lean examples/LibraryLaws.lean` to review their claims.
 [Signature.certifies_iff](../V/Refinement.lean) reuses the ordinary
 contract of a matching provider. [Import.substituteWith](../V/Refinement.lean)

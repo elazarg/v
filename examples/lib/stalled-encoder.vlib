@@ -1,0 +1,28 @@
+// A compatible provider that keeps the cursor still on every resume.
+export Encoder, start, advance, finish;
+linear Encoder = ((array, (saved, saved)) | array)
+  resume advance cancel finish;
+
+proc start(array data) returns (Encoder job) {
+  word position = 0;
+  word previous = 0;
+  pack position previous as cursor;
+  pack data cursor as job;
+  left job array;
+  seal job as Encoder;
+}
+
+proc advance(Encoder job, word reset) {}
+
+proc finish(Encoder job) returns (array job) {
+  open job;
+  match job {
+    left {
+      unpack job as job cursor;
+      unpack cursor as position previous;
+      drop previous;
+      drop position;
+    }
+    right {}
+  }
+}

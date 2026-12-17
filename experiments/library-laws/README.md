@@ -65,6 +65,24 @@ the continuation through the match. The reviewer's proof of recovery
 works with `v_cases` and a case split on the input. This remains an
 exploratory exercise with the guide and other proofs available.
 
+## From a turn to completion
+
+At `957a749`, the equation for `advance` printed the same `encodeOne`
+application four times. It also repeated the first guard on the path
+where that guard had failed. The [normalizer](../../V/Proof/Normalize.lean)
+now exposes two word comparisons and binds a single helper result inside
+the guarded branch. This is a change in how Lean presents the logical
+result. The executable still runs the original checks.
+
+The [countdown proof](../../Proofs/Encoder.lean) uses ordinary Lean
+arithmetic on that equation. A fresh reviewer checked the scope of the
+claim and tried a generalization to any certified resume provider.
+The final `completion` theorem includes that generalization. Each turn
+gets a fresh quote. See [counting funded resumes](../../docs/Resumption.md#counting-funded-resumes)
+for the exact threshold and a replacement experiment. The
+[stalled provider](../../Proofs/EncoderControl.lean) passes ordinary
+replacement, and Lean proves it fails the additional progress law.
+
 ## Replay
 
 ```sh
