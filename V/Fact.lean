@@ -1,4 +1,5 @@
 import V.Amount
+import V.Sort
 
 /-!
 # Observable amounts on linear owners
@@ -134,7 +135,7 @@ private def select : Nat → List Term → List Term
   | n+1, t :: ts => t :: select n (ts.filter fun u => !t.le u)
 
 def cap (xs : List Term) : List Term :=
-  select limit (xs.mergeSort before)
+  select limit (stableSort xs before)
 
 private theorem mem_select {n : Nat} {xs : List Term} {t : Term} (h : t ∈ select n xs) :
     t ∈ xs := by
@@ -148,8 +149,9 @@ private theorem mem_select {n : Nat} {xs : List Term} {t : Term} (h : t ∈ sele
       · exact List.mem_cons_self
       · exact List.mem_cons_of_mem _ (List.mem_filter.mp (ih rest)).1
 
-theorem mem_cap {xs : List Term} {t : Term} (h : t ∈ cap xs) : t ∈ xs :=
-  List.mem_mergeSort.mp (mem_select h)
+theorem mem_cap {xs : List Term} {t : Term} (h : t ∈ cap xs) : t ∈ xs := by
+  rw [cap, stableSort_eq] at h
+  exact List.mem_mergeSort.mp (mem_select h)
 
 private theorem length_select (n : Nat) (xs : List Term) : (select n xs).length ≤ n := by
   induction n generalizing xs with
@@ -177,8 +179,9 @@ private theorem covers_select {n : Nat} {xs : List Term} {t : Term}
 /-- Outside the cutoff, every original bound follows from a retained one. -/
 theorem covers_cap {xs : List Term} {t : Term}
     (room : (cap xs).length < limit) (mem : t ∈ xs) :
-    ∃ u ∈ cap xs, u.le t = true :=
-  covers_select room (List.mem_mergeSort.mpr mem)
+    ∃ u ∈ cap xs, u.le t = true := by
+  rw [cap, stableSort_eq] at room ⊢
+  exact covers_select room (List.mem_mergeSort.mpr mem)
 
 end Upper
 
