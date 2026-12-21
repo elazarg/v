@@ -35,3 +35,9 @@ The current target is checked library code. A V step carries no claim
 about elapsed time on a machine. The `pre-greenfield` snapshot preserves
 the original trials, pipes, terminals, task slots and hardware studies.
 See the [migration notes](../README.md#earlier-programs) for the comparison.
+
+## From a public bill to an executable
+
+[Comparing V with Anthropic’s Rattle](Rattle.md) separates the space
+needed for a result from the resources needed to run the program. It
+proposes a compilation experiment using V’s ingest client.
